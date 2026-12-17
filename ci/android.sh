@@ -22,6 +22,7 @@ SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
 yes | "$SDKMANAGER" --licenses >/dev/null || true
 "$SDKMANAGER" "platforms;android-${SDK_PLATFORM}" "build-tools;${BUILD_TOOLS_VERSION}" "ndk;${NDK_VERSION}" >/dev/null
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/${NDK_VERSION}"
+export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
 echo "::endgroup::"
 
 echo "::group::Rust"
@@ -33,7 +34,7 @@ if ! command -v cargo-ndk >/dev/null; then
   cargo install cargo-ndk --version "${CARGO_NDK_VERSION}" --locked
 fi
 # cargo-ndk 4 يعمل داخل مجلد crate التطبيق.
-if ! (cd crates/app && cargo ndk -t arm64-v8a -P "${ANDROID_API}" \
+if ! (cd crates/app && cargo ndk -t arm64-v8a --platform "${ANDROID_API}" \
   -o ../../android/app/build/rust-jniLibs build --release) > /tmp/cargo-ndk.log 2>&1; then
   tail -n 60 /tmp/cargo-ndk.log | while IFS= read -r line; do
     echo "::error::${line}"
