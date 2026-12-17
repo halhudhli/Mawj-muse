@@ -33,8 +33,14 @@ if ! command -v cargo-ndk >/dev/null; then
   cargo install cargo-ndk --version "${CARGO_NDK_VERSION}" --locked
 fi
 # cargo-ndk 4 يعمل داخل مجلد crate التطبيق.
-(cd crates/app && cargo ndk -t arm64-v8a -P "${ANDROID_API}" \
-  -o ../../android/app/build/rust-jniLibs build --release)
+if ! (cd crates/app && cargo ndk -t arm64-v8a -P "${ANDROID_API}" \
+  -o ../../android/app/build/rust-jniLibs build --release) > /tmp/cargo-ndk.log 2>&1; then
+  tail -n 60 /tmp/cargo-ndk.log | while IFS= read -r line; do
+    echo "::error::${line}"
+  done
+  exit 1
+fi
+tail -n 20 /tmp/cargo-ndk.log
 ls -lh android/app/build/rust-jniLibs/arm64-v8a/
 echo "::endgroup::"
 
