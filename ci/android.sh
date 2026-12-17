@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # بناء APK نسخة Rust: اختبارات Rust، مكتبة arm64، تغليف Gradle بـGroovy.
 set -euo pipefail
+trap 'echo "::error::فشل ci/android.sh عند السطر ${LINENO}: ${BASH_COMMAND}"' ERR
 cd "$(dirname "$0")/.."
 # shellcheck disable=SC1091
 set -a; . ci/versions.conf; set +a
