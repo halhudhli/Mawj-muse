@@ -36,7 +36,7 @@ fi
 # cargo-ndk 4 يعمل داخل مجلد crate التطبيق.
 if ! (cd crates/app && cargo ndk -t arm64-v8a --platform "${ANDROID_API}" \
   -o ../../android/app/build/rust-jniLibs build --release) > /tmp/cargo-ndk.log 2>&1; then
-  tail -n 60 /tmp/cargo-ndk.log | while IFS= read -r line; do
+  grep -E '^(error|warning: unused|-->)' -A3 /tmp/cargo-ndk.log | tail -n 50 | while IFS= read -r line; do
     echo "::error::${line}"
   done
   exit 1
