@@ -18,6 +18,7 @@ echo "::endgroup::"
 
 echo "::group::أدوات أندرويد"
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
 SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
 yes | "$SDKMANAGER" --licenses >/dev/null || true
 "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "platforms;android-${SDK_PLATFORM}" "platforms;android-35" "build-tools;${BUILD_TOOLS_VERSION}" "ndk;${NDK_VERSION}"
