@@ -36,7 +36,7 @@ fi
 # cargo-ndk 4 يعمل داخل مجلد crate التطبيق.
 if ! (cd crates/app && cargo ndk -t arm64-v8a --platform "${ANDROID_API}" \
   -o ../../android/app/build/rust-jniLibs build --release) > /tmp/cargo-ndk.log 2>&1; then
-  grep -E '(panicked|Caused by|error)' -A6 /tmp/cargo-ndk.log | tail -n 50 | while IFS= read -r line; do
+  sed -n '/panicked/,$p' /tmp/cargo-ndk.log | head -n 40 | while IFS= read -r line; do
     echo "::error::${line}"
   done
   exit 1
