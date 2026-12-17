@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# بناء APK نسخة Rust: اختبارات Rust، مكتبة arm64، تغليف Gradle بـGroovy.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+# shellcheck disable=SC1091
+set -a; . ci/versions.conf; set +a
+export MAWJ_BUILD_NUMBER="${GITHUB_RUN_NUMBER:-0}"
+
+echo "::group::فحص الأسرار وKotlin"
+python3 scripts/scan_secrets.py
+if find . -name '*.kt' -o -name '*.kts' | grep -q .; then
+  echo "::error::وُجد ملف Kotlin؛ ممنوع نهائياً في mawj-rust"
+  find . -name '*.kt' -o -name '*.kts'
+  exit 1
+fi
+echo "::endgroup::"
+
+echo "::group::أدوات أندرويد"
+export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
+SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+yes | "$SDKMANAGER" --licenses >/dev/null || true
+"$SDKMANAGER" "platforms;android-${SDK_PLATFORM}" "build-tools;${BUILD_TOOLS_VERSION}" "ndk;${NDK_VERSION}" >/dev/null
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/${NDK_VERSION}"
+echo "::endgroup::"
+
+echo "::group::Rust"
+rustup toolchain install "${RUST_TOOLCHAIN}" --profile minimal
+rustup default "${RUST_TOOLCHAIN}"
+rustup target add aarch64-linux-android
+cargo test -p core-model -p core-store
+if ! command -v cargo-ndk >/dev/null; then
+  cargo install cargo-ndk --version "${CARGO_NDK_VERSION}" --locked
+fi
+# cargo-ndk 4 يعمل داخل مجلد crate التطبيق.
+(cd crates/app && cargo ndk -t arm64-v8a -P "${ANDROID_API}" \
+  -o ../../android/app/build/rust-jniLibs build --release)
+ls -lh android/app/build/rust-jniLibs/arm64-v8a/
+echo "::endgroup::"
+
+echo "::group::Gradle"
+if [ ! -x "$HOME/.gradle-dist/gradle-${GRADLE_VERSION}/bin/gradle" ]; then
+  mkdir -p "$HOME/.gradle-dist"
+  curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" \
+    -o /tmp/gradle.zip
+  unzip -q -o /tmp/gradle.zip -d "$HOME/.gradle-dist"
+fi
+GRADLE="$HOME/.gradle-dist/gradle-${GRADLE_VERSION}/bin/gradle"
+
+# التوقيع الثابت دائماً: مفتاح واحد منشور base64 في المستودع
+# (ci/signing/mawj-rust.keystore.b64) على نمط موج الحالي؛ لا بناء
+# debug بتوقيع عابر أبداً، والغياب فشل صريح. المخاطرة موثقة في
+# parity/build-ci.md.
+KEYSTORE_B64="ci/signing/mawj-rust.keystore.b64"
+if [ ! -s "$KEYSTORE_B64" ]; then
+  echo "::error::مفتاح التوقيع الثابت غائب: $KEYSTORE_B64"
+  exit 1
+fi
+base64 -d "$KEYSTORE_B64" > /tmp/mawj-rust.keystore
+export MAWJRUST_KEYSTORE_PATH=/tmp/mawj-rust.keystore
+export MAWJRUST_KEYSTORE_PASSWORD=${SIGNING_STORE_PASSWORD}
+export MAWJRUST_KEY_ALIAS=${SIGNING_KEY_ALIAS}
+export MAWJRUST_KEY_PASSWORD=${SIGNING_STORE_PASSWORD}
+"$GRADLE" :android:app:assembleRelease --no-daemon
+APK_SRC=$(find android/app/build/outputs/apk/release -name '*.apk' | head -1)
+echo "SIGNED_WITH=fixed-keystore" >> "${GITHUB_ENV:-/dev/null}"
+echo "::endgroup::"
+
+mkdir -p dist
+cp "$APK_SRC" dist/mawj-rust-arm64.apk
+APKSIGNER="$ANDROID_HOME/build-tools/${BUILD_TOOLS_VERSION}/apksigner"
+ZIPALIGN="$ANDROID_HOME/build-tools/${BUILD_TOOLS_VERSION}/zipalign"
+"$APKSIGNER" verify --print-certs dist/mawj-rust-arm64.apk
+"$ZIPALIGN" -c -P 16 4 dist/mawj-rust-arm64.apk
+unzip -l dist/mawj-rust-arm64.apk | grep 'lib/arm64-v8a/'
+ls -lh dist/mawj-rust-arm64.apk
+sha256sum dist/mawj-rust-arm64.apk | tee dist/mawj-rust-arm64.apk.sha256

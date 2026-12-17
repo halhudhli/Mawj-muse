@@ -1,0 +1,10 @@
+// Gradle بـGroovy فقط؛ لا Kotlin مكتوباً في هذا المشروع نهائياً.
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath "com.android.tools.build:gradle:${System.getenv('AGP_VERSION') ?: '9.2.0'}"
+    }
+}

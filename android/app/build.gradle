@@ -1,0 +1,78 @@
+apply plugin: "com.android.application"
+
+// الإصدارات في ci/versions.conf؛ بيئة CI تمرر رقم التشغيل.
+def versions = [:]
+file("${rootDir}/ci/versions.conf").eachLine { line ->
+    def m = line =~ /^([A-Z_]+)=(.+)$/
+    if (m) versions[m[0][1]] = m[0][2].trim()
+}
+def buildNumber = (System.getenv("MAWJ_BUILD_NUMBER") ?: "0") as int
+def versionNameValue = buildNumber > 0 ? "0.1.${buildNumber}" : versions.VERSION_NAME
+def versionCodeValue = buildNumber > 0 ? 1000 + buildNumber : (versions.VERSION_CODE as int)
+
+android {
+    namespace "com.luxo.stream.rust"
+    compileSdk versions.SDK_PLATFORM as int
+    ndkVersion versions.NDK_VERSION
+
+    defaultConfig {
+        applicationId "com.luxo.stream.rust"
+        minSdk 24
+        targetSdk 36
+        versionCode versionCodeValue
+        versionName versionNameValue
+        ndk {
+            abiFilters "arm64-v8a"
+        }
+    }
+
+    // توقيع ثابت واحد دائماً (PKCS12): ci/android.sh يفكّ
+    // ci/signing/mawj-rust.keystore.b64 ويمرر المسار وكلمة المرور
+    // الموثقة غير السرية عبر البيئة. الغياب فشل صريح؛ لا توقيع
+    // debug عابر أبداً حتى يثبت كل تحديث فوق السابق.
+    signingConfigs {
+        release {
+            def ksPath = System.getenv("MAWJRUST_KEYSTORE_PATH")
+            def ksPassword = System.getenv("MAWJRUST_KEYSTORE_PASSWORD")
+            def ksAlias = System.getenv("MAWJRUST_KEY_ALIAS")
+            if (!ksPath || !file(ksPath).exists() || !ksPassword || !ksAlias) {
+                throw new GradleException(
+                    "مفتاح التوقيع الثابت غائب: شغّل البناء عبر ci/android.sh")
+            }
+            storeType "PKCS12"
+            storeFile file(ksPath)
+            storePassword ksPassword
+            keyAlias ksAlias
+            keyPassword System.getenv("MAWJRUST_KEY_PASSWORD") ?: ksPassword
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            signingConfig signingConfigs.release
+        }
+        debug {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    sourceSets {
+        main {
+            jniLibs.srcDirs = ["build/rust-jniLibs"]
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

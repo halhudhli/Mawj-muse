@@ -1,0 +1,198 @@
+import { Theme } from "theme.slint";
+import { Strings } from "strings.slint";
+
+// طبقة موج واحدة من البحر: خط ذهبي رفيع على القمة وتعبئة تتعمق نحو الأسفل.
+// الشكل موجة جيبية مرسومة بمسار ثابت، والحركة إزاحة أفقية فقط.
+component WaveLayer inherits Rectangle {
+    in property <length> amplitude: 14px;
+    in property <color> fill: #16293A;
+    in property <float> crest-opacity: 0.3;
+    in property <duration> drift: 24s;
+    property <float> phase: 0;
+    init => { phase = 1; }
+    animate phase {
+        duration: root.drift;
+        iteration-count: -1;
+        easing: linear;
+    }
+    clip: true;
+    Path {
+        x: -root.width * 0.5 + root.width * 0.5 * root.phase;
+        width: root.width * 2;
+        height: root.height;
+        viewbox-width: 2000;
+        viewbox-height: 200;
+        fill: root.fill;
+        stroke: Theme.gold.with-alpha(root.crest-opacity);
+        stroke-width: 1.2px;
+        MoveTo { x: 0; y: 60; }
+        CubicTo { control-1-x: 160; control-1-y: 10; control-2-x: 340; control-2-y: 110; x: 500; y: 60; }
+        CubicTo { control-1-x: 660; control-1-y: 10; control-2-x: 840; control-2-y: 110; x: 1000; y: 60; }
+        CubicTo { control-1-x: 1160; control-1-y: 10; control-2-x: 1340; control-2-y: 110; x: 1500; y: 60; }
+        CubicTo { control-1-x: 1660; control-1-y: 10; control-2-x: 1840; control-2-y: 110; x: 2000; y: 60; }
+        LineTo { x: 2000; y: 200; }
+        LineTo { x: 0; y: 200; }
+        Close {}
+    }
+}
+
+// علامة موج: قمر ذهبي يُنحت فيه زر التشغيل فوق البحر.
+component MawjMark inherits Rectangle {
+    in property <length> size: 120px;
+    width: root.size;
+    height: root.size;
+    Rectangle {
+        width: root.size;
+        height: root.size;
+        border-radius: root.size / 2;
+        background: @linear-gradient(180deg, Theme.gold-light 0%, Theme.gold 55%, Theme.gold-deep 100%);
+    }
+    Rectangle {
+        x: root.size * 0.34;
+        y: -root.size * 0.08;
+        width: root.size * 0.92;
+        height: root.size * 0.92;
+        border-radius: root.size * 0.46;
+        background: Theme.sea;
+    }
+    Path {
+        x: root.size * 0.30;
+        y: root.size * 0.36;
+        width: root.size * 0.30;
+        height: root.size * 0.30;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        fill: Theme.sea;
+        MoveTo { x: 20; y: 10; }
+        LineTo { x: 90; y: 50; }
+        LineTo { x: 20; y: 90; }
+        Close {}
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "موج";
+    background: Theme.sea;
+    in property <string> build-info: "";
+    in property <string> exit-summary: "";
+    property <bool> show-splash: true;
+
+    // البحر: خمس طبقات تنجرف ببطء وتزداد عمقاً نحو الأسفل.
+    WaveLayer { y: parent.height * 0.52; height: parent.height * 0.48; fill: #1B3348; crest-opacity: 0.12; drift: 24s; }
+    WaveLayer { y: parent.height * 0.62; height: parent.height * 0.38; fill: #16293A; crest-opacity: 0.20; drift: 21s; }
+    WaveLayer { y: parent.height * 0.72; height: parent.height * 0.28; fill: #12222F; crest-opacity: 0.30; drift: 18s; }
+    WaveLayer { y: parent.height * 0.82; height: parent.height * 0.18; fill: #0D1A26; crest-opacity: 0.42; drift: 15s; }
+    WaveLayer { y: parent.height * 0.90; height: parent.height * 0.10; fill: #0A141F; crest-opacity: 0.52; drift: 14s; }
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 22px;
+        padding: 48px;
+        HorizontalLayout {
+            alignment: center;
+            MawjMark { size: 132px; }
+        }
+        Text {
+            text: Strings.app-name;
+            color: Theme.ink-strong;
+            font-size: 60px;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: Strings.app-name-latin;
+            color: Theme.gold;
+            font-size: 15px;
+            letter-spacing: 6px;
+            horizontal-alignment: center;
+        }
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: min(560px, root.width - 96px);
+                background: Theme.sea-raised;
+                border-color: Theme.gold.with-alpha(0.12);
+                border-width: 1px;
+                border-radius: 20px;
+                VerticalLayout {
+                    padding: 22px;
+                    spacing: 10px;
+                    Text {
+                        text: Strings.build-info;
+                        color: Theme.gold-light;
+                        font-size: 15px;
+                        font-weight: 600;
+                        horizontal-alignment: right;
+                    }
+                    Text {
+                        text: root.build-info;
+                        color: Theme.muted;
+                        font-size: 13px;
+                        horizontal-alignment: right;
+                        wrap: word-wrap;
+                    }
+                    Rectangle { height: 1px; background: Theme.gold.with-alpha(0.18); }
+                    Text {
+                        text: Strings.crash-reader;
+                        color: Theme.gold-light;
+                        font-size: 15px;
+                        font-weight: 600;
+                        horizontal-alignment: right;
+                    }
+                    Text {
+                        text: root.exit-summary;
+                        color: Theme.muted;
+                        font-size: 13px;
+                        horizontal-alignment: right;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+
+    // افتتاحية «طلوع القمر» 5 ثوانٍ، تُتخطى باللمس (بطاقة splash).
+    if root.show-splash: Rectangle {
+        background: Theme.splash-bg;
+        property <float> rise: 0;
+        init => { rise = 1; }
+        animate rise {
+            duration: 4200ms;
+            easing: cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        MawjMark {
+            size: 150px;
+            x: (parent.width - self.width) / 2;
+            y: parent.height * 0.62 - parent.height * 0.34 * parent.rise;
+            opacity: 0.25 + 0.75 * parent.rise;
+        }
+        Text {
+            text: Strings.app-name;
+            color: Theme.ink-strong;
+            font-size: 60px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            width: parent.width;
+            y: parent.height * 0.62;
+            opacity: parent.rise;
+        }
+        Text {
+            text: Strings.app-name-latin;
+            color: Theme.gold;
+            font-size: 15px;
+            letter-spacing: 6px;
+            horizontal-alignment: center;
+            width: parent.width;
+            y: parent.height * 0.62 + 84px;
+            opacity: parent.rise;
+        }
+        TouchArea {
+            clicked => { root.show-splash = false; }
+        }
+        Timer {
+            interval: 5s;
+            running: root.show-splash;
+            triggered => { root.show-splash = false; }
+        }
+    }
+}
