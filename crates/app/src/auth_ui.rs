@@ -2,11 +2,16 @@
 //!
 //! الخادم Supabase على api.nuvio.tv بمفتاح منشور (publishable)
 //! كما في موج؛ مسارات REST القياسية لـSupabase (غير حرفية في
-//! كود موج، موثقة في بطاقة التحقق). الجلسة تُحفظ في مجلد
-//! التطبيق الخاص، و«المتابعة بدون حساب» محلية كما في موج.
+//! كود موج، موثقة في بطاقة التحقق). الجلسة (access+refresh)
+//! تُحفظ مشفرة بـKeystore عبر `secrets` قيمة واحدة
+//! (`account.session`)؛ ملف `session.txt` الصريح القديم
+//! يُرحَّل إليها مرة واحدة ثم يُحذف، ولا يعود إلا احتياطاً
+//! موثّقاً عند تعذر التشفير حتى لا ينكسر تسجيل الدخول.
+//! «المتابعة بدون حساب» محلية كما في موج.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use core_addons::json::Json;
 use slint::ComponentHandle;
@@ -26,10 +31,31 @@ fn session_path(dir: &PathBuf) -> PathBuf {
     dir.join("session.txt")
 }
 
+/// صيغة الجلسة المحفوظة كما كانت في `session.txt` تماماً:
+/// سطر access ثم سطر refresh (قد يكون فارغاً).
+fn parse_session(text: &str) -> Option<(String, String)> {
+    let mut lines = text.lines();
+    let access = lines.next()?;
+    if access.is_empty() {
+        return None;
+    }
+    Some((
+        access.to_owned(),
+        lines.next().unwrap_or_default().to_owned(),
+    ))
+}
+
 fn save_session(dir: &PathBuf, access: &str, refresh: &str) {
-    let _ = std::fs::create_dir_all(dir);
-    let _ = std::fs::write(session_path(dir), format!("{access}\n{refresh}"));
     *SESSION.lock().unwrap() = Some((access.to_owned(), refresh.to_owned()));
+    // مشفراً عبر Keystore، والتحقق بالقراءة الراجعة وحذف
+    // الصريح داخل secrets؛ عند تعذر التشفير يقع احتياطها
+    // الموثّق (session.txt صريح مؤقتاً يُرحَّل لاحقاً) فلا
+    // يضيع تسجيل الدخول، والجلسة في الذاكرة تعمل في الحالين.
+    let _ = crate::secrets::save_blob_with_fallback(
+        crate::secrets::names::ACCOUNT_SESSION,
+        &format!("{access}\n{refresh}"),
+        &session_path(dir),
+    );
 }
 
 pub fn access_token() -> Option<String> {
@@ -102,16 +128,31 @@ pub fn pull_addon_urls() -> Vec<(bool, String)> {
 }
 
 pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
-    // استعادة جلسة محفوظة.
+    // استعادة جلسة محفوظة: الصريح القديم إن وُجد يُقرأ فوراً
+    // على خيط الواجهة كما كان (لا انتظار Keystore)، ثم خيط
+    // خلفي يرحّله مشفراً ويحذفه؛ وإن غاب ينتظر الخيط جاهزية
+    // طبقة الحفظ (JavaVM تصل غير متزامنة) حتى 15 ثانية كما
+    // رابط البث ثم يقرأ المشفر. لا يُكتب فوق جلسة أحدث سجّلها
+    // المستخدم أثناء الانتظار.
     if let Ok(text) = std::fs::read_to_string(session_path(&data_dir)) {
-        let mut lines = text.lines();
-        if let (Some(access), Some(refresh)) = (lines.next(), lines.next()) {
-            if !access.is_empty() {
-                *SESSION.lock().unwrap() =
-                    Some((access.to_owned(), refresh.to_owned()));
-            }
+        if let Some(session) = parse_session(&text) {
+            *SESSION.lock().unwrap() = Some(session);
         }
     }
+    let restore_dir = data_dir.clone();
+    std::thread::spawn(move || {
+        let text = crate::secrets::load_blob_migrating(
+            crate::secrets::names::ACCOUNT_SESSION,
+            &session_path(&restore_dir),
+            Duration::from_secs(15),
+        );
+        if let Some(session) = text.as_deref().and_then(parse_session) {
+            let mut current = SESSION.lock().unwrap();
+            if current.is_none() {
+                *current = Some(session);
+            }
+        }
+    });
 
     let weak = ui.as_weak();
     let dir = data_dir.clone();
