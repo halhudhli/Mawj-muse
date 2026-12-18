@@ -313,6 +313,65 @@ pub mod tmdb {
         spec
     }
 
+    /// بحث أشخاص بالاسم (صفحة الممثل 1.6: طاقم العمل يصل
+    /// بالاسم فقط من صفحة العمل، فيُحلّ المعرّف هنا أولاً).
+    pub fn search_person(query: &str, api_key: &Secret, language: &str) -> RequestSpec {
+        let mut spec = with_key("/search/person", api_key, language);
+        spec.url.push_str("&query=");
+        spec.url.push_str(&percent_encode(query));
+        spec
+    }
+
+    /// بيانات شركة إنتاج (صفحة القناة/الشركة 1.7).
+    pub fn company(company_id: i64, api_key: &Secret, language: &str) -> RequestSpec {
+        with_key(&format!("/company/{company_id}"), api_key, language)
+    }
+
+    /// بيانات شبكة/قناة (صفحة القناة/الشركة 1.7).
+    pub fn network(network_id: i64, api_key: &Secret, language: &str) -> RequestSpec {
+        with_key(&format!("/network/{network_id}"), api_key, language)
+    }
+
+    /// اكتشاف أعمال شركة إنتاج (أفلام أو مسلسلات)؛
+    /// `sort_by` من TMDB مثل popularity.desc أو
+    /// vote_average.desc، و`min_votes` حد أدنى لعدد الأصوات
+    /// حتى لا تتصدر أعمال بصوت واحد قائمة الأعلى تقييماً.
+    pub fn discover_company(
+        kind: MediaKind,
+        company_id: i64,
+        sort_by: &str,
+        min_votes: i64,
+        api_key: &Secret,
+        language: &str,
+    ) -> RequestSpec {
+        let segment = match kind {
+            MediaKind::Movie => "movie",
+            MediaKind::Series | MediaKind::Anime => "tv",
+        };
+        let mut spec = with_key(&format!("/discover/{segment}"), api_key, language);
+        spec.url.push_str(&format!(
+            "&with_companies={company_id}&sort_by={}&vote_count.gte={min_votes}",
+            percent_encode(sort_by)
+        ));
+        spec
+    }
+
+    /// اكتشاف أعمال شبكة/قناة (مسلسلات فقط في TMDB).
+    pub fn discover_network(
+        network_id: i64,
+        sort_by: &str,
+        min_votes: i64,
+        api_key: &Secret,
+        language: &str,
+    ) -> RequestSpec {
+        let mut spec = with_key("/discover/tv", api_key, language);
+        spec.url.push_str(&format!(
+            "&with_networks={network_id}&sort_by={}&vote_count.gte={min_votes}",
+            percent_encode(sort_by)
+        ));
+        spec
+    }
+
     pub fn trending(kind: MediaKind, api_key: &Secret, language: &str) -> RequestSpec {
         let segment = match kind {
             MediaKind::Movie => "movie",
@@ -350,7 +409,10 @@ pub mod tmdb {
         /// سنة الإصدار/أول عرض.
         pub year: Option<i64>,
         pub vote_average: Option<f64>,
+        pub vote_count: Option<i64>,
         pub genre_ids: Vec<i64>,
+        /// شعبية TMDB إن وُجدت (ترتيب «اشتهر بـ» للممثل).
+        pub popularity: Option<f64>,
     }
 
     fn year_of(date: Option<&str>) -> Option<i64> {
@@ -381,6 +443,8 @@ pub mod tmdb {
                     .as_deref(),
             ),
             vote_average: item.get("vote_average").and_then(Json::as_f64),
+            vote_count: json_i64(item.get("vote_count")),
+            popularity: item.get("popularity").and_then(Json::as_f64),
             genre_ids: item
                 .get("genre_ids")
                 .and_then(Json::as_array)
@@ -574,6 +638,258 @@ pub mod tmdb {
                 .map(parse_results)
                 .unwrap_or_default(),
         })
+    }
+
+    // ------------------------------------------ الممثل 1.6 والشركة 1.7
+
+    /// نتيجة بحث شخص واحد لحلّ معرّف الممثل من اسمه.
+    #[derive(Debug, Clone, Default, PartialEq)]
+    pub struct PersonHit {
+        pub tmdb_id: i64,
+        pub name: String,
+        pub known_for_department: Option<String>,
+        pub profile_path: Option<String>,
+        pub popularity: Option<f64>,
+    }
+
+    pub fn parse_person_search(root: &Json) -> Vec<PersonHit> {
+        root.get("results")
+            .and_then(Json::as_array)
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|item| {
+                Some(PersonHit {
+                    tmdb_id: json_i64(item.get("id"))?,
+                    name: json_str(item.get("name"))?,
+                    known_for_department: json_str(item.get("known_for_department")),
+                    profile_path: json_str(item.get("profile_path")),
+                    popularity: item.get("popularity").and_then(Json::as_f64),
+                })
+            })
+            .collect()
+    }
+
+    /// عمل واحد في combined_credits للممثل (تمثيلاً أو طاقماً).
+    #[derive(Debug, Clone, Default, PartialEq)]
+    pub struct PersonCredit {
+        pub title: Title,
+        /// الشخصية (cast) أو الوظيفة (crew) إن وُجدت.
+        pub role: Option<String>,
+    }
+
+    /// صفحة الممثل كاملة: سيرة + combined_credits.
+    #[derive(Debug, Clone, Default, PartialEq)]
+    pub struct PersonDetails {
+        pub tmdb_id: i64,
+        pub name: String,
+        pub biography: Option<String>,
+        pub birthday: Option<String>,
+        pub deathday: Option<String>,
+        pub place_of_birth: Option<String>,
+        pub known_for_department: Option<String>,
+        pub profile_path: Option<String>,
+        pub also_known_as: Vec<String>,
+        pub popularity: Option<f64>,
+        pub credits: Vec<PersonCredit>,
+    }
+
+    pub fn parse_person(root: &Json) -> Option<PersonDetails> {
+        let combined = root.get("combined_credits");
+        let mut credits: Vec<PersonCredit> = Vec::new();
+        for (key, role_key) in [("cast", "character"), ("crew", "job")] {
+            for item in combined
+                .and_then(|c| c.get(key))
+                .and_then(Json::as_array)
+                .unwrap_or(&[])
+            {
+                let Some(title) = parse_title(item) else {
+                    continue;
+                };
+                if title.title.is_empty() {
+                    continue;
+                }
+                // عمل واحد قد يتكرر بأدوار متعددة؛ أول ظهور يكفي
+                // لصف «اشتهر بـ» حتى لا يتكرر البوستر.
+                let duplicate = credits.iter().any(|c: &PersonCredit| {
+                    c.title.tmdb_id == title.tmdb_id && c.title.kind == title.kind
+                });
+                if !duplicate {
+                    credits.push(PersonCredit {
+                        role: json_str(item.get(role_key)),
+                        title,
+                    });
+                }
+            }
+        }
+        Some(PersonDetails {
+            tmdb_id: json_i64(root.get("id"))?,
+            name: json_str(root.get("name")).unwrap_or_default(),
+            biography: json_str(root.get("biography")),
+            birthday: json_str(root.get("birthday")),
+            deathday: json_str(root.get("deathday")),
+            place_of_birth: json_str(root.get("place_of_birth")),
+            known_for_department: json_str(root.get("known_for_department")),
+            profile_path: json_str(root.get("profile_path")),
+            also_known_as: root
+                .get("also_known_as")
+                .map(Json::as_string_vec)
+                .unwrap_or_default(),
+            popularity: root.get("popularity").and_then(Json::as_f64),
+            credits,
+        })
+    }
+
+    /// بيانات شركة إنتاج أو شبكة/قناة (الحقول المشتركة؛
+    /// الوصف للشركة فقط والشركة الأم للشركة فقط).
+    #[derive(Debug, Clone, Default, PartialEq)]
+    pub struct OrgDetails {
+        pub tmdb_id: i64,
+        pub name: String,
+        pub description: Option<String>,
+        pub headquarters: Option<String>,
+        pub homepage: Option<String>,
+        pub logo_path: Option<String>,
+        pub origin_country: Option<String>,
+        pub parent_company: Option<String>,
+    }
+
+    pub fn parse_company(root: &Json) -> Option<OrgDetails> {
+        Some(OrgDetails {
+            tmdb_id: json_i64(root.get("id"))?,
+            name: json_str(root.get("name")).unwrap_or_default(),
+            description: json_str(root.get("description")),
+            headquarters: json_str(root.get("headquarters")),
+            homepage: json_str(root.get("homepage")),
+            logo_path: json_str(root.get("logo_path")),
+            origin_country: json_str(root.get("origin_country")),
+            parent_company: root
+                .get("parent_company")
+                .and_then(|p| json_str(p.get("name"))),
+        })
+    }
+
+    pub fn parse_network(root: &Json) -> Option<OrgDetails> {
+        Some(OrgDetails {
+            tmdb_id: json_i64(root.get("id"))?,
+            name: json_str(root.get("name")).unwrap_or_default(),
+            description: None,
+            headquarters: json_str(root.get("headquarters")),
+            homepage: json_str(root.get("homepage")),
+            logo_path: json_str(root.get("logo_path")),
+            origin_country: json_str(root.get("origin_country")),
+            parent_company: None,
+        })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn person_company_network_urls() {
+            let key = Secret::new("k");
+            assert!(search_person("Ji Chang-wook", &key, "ar")
+                .url
+                .contains("/search/person?api_key=k&language=ar&query=Ji%20Chang-wook"));
+            assert!(person(42, &key, "ar")
+                .url
+                .contains("/person/42?api_key=k&language=ar&append_to_response=combined_credits"));
+            assert!(company(7, &key, "ar").url.contains("/company/7"));
+            assert!(network(8, &key, "ar").url.contains("/network/8"));
+            let discover = discover_company(
+                MediaKind::Movie,
+                7,
+                "vote_average.desc",
+                100,
+                &key,
+                "ar",
+            );
+            assert!(discover.url.contains(
+                "/discover/movie?api_key=k&language=ar&with_companies=7\
+                 &sort_by=vote_average.desc&vote_count.gte=100"
+            ));
+            let discover_tv =
+                discover_network(8, "popularity.desc", 0, &key, "ar");
+            assert!(discover_tv
+                .url
+                .contains("/discover/tv?api_key=k&language=ar&with_networks=8"));
+        }
+
+        #[test]
+        fn person_search_and_details_parse() {
+            let search = Json::parse(
+                r#"{"results":[{"id":11,"name":"Ji Chang-wook",
+                "known_for_department":"Acting","profile_path":"/p.jpg",
+                "popularity":12.5},{"name":"بلا معرّف"}]}"#,
+            )
+            .expect("JSON صالح");
+            let hits = parse_person_search(&search);
+            assert_eq!(hits.len(), 1);
+            assert_eq!(hits[0].tmdb_id, 11);
+            assert_eq!(hits[0].popularity, Some(12.5));
+
+            let root = Json::parse(
+                r#"{"id":11,"name":"Ji Chang-wook","biography":"سيرة",
+                "birthday":"1987-07-05","place_of_birth":"Anyang, South Korea",
+                "known_for_department":"Acting","profile_path":"/p.jpg",
+                "also_known_as":["지창욱"],"popularity":12.5,
+                "combined_credits":{
+                  "cast":[{"id":1,"media_type":"tv","name":"المعالج",
+                    "character":"Seo Jung-hoo","first_air_date":"2014-12-08",
+                    "poster_path":"/h.jpg","vote_average":8.6,"vote_count":500,
+                    "popularity":30.0,"genre_ids":[18,9648]},
+                   {"id":1,"media_type":"tv","name":"المعالج",
+                    "character":"دور ثانٍ"}],
+                  "crew":[{"id":2,"media_type":"movie","title":"فيلم",
+                    "job":"Director","release_date":"2020-01-01"}]}}"#,
+            )
+            .expect("JSON صالح");
+            let person = parse_person(&root).expect("شخص");
+            assert_eq!(person.biography.as_deref(), Some("سيرة"));
+            assert_eq!(person.birthday.as_deref(), Some("1987-07-05"));
+            // التكرار بأدوار متعددة يُدمج في ظهور واحد.
+            assert_eq!(person.credits.len(), 2);
+            assert_eq!(person.credits[0].role.as_deref(), Some("Seo Jung-hoo"));
+            assert_eq!(person.credits[0].title.kind, Some(MediaKind::Series));
+            assert_eq!(person.credits[0].title.vote_count, Some(500));
+            assert_eq!(person.credits[1].role.as_deref(), Some("Director"));
+            assert_eq!(person.credits[1].title.kind, Some(MediaKind::Movie));
+        }
+
+        #[test]
+        fn company_and_network_parse() {
+            let company_root = Json::parse(
+                r#"{"id":7,"name":"Studio","description":"وصف",
+                "headquarters":"Seoul","homepage":"https://example.com",
+                "logo_path":"/l.png","origin_country":"KR",
+                "parent_company":{"id":9,"name":"Parent"}}"#,
+            )
+            .expect("JSON صالح");
+            let company = parse_company(&company_root).expect("شركة");
+            assert_eq!(company.description.as_deref(), Some("وصف"));
+            assert_eq!(company.parent_company.as_deref(), Some("Parent"));
+            assert_eq!(company.origin_country.as_deref(), Some("KR"));
+
+            let network_root = Json::parse(
+                r#"{"id":8,"name":"KBS2","headquarters":"Seoul",
+                "logo_path":"/n.png","origin_country":"KR"}"#,
+            )
+            .expect("JSON صالح");
+            let network = parse_network(&network_root).expect("شبكة");
+            assert_eq!(network.name, "KBS2");
+            assert_eq!(network.description, None);
+
+            // discover يُحلَّل بمحلل النتائج القائم نفسه.
+            let discover = Json::parse(
+                r#"{"results":[{"id":3,"title":"عمل","release_date":"1999-05-01",
+                "vote_average":9.0,"vote_count":2000,"genre_ids":[18],
+                "poster_path":"/x.jpg","popularity":5.0}]}"#,
+            )
+            .expect("JSON صالح");
+            let titles = parse_results(&discover);
+            assert_eq!(titles[0].year, Some(1999));
+            assert_eq!(titles[0].vote_count, Some(2000));
+        }
     }
 }
 

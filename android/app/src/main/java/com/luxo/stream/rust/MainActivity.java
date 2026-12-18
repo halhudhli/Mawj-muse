@@ -1,6 +1,7 @@
 package com.luxo.stream.rust;
 
 import android.app.NativeActivity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.graphics.Color;
@@ -9,6 +10,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.speech.RecognizerIntent;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.SurfaceView;
@@ -25,6 +27,8 @@ import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 
 /**
  * طبقة Java رقيقة: تقرأ سبب الإغلاق ومعلومات البناء وتكتبها في
@@ -47,6 +51,19 @@ import java.io.IOException;
 public class MainActivity extends NativeActivity {
     private static final String TAG = "MawjBoot";
     private static final long WATCHDOG_MS = 8000;
+    /** طلب التعرف الصوتي لرفيق موج (FilePicker يستخدم 4101). */
+    private static final int REQUEST_VOICE = 4102;
+    private static WeakReference<MainActivity> voiceActivityRef;
+
+    /**
+     * تخزين كلاس MainActivity في Rust (person_ui) على خيط Java
+     * حتى يستدعي startVoiceRecognition لاحقاً بلا FindClass من
+     * خيط أصلي (فخ classloader الموثق في jni_player.rs).
+     */
+    private static native void nativeVoiceAttach();
+
+    /** نتيجة الصوت إلى Rust: نص معرَّف أو رمز خطأ قصير. */
+    private static native void nativeVoiceResult(String text, String error);
 
     private VideoSurface videoSurface;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -75,6 +92,12 @@ public class MainActivity extends NativeActivity {
         } catch (UnsatisfiedLinkError e) {
             Log.e(TAG, "nativeAttach unavailable: native library not loaded", e);
         }
+        voiceActivityRef = new WeakReference<>(this);
+        try {
+            nativeVoiceAttach();
+        } catch (UnsatisfiedLinkError e) {
+            Log.e(TAG, "nativeVoiceAttach unavailable", e);
+        }
 
         // نافذة معتمة عند الإقلاع؛ الشفافية عند إظهار الفيديو فقط.
         getWindow().setBackgroundDrawable(new ColorDrawable(Color.BLACK));
@@ -97,9 +120,71 @@ public class MainActivity extends NativeActivity {
         mainHandler.postDelayed(watchdog, WATCHDOG_MS);
     }
 
+    /**
+     * سؤال رفيق موج بالصوت عبر RecognizerIntent: نشاط التعرف
+     * في النظام/خدمة Google يملك إذن الميكروفون، فلا يحتاج
+     * التطبيق RECORD_AUDIO في المانيفست (SpeechRecognizer
+     * المباشر يحتاجه، وهو غير معلن حالياً). يستدعيها Rust من
+     * زر «سؤال بالصوت» عبر الكلاس المخزّن في nativeVoiceAttach.
+     */
+    public static void startVoiceRecognition() {
+        MainActivity activity =
+                voiceActivityRef != null ? voiceActivityRef.get() : null;
+        if (activity == null || activity.isFinishing()
+                || activity.isDestroyed()) {
+            reportVoiceResult(null, "unavailable");
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            Intent intent =
+                    new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-SA");
+            intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "اسأل رفيق موج");
+            intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            try {
+                activity.startActivityForResult(intent, REQUEST_VOICE);
+            } catch (ActivityNotFoundException e) {
+                Log.e(TAG, "no speech recognition activity", e);
+                reportVoiceResult(null, "no-recognizer");
+            }
+        });
+    }
+
+    private static void reportVoiceResult(String text, String error) {
+        try {
+            nativeVoiceResult(text, error);
+        } catch (UnsatisfiedLinkError e) {
+            Log.e(TAG, "nativeVoiceResult unavailable", e);
+        }
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_VOICE) {
+            String text = null;
+            if (resultCode == RESULT_OK && data != null) {
+                ArrayList<String> results = data.getStringArrayListExtra(
+                        RecognizerIntent.EXTRA_RESULTS);
+                if (results != null) {
+                    for (String candidate : results) {
+                        if (candidate != null && !candidate.trim().isEmpty()) {
+                            text = candidate.trim();
+                            break;
+                        }
+                    }
+                }
+            }
+            if (text != null) {
+                reportVoiceResult(text, null);
+            } else {
+                reportVoiceResult(null,
+                        resultCode == RESULT_OK ? "empty" : "cancelled");
+            }
+            return;
+        }
         FilePicker.onResult(this, requestCode, resultCode, data);
     }
 

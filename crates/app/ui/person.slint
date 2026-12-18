@@ -304,6 +304,10 @@ export struct EraItem {
 
 export global CompanyState {
     in property <string> name;
+    in property <image> logo;
+    in property <bool> has-logo: false;
+    // وصف الشركة من TMDB (للشبكة غالباً فارغ)؛ "" = لا يُعرض.
+    in property <string> description;
     in property <[string]> chips;
     in property <string> progress-text;
     in property <float> progress: 0;
@@ -347,6 +351,24 @@ export component CompanyPage inherits Rectangle {
             HorizontalLayout {
                 spacing: 10px; alignment: end;
                 for c in CompanyState.chips: Chip { width: 200px; label: c; }
+            }
+            if CompanyState.has-logo: HorizontalLayout {
+                alignment: end;
+                Rectangle {
+                    width: 220px; height: 110px; border-radius: 16px;
+                    clip: true;
+                    background: Theme.sea-card;
+                    border-color: Theme.gold.with-alpha(0.25); border-width: 1px;
+                    Image {
+                        width: parent.width; height: parent.height;
+                        source: CompanyState.logo; image-fit: contain;
+                    }
+                }
+            }
+            if CompanyState.description != "": Text {
+                text: CompanyState.description;
+                color: Theme.ink; font-size: 18px;
+                horizontal-alignment: right; wrap: word-wrap;
             }
             if CompanyState.state-text != "": Text {
                 text: CompanyState.state-text;
