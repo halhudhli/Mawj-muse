@@ -3,7 +3,7 @@ apply plugin: "com.android.application"
 // الإصدارات في ci/versions.conf؛ بيئة CI تمرر رقم التشغيل.
 def versions = [:]
 file("${rootDir}/ci/versions.conf").eachLine { line ->
-    def m = line =~ /^([A-Z_]+)=(.+)$/
+    def m = line =~ /^([A-Z0-9_]+)=(.+)$/
     if (m) versions[m[0][1]] = m[0][2].trim()
 }
 def buildNumber = (System.getenv("MAWJ_BUILD_NUMBER") ?: "0") as int
