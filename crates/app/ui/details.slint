@@ -72,6 +72,8 @@ export global DetailsState {
     // أولاً من بيانات البطاقة ثم تكتمل بقية الحقول بالخلفية.
     in property <string> work-id;
     in property <image> backdrop;
+    in property <image> poster;          // بوستر العمل إن فُكّ فعلاً
+    in property <bool> has-poster: false;
     in property <image> logo;            // شعار العمل إن وُجد
     in property <bool> has-logo: false;
     in property <string> kicker-text;    // «مسلسل · ١ موسم · ٢٠١٤–٢٠١٥»
@@ -225,6 +227,26 @@ export component DetailsPage inherits Rectangle {
                 height: 720px;
                 spacing: 14px;
                 alignment: end;
+                // بوستر العمل يميناً فوق العنوان (RTL)؛ يظهر فقط
+                // بعد فكّه فعلاً، وبلا بوستر يبقى المسرح كما كان.
+                if DetailsState.has-poster: HorizontalLayout {
+                    alignment: end;
+                    Rectangle {
+                        width: 120px;
+                        height: 180px;
+                        border-radius: 16px;
+                        clip: true;
+                        background: Theme.sea-card;
+                        border-color: Theme.gold.with-alpha(0.25);
+                        border-width: 1px;
+                        Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: DetailsState.poster;
+                            image-fit: cover;
+                        }
+                    }
+                }
                 if DetailsState.kicker-text != "": Text {
                     text: DetailsState.kicker-text;
                     color: Theme.gold;

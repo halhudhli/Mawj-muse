@@ -68,6 +68,14 @@ struct Store {
     stream_urls: std::collections::HashMap<String, String>,
     /// المكتبة المحلية: (النوع، id، العنوان) بترتيب الإضافة.
     library: Vec<(String, String, String)>,
+    /// id العمل -> رابط بوستره كما شوهد في رئيسية/بحث/تفاصيل/
+    /// مشابهة؛ به تُركَّب بوسترات المكتبة (التي لا تحفظ رابطاً
+    /// في library.txt) وبوستر التفاصيل الفوري. روابط عناصر
+    /// المكتبة تُحفظ أيضاً في library-posters.txt للإقلاع.
+    poster_urls: HashMap<String, String>,
+    /// صفوف نتائج البحث الأخيرة ببياناتها الخام، لإعادة بناء
+    /// النموذج عند وصول دفعات صورها (كما صفوف الرئيسية).
+    search_rows: Vec<HomeRowData>,
     /// قنوات البث: id المعروض -> رابط القناة.
     channel_urls: std::collections::HashMap<String, String>,
     /// إثراء الخدمات لصفحة العمل المفتوحة (صور/طاقم/مشابهة).
@@ -83,6 +91,18 @@ impl Store {
             .get(&request.key())
             .map(|buffer| slint::Image::from_rgba8(buffer.clone()))
             .unwrap_or_default()
+    }
+
+    /// تذكّر رابط بوستر عمل؛ روابط بفراغات/تحكم تُرفض (لا تصلح
+    /// لحفظ سطري ولا لجلب). لا يُسجَّل الرابط أبداً.
+    fn remember_poster(&mut self, id: &str, url: Option<&String>) {
+        if let Some(url) = url {
+            if !url.is_empty()
+                && !url.chars().any(|c| c.is_whitespace() || c.is_control())
+            {
+                self.poster_urls.insert(id.to_owned(), url.clone());
+            }
+        }
     }
 
     fn insert_images(&mut self, batch: HashMap<String, PixelBuffer>) {
@@ -110,11 +130,22 @@ fn save(dir: &PathBuf, store: &Store) {
         text.push('\n');
     }
     let _ = std::fs::create_dir_all(dir);
-    let _ = std::fs::write(store_path(dir), text);
+    // روابط الإضافات قد تحمل مفاتيح: تُحفظ مشفرة بـKeystore،
+    // والملف الصريح احتياط عند تعذره فقط (بطاقة inputs-secrets).
+    crate::secrets::save_blob_with_fallback(
+        crate::secrets::names::ADDONS_STORE,
+        &text,
+        &store_path(dir),
+    );
 }
 
+/// تُستدعى على خيط خلفي فقط: غياب الصريح ينتظر جاهزية Keystore.
 fn load_saved(dir: &PathBuf) -> Vec<(bool, String)> {
-    std::fs::read_to_string(store_path(dir))
+    crate::secrets::load_blob_migrating(
+        crate::secrets::names::ADDONS_STORE,
+        &store_path(dir),
+        std::time::Duration::from_secs(15),
+    )
         .map(|text| {
             text.lines()
                 .filter_map(|line| {
@@ -377,6 +408,7 @@ fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) 
                 store
                     .work_types
                     .insert(item.id.clone(), (item.type_.clone(), item.title.clone()));
+                store.remember_poster(&item.id, item.poster_url.as_ref());
             }
         }
         store.home_rows = rows;
@@ -390,7 +422,11 @@ fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) 
             refresh_home_ui(&ui, &store);
         }
     });
-    request_images(dir, shared, weak, requests, refresh_home_ui);
+    request_images(dir.clone(), shared.clone(), weak.clone(), requests, refresh_home_ui);
+    // بوسترات أعمال المكتبة قد تكون عُرفت الآن من الصفوف:
+    // تُحفظ روابطها للإقلاع وتُطلب صورها (كاش أولاً كالعادة).
+    save_library_posters(&dir, &shared.lock().unwrap());
+    request_library_images(dir, shared, weak);
 }
 
 /// بيانات إثراء صفحة العمل وصورها؛ تُحفظ في Store حتى تعيد
@@ -399,6 +435,7 @@ fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) 
 struct DetailsEnrich {
     work_id: String,
     backdrop_url: Option<String>,
+    poster_url: Option<String>,
     logo_url: Option<String>,
     /// (الاسم، الدور، رابط الصورة)
     cast: Vec<(String, String, Option<String>)>,
@@ -420,6 +457,13 @@ fn apply_details_images(ui: &MainWindow, store: &Store) {
     }
     if let Some(url) = &enrich.backdrop_url {
         d.set_backdrop(store.image(&ImageRequest::backdrop(url.clone())));
+    }
+    if let Some(url) = &enrich.poster_url {
+        let request = ImageRequest::poster(url.clone());
+        if store.images.contains_key(&request.key()) {
+            d.set_poster(store.image(&request));
+            d.set_has_poster(true);
+        }
     }
     if let Some(url) = &enrich.logo_url {
         let request = ImageRequest::logo(url.clone());
@@ -515,6 +559,9 @@ fn details_image_requests(enrich: &DetailsEnrich) -> Vec<ImageRequest> {
     if let Some(url) = &enrich.backdrop_url {
         requests.push(ImageRequest::backdrop(url.clone()));
     }
+    if let Some(url) = &enrich.poster_url {
+        requests.push(ImageRequest::poster(url.clone()));
+    }
     if let Some(url) = &enrich.logo_url {
         requests.push(ImageRequest::logo(url.clone()));
     }
@@ -581,6 +628,10 @@ fn enrich_work(
             .backdrop_path
             .clone()
             .map(|p| core_services::tmdb::image_url(&p, "w1280"));
+        enrich.poster_url = details
+            .poster_path
+            .clone()
+            .map(|p| core_services::tmdb::image_url(&p, "w500"));
         enrich.logo_url = details
             .logo_path
             .clone()
@@ -693,6 +744,9 @@ fn enrich_work(
         if enrich.backdrop_url.is_none() {
             enrich.backdrop_url = anime.banner_url.clone().or_else(|| anime.cover_url.clone());
         }
+        if enrich.poster_url.is_none() {
+            enrich.poster_url = anime.cover_url.clone();
+        }
         if overview_fill.is_empty() {
             if let Some(description) = &anime.description {
                 overview_fill = crate::services_ui::strip_html(description);
@@ -724,12 +778,17 @@ fn enrich_work(
             store
                 .work_types
                 .insert(item.id.clone(), (item.type_.clone(), item.title.clone()));
+            store.remember_poster(&item.id, item.poster_url.as_ref());
         }
-        // خلفية/شعار meta إن سبقا ولم يعطِ الإثراء بديلاً.
+        store.remember_poster(&id, enrich.poster_url.as_ref());
+        // خلفية/بوستر/شعار meta إن سبقوا ولم يعطِ الإثراء بديلاً.
         if let Some(previous) = &store.details_enrich {
             if previous.work_id == id {
                 if enrich.backdrop_url.is_none() {
                     enrich.backdrop_url = previous.backdrop_url.clone();
+                }
+                if enrich.poster_url.is_none() {
+                    enrich.poster_url = previous.poster_url.clone();
                 }
                 if enrich.logo_url.is_none() {
                     enrich.logo_url = previous.logo_url.clone();
@@ -788,7 +847,7 @@ fn enrich_work(
 /// كاش أولاً، ثم ملء المسرح والحلقات والطاقم، ثم إثراء
 /// الخدمات بالخلفية على الخيط نفسه (meta يُعرض أولاً).
 fn open_work(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, id: String) {
-    let (type_, title, addons) = {
+    let (type_, title, addons, known_poster) = {
         let mut store = shared.lock().unwrap();
         let (type_, title) = store
             .work_types
@@ -796,14 +855,21 @@ fn open_work(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, id: St
             .cloned()
             .unwrap_or_else(|| ("movie".into(), String::new()));
         store.current_work = Some((type_.clone(), id.clone(), title.clone()));
-        store.details_enrich = None;
+        // بوستر معروف من بطاقة الفتح (رئيسية/بحث/مكتبة) يُعرض
+        // فوراً قبل وصول meta؛ meta/الإثراء يحدّثانه لاحقاً.
+        let known_poster = store.poster_urls.get(&id).cloned();
+        store.details_enrich = known_poster.clone().map(|poster_url| DetailsEnrich {
+            work_id: id.clone(),
+            poster_url: Some(poster_url),
+            ..DetailsEnrich::default()
+        });
         let addons: Vec<InstalledAddon> = store
             .addons
             .iter()
             .filter(|a| a.enabled && a.manifest.has_resource(&Resource::Meta))
             .cloned()
             .collect();
-        (type_, title, addons)
+        (type_, title, addons, known_poster)
     };
     if let Some(ui) = weak.upgrade() {
         let d = ui.global::<DetailsState>();
@@ -816,6 +882,8 @@ fn open_work(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, id: St
         d.set_meta_text("".into());
         d.set_kicker_text("".into());
         d.set_backdrop(Default::default());
+        d.set_poster(Default::default());
+        d.set_has_poster(false);
         d.set_logo(Default::default());
         d.set_has_logo(false);
         d.set_episodes(ModelRc::new(VecModel::from(Vec::<EpisodeItem>::new())));
@@ -825,6 +893,19 @@ fn open_work(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, id: St
         d.set_channels(ModelRc::new(VecModel::from(Vec::<crate::CompanyItem>::new())));
         d.set_production(ModelRc::new(VecModel::from(Vec::<crate::CompanyItem>::new())));
         ui.global::<Phase1Nav>().set_screen(Phase1Screen::Details);
+        // بوستر معروف مفكوك في الذاكرة يُركَّب الآن؛ وإلا تصل
+        // دفعته من الطلب أدناه فتعيد التركيب.
+        let store = shared.lock().unwrap();
+        apply_details_images(&ui, &store);
+    }
+    if let Some(url) = known_poster {
+        request_images(
+            dir.clone(),
+            shared.clone(),
+            weak.clone(),
+            vec![ImageRequest::poster(url)],
+            apply_details_images,
+        );
     }
     std::thread::spawn(move || {
         let mut found = None;
@@ -843,17 +924,31 @@ fn open_work(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, id: St
             .map(|meta| meta.preview.name.clone())
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| title.clone());
-        // خلفية/شعار meta نفسهما (قبل أي إثراء خدمة).
+        // خلفية/بوستر/شعار meta نفسها (قبل أي إثراء خدمة).
         if let Some(meta) = &found {
             let backdrop = meta.preview.background.clone().or_else(|| meta.preview.poster.clone());
+            let poster = meta.preview.poster.clone();
             let logo = meta.preview.logo.clone();
-            if backdrop.is_some() || logo.is_some() {
-                let enrich = DetailsEnrich {
+            if backdrop.is_some() || poster.is_some() || logo.is_some() {
+                let mut enrich = DetailsEnrich {
                     work_id: id.clone(),
                     backdrop_url: backdrop,
+                    poster_url: poster,
                     logo_url: logo,
                     ..DetailsEnrich::default()
                 };
+                {
+                    let mut store = shared.lock().unwrap();
+                    store.remember_poster(&id, enrich.poster_url.as_ref());
+                    // بوستر البطاقة المعروف يبقى إن غاب عن meta.
+                    if enrich.poster_url.is_none() {
+                        if let Some(previous) = &store.details_enrich {
+                            if previous.work_id == id {
+                                enrich.poster_url = previous.poster_url.clone();
+                            }
+                        }
+                    }
+                }
                 let requests = details_image_requests(&enrich);
                 {
                     let mut store = shared.lock().unwrap();
@@ -1132,6 +1227,54 @@ fn load_library(dir: &PathBuf) -> Vec<(String, String, String)> {
     }).unwrap_or_default()
 }
 
+/// روابط بوسترات عناصر المكتبة فقط، سطر `id\turl` لكل عنصر،
+/// في مجلد التطبيق الخاص (لا تُسجَّل أبداً). library.txt نفسه
+/// يبقى بصيغته (نوع/id/عنوان) حتى لا تنكسر مزامنة الحساب؛
+/// عنصر بلا رابط معروف يبقى placeholder حتى يُشاهد في رئيسية/
+/// بحث/تفاصيل فيُحفظ رابطه من هناك.
+fn library_posters_path(dir: &PathBuf) -> PathBuf {
+    dir.join("library-posters.txt")
+}
+
+fn save_library_posters(dir: &PathBuf, store: &Store) {
+    let text: String = store
+        .library
+        .iter()
+        .filter_map(|(_, id, _)| {
+            store.poster_urls.get(id).map(|url| format!("{id}\t{url}\n"))
+        })
+        .collect();
+    let _ = std::fs::create_dir_all(dir);
+    let _ = std::fs::write(library_posters_path(dir), text);
+}
+
+fn load_library_posters(dir: &PathBuf, store: &mut Store) {
+    if let Ok(text) = std::fs::read_to_string(library_posters_path(dir)) {
+        for line in text.lines() {
+            if let Some((id, url)) = line.split_once('\t') {
+                store.remember_poster(id, Some(&url.to_owned()));
+            }
+        }
+    }
+}
+
+/// عنصر بوستر مكتبة: الصورة من كاش الذاكرة برابطه المعروف أو
+/// فارغة (placeholder بحر في PosterCard) حتى تصل دفعتها.
+fn library_poster_item(store: &Store, id: &str, title: &str) -> PosterItem {
+    PosterItem {
+        id: id.to_owned().into(),
+        title: title.to_owned().into(),
+        poster: store
+            .poster_urls
+            .get(id)
+            .map(|url| store.image(&ImageRequest::poster(url.clone())))
+            .unwrap_or_default(),
+        rating_text: "".into(),
+        year_text: "".into(),
+        rank: 0,
+    }
+}
+
 fn refresh_library_ui(ui: &MainWindow, store: &Store) {
     let state = ui.global::<LibraryState>();
     state.set_title("المكتبة".into());
@@ -1141,11 +1284,8 @@ fn refresh_library_ui(ui: &MainWindow, store: &Store) {
     for (type_, label) in [("series", "مسلسلات"), ("movie", "أفلام")] {
         let items: Vec<PosterItem> = store.library.iter()
             .filter(|(t, _, _)| t == type_)
-            .map(|(_, id, title)| PosterItem {
-                id: id.clone().into(), title: title.clone().into(),
-                poster: Default::default(), rating_text: "".into(),
-                year_text: "".into(), rank: 0,
-            }).collect();
+            .map(|(_, id, title)| library_poster_item(store, id, title))
+            .collect();
         if !items.is_empty() {
             shelves.push(CatalogRow {
                 id: type_.into(),
@@ -1155,16 +1295,77 @@ fn refresh_library_ui(ui: &MainWindow, store: &Store) {
             });
         }
     }
-    let grid: Vec<PosterItem> = store.library.iter().map(|(_, id, title)| PosterItem {
-        id: id.clone().into(), title: title.clone().into(),
-        poster: Default::default(), rating_text: "".into(),
-        year_text: "".into(), rank: 0,
-    }).collect();
+    let grid: Vec<PosterItem> = store.library.iter()
+        .map(|(_, id, title)| library_poster_item(store, id, title))
+        .collect();
     state.set_grid_items(ModelRc::new(VecModel::from(grid)));
     state.set_shelves(ModelRc::new(VecModel::from(shelves)));
 }
 
+/// طلب بوسترات عناصر المكتبة ذات الروابط المعروفة بنظام الصور
+/// نفسه (كاش قرص ثم شبكة، مجمّع 4 عمال)؛ كل دفعة تعيد بناء
+/// نموذج المكتبة مرة. إعادة بناء فورية أيضاً لما هو مفكوك في
+/// الذاكرة أصلاً (request_images لا يبني إن لم يبقَ طلب).
+fn request_library_images(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
+    let requests: Vec<ImageRequest> = {
+        let store = shared.lock().unwrap();
+        store
+            .library
+            .iter()
+            .filter_map(|(_, id, _)| store.poster_urls.get(id).cloned())
+            .map(ImageRequest::poster)
+            .collect()
+    };
+    if requests.is_empty() {
+        return;
+    }
+    let weak2 = weak.clone();
+    let shared2 = shared.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ui) = weak2.upgrade() {
+            refresh_library_ui(&ui, &shared2.lock().unwrap());
+        }
+    });
+    request_images(dir, shared, weak, requests, refresh_library_ui);
+}
+
+/// إعادة بناء صفوف نتائج البحث من بياناتها الخام وكاش الذاكرة؛
+/// تُستدعى عند وصول النتائج ومرة لكل دفعة بوسترات تصل.
+fn refresh_search_ui(ui: &MainWindow, store: &Store) {
+    let s = ui.global::<SearchState>();
+    s.set_loading(false);
+    let rows: Vec<CatalogRow> = store
+        .search_rows
+        .iter()
+        .map(|row| CatalogRow {
+            id: row.id.clone().into(),
+            title: row.title.clone().into(),
+            show_view_all: false,
+            items: ModelRc::new(VecModel::from(
+                row.items
+                    .iter()
+                    .map(|item| PosterItem {
+                        id: item.id.clone().into(),
+                        title: item.title.clone().into(),
+                        poster: item
+                            .poster_url
+                            .clone()
+                            .map(|url| store.image(&ImageRequest::poster(url)))
+                            .unwrap_or_default(),
+                        rating_text: item.rating.clone().into(),
+                        year_text: item.year.clone().into(),
+                        rank: 0,
+                    })
+                    .collect::<Vec<_>>(),
+            )),
+        })
+        .collect();
+    s.set_result_rows(ModelRc::new(VecModel::from(rows)));
+}
+
 /// بحث حي: كتالوجات الإضافات ذات extra بحث، صف لكل كتالوج.
+/// النصوص تُعرض أولاً ثم تُطلب بوسترات النتائج بنظام الصور
+/// نفسه (كاش قرص ثم شبكة، مجمّع 4 عمال).
 fn run_search(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, query: String) {
     let addons: Vec<InstalledAddon> = {
         let store = shared.lock().unwrap();
@@ -1182,7 +1383,7 @@ fn run_search(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, query
         let anilist_handle = std::thread::spawn(move || {
             crate::services_ui::anilist_search(&anilist_dir, &anilist_query)
         });
-        let mut rows: Vec<(String, String, Vec<(String, String, String, String)>)> = Vec::new();
+        let mut rows: Vec<HomeRowData> = Vec::new();
         let mut types: Vec<(String, String, String)> = Vec::new();
         for addon in &addons {
             for catalog in addon.manifest.catalogs.iter()
@@ -1193,51 +1394,84 @@ fn run_search(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, query
                 let Ok(body) = core_net::get_text(&url) else { continue };
                 let Ok(metas) = parse_catalog_response(&body) else { continue };
                 if metas.is_empty() { continue; }
-                let items: Vec<(String, String, String, String)> =
+                let items: Vec<HomeItemData> =
                     metas.iter().take(24).map(|m| {
-                        types.push((m.id.clone(),
-                            if m.type_.is_empty() { catalog.type_.clone() } else { m.type_.clone() },
-                            m.name.clone()));
-                        (m.id.clone(), m.name.clone(),
-                         m.imdb_rating.map(|r| format!("{r:.1}")).unwrap_or_default(),
-                         m.year.map(|y| y.to_string()).unwrap_or_default())
+                        let type_ = if m.type_.is_empty() {
+                            catalog.type_.clone()
+                        } else {
+                            m.type_.clone()
+                        };
+                        types.push((m.id.clone(), type_.clone(), m.name.clone()));
+                        HomeItemData {
+                            id: m.id.clone(),
+                            type_,
+                            title: m.name.clone(),
+                            rating: m.imdb_rating
+                                .map(|r| format!("{r:.1}"))
+                                .unwrap_or_default(),
+                            year: m.year.map(|y| y.to_string()).unwrap_or_default(),
+                            poster_url: m.poster.clone(),
+                            backdrop_url: m.background.clone()
+                                .or_else(|| m.poster.clone()),
+                        }
                     }).collect();
-                rows.push((
-                    format!("{}:{}:{}", addon.manifest.id, catalog.type_, catalog.id),
-                    format!("{} - {}", addon.manifest.name, catalog.name),
+                rows.push(HomeRowData {
+                    id: format!("{}:{}:{}", addon.manifest.id, catalog.type_, catalog.id),
+                    title: format!("{} - {}", addon.manifest.name, catalog.name),
                     items,
-                ));
+                });
             }
         }
         // صف AniList أنمي إن وُجدت نتائج؛ فشله لا يمس بقية البحث.
         if let Ok(anime) = anilist_handle.join() {
             if !anime.is_empty() {
-                let items: Vec<(String, String, String, String)> = anime
+                let items: Vec<HomeItemData> = anime
                     .iter()
                     .take(24)
                     .map(|item| {
                         let id = format!("anilist:{}", item.anilist_id);
                         let title = item.display_title().to_owned();
                         types.push((id.clone(), "anime".to_owned(), title.clone()));
-                        (
+                        HomeItemData {
                             id,
+                            type_: "anime".to_owned(),
                             title,
-                            item.average_score
+                            rating: item.average_score
                                 .filter(|score| *score > 0)
                                 .map(|score| format!("{:.1}", score as f64 / 10.0))
                                 .unwrap_or_default(),
-                            item.year.map(|y| y.to_string()).unwrap_or_default(),
-                        )
+                            year: item.year.map(|y| y.to_string()).unwrap_or_default(),
+                            poster_url: item.cover_url.clone(),
+                            backdrop_url: item.banner_url.clone()
+                                .or_else(|| item.cover_url.clone()),
+                        }
                     })
                     .collect();
-                rows.push(("anilist-search".to_owned(), "AniList — أنمي".to_owned(), items));
+                rows.push(HomeRowData {
+                    id: "anilist-search".to_owned(),
+                    title: "AniList — أنمي".to_owned(),
+                    items,
+                });
             }
         }
+        let requests: Vec<ImageRequest> = rows
+            .iter()
+            .flat_map(|row| row.items.iter())
+            .filter_map(|item| item.poster_url.clone())
+            .map(ImageRequest::poster)
+            .collect();
+        let empty = rows.is_empty();
         {
             let mut store = shared.lock().unwrap();
             for (id, type_, title) in types {
                 store.work_types.insert(id, (type_, title));
             }
+            for row in &rows {
+                for item in &row.items {
+                    store.remember_poster(&item.id, item.poster_url.as_ref());
+                }
+            }
+            store.search_rows = rows;
             // سجل البحث محلياً.
             let path = dir.join("recent-search.txt");
             let mut recent: Vec<String> = std::fs::read_to_string(&path)
@@ -1247,29 +1481,21 @@ fn run_search(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, query
             recent.truncate(10);
             let _ = std::fs::write(&path, recent.join("\n"));
         }
-        let empty = rows.is_empty();
+        save_library_posters(&dir, &shared.lock().unwrap());
+        let weak2 = weak.clone();
+        let shared2 = shared.clone();
         let _ = slint::invoke_from_event_loop(move || {
-            if let Some(ui) = weak.upgrade() {
-                let s = ui.global::<SearchState>();
-                s.set_loading(false);
+            if let Some(ui) = weak2.upgrade() {
                 if empty {
-                    s.set_state_text("لا توجد نتائج من الإضافات المفعّلة.".into());
+                    ui.global::<SearchState>()
+                        .set_state_text("لا توجد نتائج من الإضافات المفعّلة.".into());
                 }
-                let rows: Vec<CatalogRow> = rows.into_iter().map(|(id, title, items)| {
-                    CatalogRow {
-                        id: id.into(), title: title.into(), show_view_all: false,
-                        items: ModelRc::new(VecModel::from(items.into_iter()
-                            .map(|(id, title, rating, year)| PosterItem {
-                                id: id.into(), title: title.into(),
-                                poster: Default::default(),
-                                rating_text: rating.into(), year_text: year.into(),
-                                rank: 0,
-                            }).collect::<Vec<_>>())),
-                    }
-                }).collect();
-                s.set_result_rows(ModelRc::new(VecModel::from(rows)));
+                refresh_search_ui(&ui, &shared2.lock().unwrap());
             }
         });
+        request_images(dir.clone(), shared.clone(), weak.clone(), requests, refresh_search_ui);
+        // نتيجة بحث قد تكون عنصر مكتبة عُرف بوستره الآن.
+        request_library_images(dir, shared, weak);
     });
 }
 
@@ -2189,6 +2415,7 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                     store.library.push((type_, id, title));
                 }
                 save_library(&dir2, &store);
+                save_library_posters(&dir2, &store);
                 let items = store.library.clone();
                 std::thread::spawn(move || crate::auth_ui::push_library(&items));
                 if let Some(ui) = weak2.upgrade() {
@@ -2197,6 +2424,9 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                         .any(|(_, i, _)| Some(i) == store.current_work.as_ref().map(|c| &c.1));
                     ui.global::<DetailsState>().set_in_library(in_lib);
                 }
+                drop(store);
+                // بوستر العنصر المضاف (معروف من التفاصيل/البطاقة).
+                request_library_images(dir2.clone(), shared2.clone(), weak2.clone());
             }
         });
     }
@@ -2216,6 +2446,7 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
             let mut store = shared2.lock().unwrap();
             store.library.retain(|(_, i, _)| i != id.as_str());
             save_library(&dir2, &store);
+            save_library_posters(&dir2, &store);
             if let Some(ui) = weak2.upgrade() {
                 refresh_library_ui(&ui, &store);
             }
@@ -2655,11 +2886,14 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
     {
         let mut store = shared.lock().unwrap();
         store.library = load_library(&data_dir);
+        load_library_posters(&data_dir, &mut store);
         for (type_, id, title) in store.library.clone() {
             store.work_types.insert(id, (type_, title));
         }
         refresh_library_ui(ui, &store);
     }
+    // بوسترات المكتبة من كاش القرص فوراً ثم تحديث خلفي.
+    request_library_images(data_dir.clone(), shared.clone(), ui.as_weak());
     load_livetv(data_dir.clone(), shared.clone(), ui.as_weak());
     *PROGRESS_DIR.lock().unwrap() = Some(data_dir.clone());
     refresh_continue_ui(ui, &data_dir);
@@ -2680,6 +2914,8 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                     }
                 }
                 save_library(&dir2, &store);
+                save_library_posters(&dir2, &store);
+                drop(store);
                 let weak3 = weak2.clone();
                 let shared3 = shared2.clone();
                 let _ = slint::invoke_from_event_loop(move || {
@@ -2687,6 +2923,7 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                         refresh_library_ui(&ui, &shared3.lock().unwrap());
                     }
                 });
+                request_library_images(dir2.clone(), shared2.clone(), weak2.clone());
             }
             let remote_progress = crate::auth_ui::pull_progress();
             if !remote_progress.is_empty() {
