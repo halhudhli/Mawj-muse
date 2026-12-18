@@ -191,3 +191,27 @@ pub fn main() -> Result<(), slint::PlatformError> {
     boot_stage("entry");
     run(core_store::Diagnostics::default(), std::env::temp_dir())
 }
+
+/// تعريف std::__ndk1::__hash_memory داخل مكتبتنا: كود Slint
+/// الأصلي يرجع لهذا الرمز، وlibc++ في NDK 27 (وx86_64 في AAR
+/// ‏mpv) لا تصدّره، فكان dlopen يفشل عند الإقلاع
+/// بـUnsatisfiedLinkError (أثبتته بوابة المحاكي، تشغيل 127).
+/// هاش FNV-1a حتمي؛ كل مستدعٍ داخل العملية يستخدم التعريف
+/// نفسه فتبقى جداول الهاش متسقة.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "C" fn _ZNSt6__ndk113__hash_memoryEPKvm(
+    ptr: *const u8,
+    len: usize,
+) -> usize {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    if !ptr.is_null() {
+        for i in 0..len {
+            // SAFETY: المستدعي يمرر مؤشراً صالحاً لطول len.
+            let byte = unsafe { *ptr.add(i) };
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    hash as usize
+}
