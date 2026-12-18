@@ -4,6 +4,7 @@ import android.app.NativeActivity;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.ColorDrawable;
+import android.content.Intent;
 import android.os.Bundle;
 import android.view.SurfaceView;
 import android.view.View;
@@ -37,6 +38,7 @@ public class MainActivity extends NativeActivity {
         addContentView(videoSurface,
                 new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         PlayerBridge.attachVideoView(videoSurface);
+        FilePicker.attach(this);
 
         makeSlintSurfaceTransparent();
         // سطح NativeActivity قد يُضاف بعد onCreate؛ إعادة المحاولة
@@ -45,11 +47,20 @@ public class MainActivity extends NativeActivity {
 
         // حزمة CA في الخلفية ثم تهيئة المشغّل؛ سطح فيديو يولد
         // قبلها يحتفظ به PlayerBridge ويعيد تمريره.
-        CaBundle.generateAsync(this, caFile -> PlayerBridge.init(
+        CaBundle.generateAsync(this, caFile -> {
+            SampleVideo.ensureCopied(getApplicationContext());
+            PlayerBridge.init(
                 getApplicationContext(),
                 getFilesDir().getAbsolutePath(),
                 getCacheDir().getAbsolutePath(),
-                caFile));
+                caFile);
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        FilePicker.onResult(this, requestCode, resultCode, data);
     }
 
     @Override

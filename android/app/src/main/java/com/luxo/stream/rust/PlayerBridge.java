@@ -105,6 +105,11 @@ public final class PlayerBridge {
         });
     }
 
+    /** فتح منتقي ملف فيديو من الجهاز (يطلبه Rust). */
+    public static void openFilePicker() {
+        FilePicker.open();
+    }
+
     /** أحداث نصية للتشخيص/بديل النشاط المستقل إن لزم. */
     public static void onPlayerEvent(String json) {
         Log.i(TAG, json);

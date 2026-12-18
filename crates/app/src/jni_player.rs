@@ -68,6 +68,11 @@ pub fn stop() {
     }
 }
 
+/// فتح منتقي ملف فيديو (SAF) من Java.
+pub fn open_file_picker() {
+    call_bridge_static("openFilePicker", "()V", &[]);
+}
+
 /// طلب إظهار/إخفاء سطح الفيديو من Java (مع keepScreenOn).
 pub fn set_video_visible(visible: bool) {
     call_bridge_static(

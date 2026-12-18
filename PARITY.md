@@ -9,7 +9,7 @@ built = مبني، verified = قُبل على التابلت. الدفعة ال�
 | ثيم بحر موج والبحر المتحرك | DESIGN.md، core/ui/ThemeColors.kt، core/ui/MawjStage.kt | mawjStage «واجهة موج الجديدة» (مفعّل) | app (ui/theme.slint) | built | لا |
 | شاشة البداية والافتتاحية | features/splash/MawjIdents.kt، androidMain/MainActivity.kt، res/values*/themes.xml | mawj_ident_style (افتراضي «طلوع القمر») | app | built | لا |
 | هوية التطبيق (اسم/أيقونة/معرّف) | androidApp/build.gradle.kts، AndroidManifest.xml، res/values/strings.xml | — (معرّف معتمد com.luxo.stream.rust) | app (Java) | built | لا |
-| مشغّل mpv بالمسار الآمن + مراقب sync_file | features/player/PlayerEngine.android.kt، MawjFenceGuard.android.kt | safeHwdec «فك ترميز آمن» (مفعّل) — بصيغة المسار المفروض لا صيغة موج الحالية | feat-player + Java | card | لا |
+| مشغّل mpv بالمسار الآمن + مراقب sync_file + عيّنة مضمّنة واختيار ملف SAF | features/player/PlayerEngine.android.kt، MawjFenceGuard.android.kt | safeHwdec «فك ترميز آمن» (مفعّل) — بصيغة المسار المفروض لا صيغة موج الحالية | feat-player + Java | built | لا |
 | قارئ سبب الإغلاق ومعلومات البناء | features/luxo/LuxoCrashReport.kt، LuxoPrefsStorage.android.kt، core/logging/InAppLogger.kt | crashReader «قارئ الأعطال» (مفعّل) | core-store + Java | built | لا |
 | البناء والتوقيع وCI ورابط latest-build | .github/workflows/build-apk.yml، androidApp/build.gradle.kts | — | ci/ | built | لا |
 
@@ -38,7 +38,7 @@ built = مبني، verified = قُبل على التابلت. الدفعة ال�
 | المشاهدة الجماعية (منطق، نصوص عربية) | built | لا |
 | ميزات Gemini | card | لا |
 
-النسبة من صفوف المرحلة 0 و1–7: built ‏17 من 23 صفاً ≈ 74٪ بناءً
+النسبة من صفوف المرحلة 0 و1–7: built ‏18 من 23 صفاً ≈ 78٪ بناءً
 أخضر في CI، وverified على التابلت ‏0٪ — ما تجرّب على التابلت بعد.
 البطاقات غير المكتملة التحقق من كود موج (حد 429) وبنود TODO
 موثقة في parity/ وبطاقات المراحل؛ لا تُعدّ مطابقة نهائية.

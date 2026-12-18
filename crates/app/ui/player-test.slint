@@ -20,6 +20,7 @@ export global PlayerState {
     in-out property <string> log-tail: "";
 
     callback play-sample();
+    callback pick-file();
     callback toggle-pause();
     callback seek-by(float);
     callback stop();
@@ -164,6 +165,10 @@ export component PlayerTestPage inherits Rectangle {
                 ControlButton {
                     label: "تشغيل العيّنة";
                     clicked => { PlayerState.play-sample(); }
+                }
+                ControlButton {
+                    label: "اختيار ملف";
+                    clicked => { PlayerState.pick-file(); }
                 }
                 ControlButton {
                     label: PlayerState.paused ? "استئناف" : "إيقاف مؤقت";

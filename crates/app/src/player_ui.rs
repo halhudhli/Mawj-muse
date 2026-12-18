@@ -117,6 +117,7 @@ pub fn bind(ui: &MainWindow) {
             }
         }
     });
+    state.on_pick_file(|| jni_player::open_file_picker());
     state.on_toggle_pause(|| jni_player::toggle_pause());
     state.on_seek_by(|seconds| jni_player::seek_by(seconds as f64));
     state.on_stop(|| jni_player::stop());
