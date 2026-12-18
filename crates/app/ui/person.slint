@@ -1,0 +1,456 @@
+// رفيق موج 1.5 وصفحة الممثل 1.6 وصفحة القناة/الشركة 1.7
+// من مرجع HTML (features/details/LuxoCompanion.kt و
+// LuxoPersonPage.kt وLuxoCompanyPage.kt). النصوص حرفياً من
+// المرجع؛ البيانات من Rust.
+import { Theme } from "theme.slint";
+import {
+    PosterItem, SeaBackground, SectionHeader, Chip, GhostButton,
+    GoldButton, RtlRow, PosterCard
+} from "common.slint";
+
+export global CompanionState {
+    in-out property <bool> open: false;
+    in property <string> work-title;
+    in-out property <string> question;
+    in property <string> answer: "أهلاً، يمكن اختيار سؤال جاهز أو كتابة سؤال تحت 👇";
+    in property <bool> busy: false;
+    callback close();
+    callback chip(string);
+    callback submit(string);
+    callback voice();
+    callback change-key();
+}
+
+// نافذة من الأسفل بلون بنفسجي داكن، رأسها بتدرّج بنفسجي.
+export component CompanionSheet inherits Rectangle {
+    if CompanionState.open: Rectangle {
+        background: #000000.with-alpha(0.55);
+        TouchArea { clicked => { CompanionState.close(); } }
+        Rectangle {
+            x: (parent.width - min(920px, parent.width - 80px)) / 2;
+            y: parent.height - self.height;
+            width: min(920px, parent.width - 80px);
+            height: min(620px, parent.height - 60px);
+            border-top-left-radius: 28px;
+            border-top-right-radius: 28px;
+            background: #1B1430;
+            border-color: #7C5CD6.with-alpha(0.45);
+            border-width: 1px;
+            clip: true;
+            VerticalLayout {
+                // الرأس البنفسجي
+                Rectangle {
+                    height: 92px;
+                    background: @linear-gradient(90deg, #3B2A6B, #5B3FA8);
+                    HorizontalLayout {
+                        padding: 22px;
+                        spacing: 14px;
+                        alignment: end;
+                        VerticalLayout {
+                            spacing: 2px;
+                            alignment: center;
+                            Text {
+                                text: "✨ رفيق موج";
+                                color: #FFFFFF;
+                                font-size: 28px;
+                                font-weight: 800;
+                                horizontal-alignment: right;
+                            }
+                            Text {
+                                text: CompanionState.work-title;
+                                color: #D9CFF5;
+                                font-size: 16px;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                            }
+                        }
+                        Rectangle {
+                            width: 44px; height: 44px; border-radius: 22px;
+                            background: #FFFFFF.with-alpha(0.16);
+                            Text {
+                                text: "✕"; color: #FFFFFF; font-size: 20px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            TouchArea { clicked => { CompanionState.close(); } }
+                        }
+                    }
+                }
+                Flickable {
+                    vertical-stretch: 1;
+                    content-width: self.width;
+                    content-height: ans.preferred-height + 40px;
+                    ans := VerticalLayout {
+                        width: parent.width;
+                        padding: 24px;
+                        spacing: 14px;
+                        Text {
+                            text: CompanionState.busy ? "يُفكَّر…" : CompanionState.answer;
+                            color: #EDE8FA;
+                            font-size: 18px;
+                            horizontal-alignment: right;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+                // أسئلة جاهزة كشرائح
+                HorizontalLayout {
+                    padding-left: 22px; padding-right: 22px;
+                    spacing: 10px;
+                    alignment: end;
+                    for label in ["ملخص ما سبق", "ملخص بدون حرق", "عن الممثلين", "لماذا يُشاهَد؟", "أعمال تشبهه", "شرح النهاية"]: Chip {
+                        width: 150px;
+                        label: label;
+                        clicked => { CompanionState.chip(label); }
+                    }
+                }
+                HorizontalLayout {
+                    padding: 22px;
+                    spacing: 12px;
+                    GoldButton {
+                        label: "إرسال";
+                        width: 130px;
+                        busy: CompanionState.busy;
+                        clicked => { CompanionState.submit(CompanionState.question); }
+                    }
+                    GhostButton {
+                        label: "🎙️ سؤال بالصوت";
+                        width: 200px;
+                        clicked => { CompanionState.voice(); }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: 54px;
+                        border-radius: 16px;
+                        background: #241B42;
+                        border-color: q-input.has-focus ? #7C5CD6 : #7C5CD6.with-alpha(0.4);
+                        border-width: 1px;
+                        if CompanionState.question == "": Text {
+                            x: 18px; width: parent.width - 36px;
+                            text: "اسأل عن العمل (بدون حرق)";
+                            color: Theme.faint; font-size: 16px;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+                        q-input := TextInput {
+                            x: 18px; width: parent.width - 36px;
+                            height: parent.height;
+                            text <=> CompanionState.question;
+                            color: Theme.ink; font-size: 17px;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                            accepted => { CompanionState.submit(CompanionState.question); }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    padding-left: 22px; padding-right: 22px; padding-bottom: 16px;
+                    alignment: end;
+                    Text {
+                        text: "تغيير المفتاح";
+                        color: #B9A8E8; font-size: 15px;
+                        horizontal-alignment: right;
+                        TouchArea { clicked => { CompanionState.change-key(); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export global PersonState {
+    in property <string> name;
+    in property <string> latin-name;
+    in property <image> photo;
+    in property <bool> has-photo: false;
+    in property <string> initial;
+    in property <[string]> chips;
+    in property <string> bio;
+    in property <bool> following: false;
+    in property <[PosterItem]> known-for;
+    in property <[string]> collaborators;
+    in property <[string]> moods;
+    in property <string> state-text;
+    callback back();
+    callback follow();
+    callback poster-opened(string);
+    callback twin();
+}
+
+export component PersonPage inherits Rectangle {
+    SeaBackground { width: parent.width; height: parent.height; }
+    Flickable {
+        width: parent.width; height: parent.height;
+        content-width: self.width;
+        content-height: content.preferred-height;
+        content := VerticalLayout {
+            width: root.width;
+            padding: 36px;
+            spacing: 22px;
+            HorizontalLayout {
+                spacing: 16px;
+                alignment: end;
+                Text {
+                    text: PersonState.name;
+                    color: Theme.ink-strong; font-size: 42px; font-weight: 800;
+                    horizontal-alignment: right;
+                }
+                Rectangle {
+                    width: 52px; height: 52px; border-radius: 14px;
+                    background: Theme.sea-card;
+                    border-color: Theme.gold.with-alpha(0.35); border-width: 1px;
+                    Text {
+                        text: "→"; color: Theme.gold-light; font-size: 24px;
+                        horizontal-alignment: center; vertical-alignment: center;
+                    }
+                    TouchArea { clicked => { PersonState.back(); } }
+                }
+            }
+            HorizontalLayout {
+                spacing: 26px;
+                // السيرة والشرائح يسار الصورة (RTL: الصورة يميناً)
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 14px;
+                    alignment: start;
+                    if PersonState.latin-name != "": Text {
+                        text: PersonState.latin-name;
+                        color: Theme.muted; font-size: 20px;
+                        horizontal-alignment: right;
+                    }
+                    HorizontalLayout {
+                        spacing: 10px; alignment: end;
+                        for c in PersonState.chips: Chip { width: 190px; label: c; }
+                    }
+                    GoldButton {
+                        label: PersonState.following ? "✅ تتم متابعته" : "🔔 متابعة الممثل";
+                        width: 260px;
+                        clicked => { PersonState.follow(); }
+                    }
+                    if PersonState.bio != "": Text {
+                        text: PersonState.bio;
+                        color: Theme.ink; font-size: 18px;
+                        horizontal-alignment: right; wrap: word-wrap;
+                    }
+                    if PersonState.state-text != "": Text {
+                        text: PersonState.state-text;
+                        color: Theme.gold-light; font-size: 16px;
+                        horizontal-alignment: right; wrap: word-wrap;
+                    }
+                }
+                Rectangle {
+                    width: 260px; height: 340px; border-radius: 20px;
+                    clip: true;
+                    background: Theme.sea-card;
+                    border-color: Theme.gold; border-width: 2px;
+                    if PersonState.has-photo: Image {
+                        width: parent.width; height: parent.height;
+                        source: PersonState.photo; image-fit: cover;
+                    }
+                    if !PersonState.has-photo: Text {
+                        text: PersonState.initial;
+                        color: Theme.gold-light; font-size: 90px; font-weight: 800;
+                        horizontal-alignment: center; vertical-alignment: center;
+                    }
+                }
+            }
+            if PersonState.known-for.length > 0: SectionHeader { title: "اشتهر بـ"; }
+            if PersonState.known-for.length > 0: RtlRow {
+                height: 268px;
+                row-content-width: PersonState.known-for.length * 156px - 16px;
+                for item[i] in PersonState.known-for: PosterCard {
+                    item: item;
+                    x: parent.content-width - (i + 1) * 140px - i * 16px;
+                    clicked(id) => { PersonState.poster-opened(id); }
+                }
+            }
+            if PersonState.collaborators.length > 0: SectionHeader { title: "أفضل المتعاونين"; }
+            if PersonState.collaborators.length > 0: HorizontalLayout {
+                spacing: 10px; alignment: end;
+                for c in PersonState.collaborators: Chip { width: 200px; label: c; }
+            }
+            if PersonState.moods.length > 0: SectionHeader { title: "مزاج كل شهر"; }
+            if PersonState.moods.length > 0: HorizontalLayout {
+                spacing: 10px; alignment: end;
+                for m in PersonState.moods: Chip { width: 170px; label: m; }
+            }
+            SectionHeader { title: "توأم الذوق"; }
+            Text {
+                text: "يتم اختيار شخصية معروفة يشبه ذوقها هذا السجل";
+                color: Theme.muted; font-size: 16px;
+                horizontal-alignment: right;
+            }
+            HorizontalLayout {
+                alignment: end;
+                GhostButton {
+                    label: "اكتشاف التوأم"; width: 240px;
+                    clicked => { PersonState.twin(); }
+                }
+            }
+        }
+    }
+}
+
+export struct DnaItem {
+    label: string,
+    pct-text: string,
+    ratio: float,
+}
+export struct EraItem {
+    id: string,
+    label: string,
+    sub-text: string,
+}
+
+export global CompanyState {
+    in property <string> name;
+    in property <[string]> chips;
+    in property <string> progress-text;
+    in property <float> progress: 0;
+    in property <[DnaItem]> dna;
+    in property <[EraItem]> eras;
+    in property <[PosterItem]> icons;
+    in property <string> state-text;
+    callback back();
+    callback era-opened(string);
+    callback poster-opened(string);
+}
+
+export component CompanyPage inherits Rectangle {
+    SeaBackground { width: parent.width; height: parent.height; }
+    Flickable {
+        width: parent.width; height: parent.height;
+        content-width: self.width;
+        content-height: content.preferred-height;
+        content := VerticalLayout {
+            width: root.width;
+            padding: 36px;
+            spacing: 22px;
+            HorizontalLayout {
+                spacing: 16px; alignment: end;
+                Text {
+                    text: CompanyState.name;
+                    color: Theme.ink-strong; font-size: 44px; font-weight: 800;
+                    horizontal-alignment: right;
+                }
+                Rectangle {
+                    width: 52px; height: 52px; border-radius: 14px;
+                    background: Theme.sea-card;
+                    border-color: Theme.gold.with-alpha(0.35); border-width: 1px;
+                    Text {
+                        text: "→"; color: Theme.gold-light; font-size: 24px;
+                        horizontal-alignment: center; vertical-alignment: center;
+                    }
+                    TouchArea { clicked => { CompanyState.back(); } }
+                }
+            }
+            HorizontalLayout {
+                spacing: 10px; alignment: end;
+                for c in CompanyState.chips: Chip { width: 200px; label: c; }
+            }
+            if CompanyState.state-text != "": Text {
+                text: CompanyState.state-text;
+                color: Theme.gold-light; font-size: 16px;
+                horizontal-alignment: right; wrap: word-wrap;
+            }
+            // تقدّم المشاهدة
+            Rectangle {
+                border-radius: 20px;
+                background: Theme.sea-card.with-alpha(0.92);
+                border-color: Theme.gold.with-alpha(0.2); border-width: 1px;
+                VerticalLayout {
+                    padding: 22px; spacing: 12px;
+                    Text {
+                        text: "تقدّمك في أعمال " + CompanyState.name;
+                        color: Theme.ink-strong; font-size: 22px; font-weight: 700;
+                        horizontal-alignment: right;
+                    }
+                    Text {
+                        text: CompanyState.progress-text;
+                        color: Theme.muted; font-size: 16px;
+                        horizontal-alignment: right; wrap: word-wrap;
+                    }
+                    Rectangle {
+                        height: 12px; border-radius: 6px;
+                        background: Theme.sea-raised;
+                        Rectangle {
+                            x: parent.width * (1 - CompanyState.progress);
+                            width: parent.width * CompanyState.progress;
+                            height: parent.height; border-radius: 6px;
+                            background: Theme.gold;
+                        }
+                    }
+                }
+            }
+            if CompanyState.dna.length > 0: SectionHeader { title: "🧬 الحمض النووي للاستوديو"; }
+            if CompanyState.dna.length > 0: Text {
+                text: "ما تصنعه أكثر من غيره";
+                color: Theme.muted; font-size: 16px; horizontal-alignment: right;
+            }
+            for d in CompanyState.dna: HorizontalLayout {
+                spacing: 14px;
+                Text {
+                    text: d.pct-text; color: Theme.gold-light;
+                    font-size: 16px; width: 70px;
+                    horizontal-alignment: left; vertical-alignment: center;
+                }
+                Rectangle {
+                    horizontal-stretch: 1; height: 14px; border-radius: 7px;
+                    background: Theme.sea-raised;
+                    Rectangle {
+                        x: parent.width * (1 - d.ratio);
+                        width: parent.width * d.ratio;
+                        height: parent.height; border-radius: 7px;
+                        background: Theme.gold.with-alpha(0.85);
+                    }
+                }
+                Text {
+                    text: d.label; color: Theme.ink;
+                    font-size: 17px; width: 140px;
+                    horizontal-alignment: right; vertical-alignment: center;
+                }
+            }
+            if CompanyState.eras.length > 0: SectionHeader { title: "🎞️ عصور " + CompanyState.name; }
+            if CompanyState.eras.length > 0: Text {
+                text: "شريط الحقب — يُضغط على الحقبة لتصفية الأعمال";
+                color: Theme.muted; font-size: 16px; horizontal-alignment: right;
+            }
+            HorizontalLayout {
+                spacing: 12px; alignment: end;
+                for e in CompanyState.eras: Rectangle {
+                    width: 180px; height: 96px; border-radius: 16px;
+                    background: Theme.sea-card;
+                    border-color: Theme.gold.with-alpha(0.25); border-width: 1px;
+                    VerticalLayout {
+                        padding: 14px; spacing: 4px; alignment: center;
+                        Text {
+                            text: e.label; color: Theme.gold-light;
+                            font-size: 20px; font-weight: 800;
+                            horizontal-alignment: right;
+                        }
+                        Text {
+                            text: e.sub-text; color: Theme.muted;
+                            font-size: 14px; horizontal-alignment: right;
+                            overflow: elide;
+                        }
+                    }
+                    TouchArea { clicked => { CompanyState.era-opened(e.id); } }
+                }
+            }
+            if CompanyState.icons.length > 0: SectionHeader { title: "🏆 الأيقونات العشر"; }
+            if CompanyState.icons.length > 0: Text {
+                text: "الأعلى تقييماً في تاريخها";
+                color: Theme.muted; font-size: 16px; horizontal-alignment: right;
+            }
+            if CompanyState.icons.length > 0: RtlRow {
+                height: 268px;
+                row-content-width: CompanyState.icons.length * 156px - 16px;
+                for item[i] in CompanyState.icons: PosterCard {
+                    item: item;
+                    x: parent.content-width - (i + 1) * 140px - i * 16px;
+                    clicked(id) => { CompanyState.poster-opened(id); }
+                }
+            }
+        }
+    }
+}

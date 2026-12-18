@@ -97,6 +97,12 @@ echo no | "$AVDMANAGER" create avd -n mawj-gate --force \
   -k "system-images;android-${EMU_API};google_apis;x86_64" \
   -d pixel_6 > /tmp/avdmanager.log 2>&1 || true
 cat /tmp/avdmanager.log
+# مقاس تابلت أفقي 1280×800 كما في مرجع التصميم، للقطة المقارنة.
+AVD_CFG="$ANDROID_AVD_HOME/mawj-gate.avd/config.ini"
+if [ -f "$AVD_CFG" ]; then
+  sed -i '/^hw.lcd.width=/d;/^hw.lcd.height=/d;/^hw.lcd.density=/d;/^hw.initialOrientation=/d' "$AVD_CFG"
+  printf 'hw.lcd.width=1280\nhw.lcd.height=800\nhw.lcd.density=240\nhw.initialOrientation=landscape\n' >> "$AVD_CFG"
+fi
 if [ ! -f "$ANDROID_AVD_HOME/mawj-gate.ini" ]; then
   echo "::error::avdmanager لم ينشئ mawj-gate.ini"
   tail -n 30 /tmp/avdmanager.log | while IFS= read -r line; do

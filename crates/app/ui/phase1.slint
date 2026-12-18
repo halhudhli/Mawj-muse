@@ -18,6 +18,8 @@ import { SettingsHubPage, SettingsPage, SwitchesPage, SettingsState } from "sett
 import { InputDialog } from "inputs.slint";
 export { InputDialogState } from "inputs.slint";
 import { PartyPage } from "party.slint";
+import { CompanionSheet, PersonPage, CompanyPage } from "person.slint";
+export { CompanionState, PersonState, CompanyState, DnaItem, EraItem } from "person.slint";
 
 export { AuthState } from "auth.slint";
 export { ProfilesState } from "profiles.slint";
@@ -28,7 +30,7 @@ export {
     IslandCard, CountdownItem, ProfileItem, AddonItem
 } from "common.slint";
 
-export enum Phase1Screen { auth, profiles, pin, home, addons, details, streams, library, search, livetv, settings, party }
+export enum Phase1Screen { auth, profiles, pin, home, addons, details, streams, library, search, livetv, settings, party, person, company }
 
 export global Phase1Nav {
     in-out property <Phase1Screen> screen: Phase1Screen.auth;
@@ -122,6 +124,12 @@ export component Phase1Shell inherits Rectangle {
     if Phase1Nav.screen == Phase1Screen.party: PartyPage {
         x: 0; y: 0; width: parent.width - 76px; height: parent.height;
     }
+    if Phase1Nav.screen == Phase1Screen.person: PersonPage {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+    }
+    if Phase1Nav.screen == Phase1Screen.company: CompanyPage {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+    }
 
     // الشريط الجانبي النحيف على اليمين كما في مرجع 1.1:
     // صورة الحساب فوق (تفتح الإعدادات) و7 أيقونات فقط.
@@ -172,5 +180,6 @@ export component Phase1Shell inherits Rectangle {
         }
     }
     // حوار إدخال المفاتيح والروابط فوق كل الشاشات.
+    CompanionSheet { width: parent.width; height: parent.height; }
     InputDialog { width: parent.width; height: parent.height; }
 }

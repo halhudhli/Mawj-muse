@@ -14,6 +14,7 @@ mod data_ui;
 mod images;
 mod jni_player;
 mod party_ui;
+mod person_ui;
 mod player_ui;
 mod secrets;
 mod services_ui;
@@ -151,6 +152,7 @@ fn run(diag: core_store::Diagnostics, data_dir: PathBuf) -> Result<(), slint::Pl
     bind_stage("player", || player_ui::bind(&ui))?;
     bind_stage("auth", || auth_ui::bind(&ui, data_dir.clone()))?;
     bind_stage("party", || party_ui::bind(&ui, data_dir.clone()))?;
+    bind_stage("person", || person_ui::bind(&ui))?;
     bind_stage("data", || data_ui::bind(&ui, data_dir))?;
     ui.set_build_info(build_info_text(&diag).into());
     let summary = diag.exit_summary();
