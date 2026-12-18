@@ -33,7 +33,7 @@ echo "::group::Rust"
 rustup toolchain install "${RUST_TOOLCHAIN}" --profile minimal
 rustup default "${RUST_TOOLCHAIN}"
 rustup target add aarch64-linux-android
-if ! cargo test -p core-model -p core-store -p feat-player -p core-addons -p core-home -p core-details -p core-streams -p core-library -p core-progress -p core-search -p core-settings -p core-livetv -p core-party -p core-services > /tmp/cargo-test.log 2>&1; then
+if ! cargo test -p core-model -p core-store -p feat-player -p core-addons -p core-home -p core-details -p core-streams -p core-library -p core-progress -p core-search -p core-settings -p core-livetv -p core-party -p core-services -p core-net > /tmp/cargo-test.log 2>&1; then
   grep -E "^(error|test .* FAILED|failures:)" -A 6 /tmp/cargo-test.log | head -n 60 | while IFS= read -r line; do echo "::error::${line}"; done
   exit 1
 fi

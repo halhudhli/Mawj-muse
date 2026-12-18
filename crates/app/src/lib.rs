@@ -1,6 +1,7 @@
 //! ربط الواجهة: شاشة المرحلة 0 الأولى بثيم بحر موج وشاشة البداية،
 //! مع معلومات البناء وقارئ سبب الإغلاق (بطاقتا theme-sea وdiagnostics).
 
+mod data_ui;
 mod jni_player;
 mod player_ui;
 
@@ -25,9 +26,10 @@ fn build_info_text(diag: &core_store::Diagnostics) -> String {
     )
 }
 
-fn run(diag: core_store::Diagnostics) -> Result<(), slint::PlatformError> {
+fn run(diag: core_store::Diagnostics, data_dir: std::path::PathBuf) -> Result<(), slint::PlatformError> {
     let ui = MainWindow::new()?;
     player_ui::bind(&ui);
+    data_ui::bind(&ui, data_dir);
     ui.set_build_info(build_info_text(&diag).into());
     let summary = diag.exit_summary();
     ui.set_exit_summary(if summary.is_empty() {
@@ -42,6 +44,10 @@ fn run(diag: core_store::Diagnostics) -> Result<(), slint::PlatformError> {
 #[unsafe(no_mangle)]
 fn android_main(app: slint::android::AndroidApp) {
     // طبقة Java كتبت diagnostics.txt قبل تحميل هذه المكتبة.
+    let data_dir = app
+        .internal_data_path()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
     let diag = app
         .internal_data_path()
         .map(|dir| dir.join("diagnostics.txt"))
@@ -49,11 +55,11 @@ fn android_main(app: slint::android::AndroidApp) {
         .map(|text| core_store::Diagnostics::parse(&text))
         .unwrap_or_default();
     if slint::android::init(app).is_ok() {
-        let _ = run(diag);
+        let _ = run(diag, data_dir);
     }
 }
 
 #[cfg(not(target_os = "android"))]
 pub fn main() -> Result<(), slint::PlatformError> {
-    run(core_store::Diagnostics::default())
+    run(core_store::Diagnostics::default(), std::env::temp_dir())
 }
