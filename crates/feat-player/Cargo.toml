@@ -1,0 +1,8 @@
+[package]
+name = "feat-player"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# صفر تبعيات خارجية: FFI يدوي إلى libmpv عبر dlopen/dlsym (libc فقط).
+[dependencies]
