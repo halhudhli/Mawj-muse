@@ -77,7 +77,12 @@ export MAWJRUST_KEYSTORE_PATH=/tmp/mawj-rust.keystore
 export MAWJRUST_KEYSTORE_PASSWORD=${SIGNING_STORE_PASSWORD}
 export MAWJRUST_KEY_ALIAS=${SIGNING_KEY_ALIAS}
 export MAWJRUST_KEY_PASSWORD=${SIGNING_STORE_PASSWORD}
-"$GRADLE" :android:app:assembleRelease --no-daemon
+if ! "$GRADLE" :android:app:assembleRelease --no-daemon > /tmp/gradle.log 2>&1; then
+  grep -E "^(e:|error:|FAILURE|\* What went wrong|Could not|Execution failed|> )" -A 4 /tmp/gradle.log | head -n 80 | while IFS= read -r line; do echo "::error::${line}"; done
+  tail -n 40 /tmp/gradle.log
+  exit 1
+fi
+tail -n 20 /tmp/gradle.log
 APK_SRC=$(find android/app/build/outputs/apk/release -name '*.apk' | head -1)
 echo "SIGNED_WITH=fixed-keystore" >> "${GITHUB_ENV:-/dev/null}"
 echo "::endgroup::"
