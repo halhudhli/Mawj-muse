@@ -673,7 +673,7 @@ mod tests {
         ScoreWeights {
             per_resolution_step: 10.0,
             cached_bonus: 5.0,
-            size_penalty_per_gb: 0.1,
+            size_penalty_per_gb: 0.01,
             preferred_keyword_bonus: 3.0,
         }
     }
