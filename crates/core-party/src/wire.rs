@@ -38,6 +38,59 @@ impl WireMedia {
     }
 }
 
+/// بوابة تشغيل مصدر المضيف عند الضيف: يُشغَّل المصدر مرة
+/// واحدة فقط، ولا يُعاد عند كل heartbeat/لقطة، ويُعاد فقط
+/// إن تغيّر المصدر فعلاً عن آخر مصدر شُغِّل (العودة لمصدر
+/// سابق بعد مصدر آخر تُعدّ تغيّراً). مصدر فارغ/غياب العمل
+/// لا يمسح الذاكرة، فعودة المصدر نفسه بعد فراغ عابر لا
+/// تُعيد التشغيل. المضيف لا يُشغَّل له شيء، لكن مصدره
+/// يُحفظ بذرةً حتى لا يُعاد تشغيله إن صار ضيفاً لاحقاً
+/// (نقل الاستضافة) والمصدر نفسه ما زال يعمل عنده.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GuestSourceGate {
+    played_source: String,
+    played_media_key: String,
+}
+
+impl GuestSourceGate {
+    /// مفتاح عمل آخر مصدر شُغِّل (أو بُذر عند المضيف)؛
+    /// طبقة التطبيق تقارنه بمفتاح الحالة المرجعية لتعرف أن
+    /// المشغّل على عمل الغرفة رغم قدم حالة العمل المحلي.
+    pub fn played_media_key(&self) -> &str {
+        &self.played_media_key
+    }
+
+    /// ملاحظة حالة غرفة واردة: يعيد المصدر (مشذّباً) إن
+    /// وجب فتح المشغّل عليه الآن، وNone غير ذلك. التسجيل
+    /// يسبق محاولة التشغيل عمداً: فشل التحميل لا يتحول إلى
+    /// حلقة إعادة عند كل لقطة، والمحاولة التالية عند تغيّر
+    /// المصدر فقط.
+    pub fn observe(
+        &mut self,
+        is_host: bool,
+        media: Option<&WireMedia>,
+    ) -> Option<String> {
+        let media = media?;
+        let source = media.source.trim();
+        if source.is_empty() {
+            return None;
+        }
+        if is_host || self.played_source == source {
+            self.played_source = source.to_owned();
+            // مصدر نفسه بعمل جديد التسمية: لا إعادة تحميل،
+            // لكن مفتاح العمل يتبع الجديد (إن كان معلوماً)
+            // حتى تستمر مزامنة الموضع على العمل الحالي.
+            if !media.meta_id.is_empty() {
+                self.played_media_key = media.key();
+            }
+            return None;
+        }
+        self.played_source = source.to_owned();
+        self.played_media_key = media.key();
+        Some(source.to_owned())
+    }
+}
+
 /// حالة تشغيل مرجعية من عضو: موضع مثبّت عند لحظة خادم (at).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct WirePlayback {
@@ -461,6 +514,67 @@ mod tests {
         // RTT أفضل يزيحها.
         clock.observe(102_000, 100, 2_000);
         assert_eq!(clock.now_ms(3_000), Some(103_050));
+    }
+
+    fn media_with_source(meta_id: &str, source: &str) -> WireMedia {
+        WireMedia {
+            meta_type: "movie".into(),
+            meta_id: meta_id.into(),
+            source: source.into(),
+            ..WireMedia::default()
+        }
+    }
+
+    #[test]
+    fn guest_source_gate_plays_once_per_source() {
+        let mut gate = GuestSourceGate::default();
+        let a = media_with_source("tt1", "https://example.test/a.m3u8");
+        // أول وصول: يُشغَّل؛ تكرار heartbeat بالحالة نفسها: لا.
+        assert_eq!(
+            gate.observe(false, Some(&a)).as_deref(),
+            Some("https://example.test/a.m3u8")
+        );
+        assert_eq!(gate.observe(false, Some(&a)), None);
+        assert_eq!(gate.played_media_key(), "movie|tt1||");
+        // فراغ عابر (مصدر فارغ/لا عمل) لا يمسح الذاكرة.
+        assert_eq!(
+            gate.observe(false, Some(&media_with_source("tt1", "  "))),
+            None
+        );
+        assert_eq!(gate.observe(false, None), None);
+        assert_eq!(gate.observe(false, Some(&a)), None);
+        // تغيّر فعلي: يُشغَّل الجديد، والعودة للسابق تغيّر أيضاً.
+        let b = media_with_source("tt2", "https://example.test/b.m3u8");
+        assert_eq!(
+            gate.observe(false, Some(&b)).as_deref(),
+            Some("https://example.test/b.m3u8")
+        );
+        assert_eq!(gate.played_media_key(), "movie|tt2||");
+        assert_eq!(
+            gate.observe(false, Some(&a)).as_deref(),
+            Some("https://example.test/a.m3u8")
+        );
+        // مصدر مشذّب: مسافات حول الرابط نفسه ليست تغيّراً.
+        let padded = media_with_source("tt1", "  https://example.test/a.m3u8 ");
+        assert_eq!(gate.observe(false, Some(&padded)), None);
+    }
+
+    #[test]
+    fn guest_source_gate_host_seeds_and_same_source_rekeys() {
+        let mut gate = GuestSourceGate::default();
+        let a = media_with_source("tt1", "https://example.test/a.m3u8");
+        // المضيف: لا تشغيل، لكن المصدر يُبذر.
+        assert_eq!(gate.observe(true, Some(&a)), None);
+        // صار ضيفاً والمصدر نفسه: لا إعادة تشغيل.
+        assert_eq!(gate.observe(false, Some(&a)), None);
+        // مصدر نفسه بعمل جديد: لا تحميل، والمفتاح يتبع الجديد.
+        let relabeled = media_with_source("tt9", "https://example.test/a.m3u8");
+        assert_eq!(gate.observe(false, Some(&relabeled)), None);
+        assert_eq!(gate.played_media_key(), "movie|tt9||");
+        // عمل بلا معرّف لا يمحو المفتاح المعلوم.
+        let anonymous = media_with_source("", "https://example.test/a.m3u8");
+        assert_eq!(gate.observe(false, Some(&anonymous)), None);
+        assert_eq!(gate.played_media_key(), "movie|tt9||");
     }
 
     #[test]

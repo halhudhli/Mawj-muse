@@ -9,7 +9,10 @@
 //! المؤكدة (heartbeat/update/leave/end/set_host_only/
 //! remove_member/send_message/list_messages/clock/enabled)
 //! بصيغة p_party_id + الهوية، وحقول أعضاء اللقطة، وشكل
-//! حمولات broadcast؛ التحليل متسامح مع بدائل الحقول.
+//! حمولات broadcast (ومنها stream وكون media.source رابط
+//! تشغيل مباشراً)؛ التحليل متسامح مع بدائل الحقول. مصدر
+//! المضيف يُشغَّل عند الضيف تلقائياً مرة لكل مصدر
+//! (GuestSourceGate)، وحدود ربطه في parity/party-realtime.md.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -18,8 +21,9 @@ use std::time::{Duration, Instant};
 
 use core_addons::json::Json;
 use core_party::wire::{
-    correction, ChatMsg, Correction, PartyInfo, PartyServerError, PresenceInfo,
-    PresenceStatus, ServerClock, Snapshot, WireMedia, WireMember, WirePlayback,
+    correction, ChatMsg, Correction, GuestSourceGate, PartyInfo, PartyServerError,
+    PresenceInfo, PresenceStatus, ServerClock, Snapshot, WireMedia, WireMember,
+    WirePlayback,
 };
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -67,6 +71,8 @@ struct Session {
     seq: i64,
     remote: Option<WirePlayback>,
     nudging: bool,
+    /// بوابة تشغيل مصدر المضيف عند الضيف (مرة لكل مصدر).
+    source_gate: GuestSourceGate,
     generation: u64,
     cmd: mpsc::Sender<Cmd>,
     status_text: String,
@@ -255,7 +261,7 @@ fn parse_media(json: Option<&Json>) -> Option<WireMedia> {
         poster: str_field(json, &["poster"]),
         background: str_field(json, &["background"]),
         logo: str_field(json, &["logo"]),
-        source: str_field(json, &["source"]),
+        source: str_field(json, &["source", "stream_url", "url"]),
     })
 }
 
@@ -694,6 +700,7 @@ fn start_session(snap: Snapshot, status: String) -> Result<(), String> {
         seq: 0,
         remote: party.playback.clone(),
         nudging: false,
+        source_gate: GuestSourceGate::default(),
         generation,
         cmd: tx,
         status_text: status,
@@ -726,6 +733,9 @@ fn start_session(snap: Snapshot, status: String) -> Result<(), String> {
         fetch_messages(generation, &party_id);
     });
     refresh_ui();
+    // ضيف انضم لغرفة فيها مصدر مضيف: يُفتح المشغّل عليه
+    // فوراً (البوابة تمنع التكرار؛ المضيف لا يُشغَّل له شيء).
+    maybe_play_host_source();
     Ok(())
 }
 
@@ -768,7 +778,67 @@ fn apply_snapshot(snap: Snapshot) {
         }
     }
     refresh_ui();
+    // لقطة heartbeat قد تحمل مصدراً جديداً من المضيف؛
+    // البوابة تضمن مرة واحدة لكل مصدر فلا حلقة إعادة.
+    maybe_play_host_source();
     apply_correction();
+}
+
+/// فتح المشغّل على مصدر المضيف عند الضيف إن وصل مصدر غير
+/// فارغ ولم يُشغَّل بعد (قرار البوابة في core-party). الربط
+/// المباشر نفسه في data_ui عند اختيار مصدر: إظهار السطح،
+/// play_source بمحرّك Auto، وإظهار شاشة المشغّل. موضع
+/// البدء مستقرأ من حالة المضيف المرجعية إن طابقت العمل،
+/// وبقية المزامنة (إيقاف/سرعة/قفز) على apply_correction
+/// القائمة بعد اكتمال التحميل. حدود معروفة: PLAYING في
+/// data_ui بلا setter فلا يُحدَّث العمل الحالي هنا (تقدم
+/// الحفظ وscrobble يبقيان على العمل السابق)، واختيار محرّك
+/// شاشة تجربة المشغّل في player_ui خاص بها فلا يُحترم.
+fn maybe_play_host_source() {
+    let (source, start_seconds, title) = {
+        let mut guard = SESSION.lock().unwrap();
+        let Some(session) = guard.as_mut() else { return };
+        let media = session.media.clone();
+        let is_host = session.is_host();
+        let Some(source) = session.source_gate.observe(is_host, media.as_ref())
+        else {
+            return;
+        };
+        let media_key = media.as_ref().map(|m| m.key()).unwrap_or_default();
+        let title = media
+            .as_ref()
+            .map(|m| m.title.clone())
+            .unwrap_or_default();
+        let server_now = session.server_now_ms();
+        let start_ms = session
+            .remote
+            .as_ref()
+            .filter(|pb| pb.member_id != session.member_id)
+            .filter(|pb| pb.media_key.is_empty() || pb.media_key == media_key)
+            .map(|pb| pb.position_at(server_now))
+            .unwrap_or(0);
+        (source, start_ms.max(0) as f64 / 1000.0, title)
+    };
+    crate::jni_player::set_video_visible(true);
+    crate::jni_player::play_source(
+        &source,
+        start_seconds,
+        feat_player::EngineSetting::Auto,
+        feat_player::ImageEnhancements::default(),
+    );
+    let weak = UI_WEAK.lock().unwrap().clone();
+    if let Some(weak) = weak {
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_show_player(true);
+            }
+        });
+    }
+    if title.is_empty() {
+        set_status("يُشغَّل مصدر المضيف…".to_owned());
+    } else {
+        set_status(format!("يُشغَّل مصدر المضيف: {title}"));
+    }
 }
 
 // ---------- تشغيل محلي وبثه ----------
@@ -876,19 +946,26 @@ pub fn on_local_control(
 
 /// تطبيق تصحيح المزامنة الوارد على المشغّل بعتبات موج.
 fn apply_correction() {
-    let (remote, server_now, nudging) = {
+    let (remote, server_now, nudging, auto_played_key) = {
         let guard = SESSION.lock().unwrap();
         let Some(session) = guard.as_ref() else { return };
         let Some(remote) = session.remote.clone() else { return };
-        (remote, session.server_now_ms(), session.nudging)
+        (
+            remote,
+            session.server_now_ms(),
+            session.nudging,
+            session.source_gate.played_media_key().to_owned(),
+        )
     };
     let Some(state) = crate::jni_player::last_state() else { return };
     if !state.loaded {
         return;
     }
-    // عمل مختلف عن عمل الغرفة: لا تصحيح (الانضمام للمشاهدة
-    // نفسها مسؤولية اختيار المصدر؛ لا تشغيل تلقائي هنا).
-    if !remote.media_key.is_empty() {
+    // عمل مختلف عن عمل الغرفة: لا تصحيح. استثناء: مصدر
+    // المضيف شُغِّل تلقائياً لهذا العمل نفسه، فالمشغّل على
+    // عمل الغرفة وإن بقي PLAYING في data_ui على عمل سابق
+    // (بلا setter؛ حد موثق في maybe_play_host_source).
+    if !remote.media_key.is_empty() && remote.media_key != auto_played_key {
         if let Some(media) = current_media() {
             if media.key() != remote.media_key {
                 return;
@@ -1043,20 +1120,36 @@ fn handle_broadcast(event: &str, payload: &Json) {
     match event {
         "state" | "control" => {
             let pb = parse_playback(payload.get("playback").or(Some(payload)));
-            if let Some(pb) = pb {
+            // حالة مرفقة بعمل الغرفة (إن أرسلها المضيف) قد
+            // تحمل مصدراً جديداً للضيف.
+            let media = parse_media(payload.get("media"));
+            {
                 let mut guard = SESSION.lock().unwrap();
                 let Some(session) = guard.as_mut() else { return };
-                if pb.member_id == session.member_id {
-                    return;
+                if let Some(pb) = pb {
+                    if pb.member_id == session.member_id {
+                        return;
+                    }
+                    if session.host_only
+                        && pb.member_id != session.host_member_id
+                    {
+                        return;
+                    }
+                    if session
+                        .remote
+                        .as_ref()
+                        .map(|r| pb.seq <= r.seq && pb.seq > 0)
+                        .unwrap_or(false)
+                    {
+                        return;
+                    }
+                    session.remote = Some(pb);
                 }
-                if session.host_only && pb.member_id != session.host_member_id {
-                    return;
+                if media.is_some() {
+                    session.media = media;
                 }
-                if session.remote.as_ref().map(|r| pb.seq <= r.seq && pb.seq > 0).unwrap_or(false) {
-                    return;
-                }
-                session.remote = Some(pb);
             }
+            maybe_play_host_source();
             apply_correction();
         }
         "state_request" => {
@@ -1152,23 +1245,90 @@ fn handle_broadcast(event: &str, payload: &Json) {
         }
         "media" => {
             if let Some(media) = parse_media(payload.get("media").or(Some(payload))) {
+                let sender = str_field(payload, &["member_id", "memberId"]);
                 let title = media.title.clone();
                 {
                     let mut guard = SESSION.lock().unwrap();
                     let Some(session) = guard.as_mut() else { return };
+                    // قصر التحكم على المضيف يشمل تغيير العمل
+                    // إن عُرف المُرسل؛ بلا مُرسل يُقبل كما كان.
+                    if session.host_only
+                        && !sender.is_empty()
+                        && sender != session.host_member_id
+                    {
+                        return;
+                    }
                     session.media = Some(media);
                 }
                 refresh_ui();
                 set_status(format!("عمل الغرفة الآن: {title}"));
+                // عمل جديد بمصدر: الضيف ينتقل إليه تلقائياً.
+                maybe_play_host_source();
             }
         }
         "stream" => {
-            // مصدر المضيف وصل؛ تشغيله تلقائياً عند الضيف غير
-            // مربوط بعد (يحتاج حسم اختيار المصدر) — يُعلن بصدق.
-            set_status(
-                "وصل مصدر تشغيل من المجموعة؛ بدء تشغيله تلقائياً غير مربوط بعد"
-                    .to_owned(),
-            );
+            // مصدر المضيف: شكل الحمولة غير مؤكد، فيُقرأ
+            // بتسامح (media مدمج أو source/stream_url/url
+            // مباشرة) ويُدمج في عمل الغرفة ثم يُشغَّل عند
+            // الضيف مرة واحدة عبر البوابة.
+            let sender = str_field(payload, &["member_id", "memberId"]);
+            let incoming = parse_media(payload.get("media").or(Some(payload)));
+            let source = incoming
+                .as_ref()
+                .map(|m| m.source.trim().to_owned())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| {
+                    str_field(payload, &["source", "stream_url", "url"])
+                        .trim()
+                        .to_owned()
+                });
+            if source.is_empty() {
+                // إشعار بلا رابط: إن كان مصدر الغرفة معلوماً
+                // من قبل فالبوابة تحسم، وإلا يُعلن بصدق.
+                maybe_play_host_source();
+                let known = SESSION
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .and_then(|s| s.media.as_ref())
+                    .map(|m| !m.source.trim().is_empty())
+                    .unwrap_or(false);
+                if !known {
+                    set_status(
+                        "وصل إشعار مصدر من المجموعة دون رابط تشغيل"
+                            .to_owned(),
+                    );
+                }
+                return;
+            }
+            {
+                let mut guard = SESSION.lock().unwrap();
+                let Some(session) = guard.as_mut() else { return };
+                if session.host_only
+                    && !sender.is_empty()
+                    && sender != session.host_member_id
+                {
+                    return;
+                }
+                // عمل وارد معرّف يحل محل الحالي؛ وإلا يُحفظ
+                // العمل الحالي (ومفتاحه) ويُحدَّث مصدره فقط.
+                let mut media = match incoming {
+                    Some(m) if !m.meta_id.is_empty() => m,
+                    Some(m) => {
+                        let mut current =
+                            session.media.clone().unwrap_or_default();
+                        if current.title.is_empty() {
+                            current.title = m.title;
+                        }
+                        current
+                    }
+                    None => session.media.clone().unwrap_or_default(),
+                };
+                media.source = source;
+                session.media = Some(media);
+            }
+            refresh_ui();
+            maybe_play_host_source();
         }
         "chat" => {
             if let Some(msg) = payload
