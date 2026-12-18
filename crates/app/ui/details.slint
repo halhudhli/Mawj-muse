@@ -1,0 +1,782 @@
+// صفحة العمل — المسرح والأقسام (مرحلة 2، بطاقة 01، HTML 1.3/1.4).
+// بلا شريط جانبي؛ الصورة بملء الشاشة تذوب في البحر، والأقسام
+// بترتيب HTML: خط الحلقات، الحلقات، لماذا قد يعجب، القنوات
+// والمنصات/الإنتاج، طاقم العمل، الوسائط، عرض التفاصيل،
+// مقترحات مشابهة. إظهار/ترتيب الأقسام من إعدادات الصفحة عند
+// Rust (show-* هنا؛ إعادة الترتيب TODO أدناه).
+import { Theme } from "theme.slint";
+import { StringsPhase23 } from "strings-phase23.slint";
+import {
+    PosterItem, SeaBackground, SectionHeader, Chip, GhostButton,
+    RtlRow, PosterCard
+} from "common.slint";
+
+// نقطة في «خط الحلقات»: height-ratio 0..1 يحسبه Rust من التقييم
+// (تطبيع/مقياس [تحقق])، والأقوى is-best بنقطة ذهبية كبيرة.
+export struct EpisodePoint {
+    id: string,
+    label: string,          // مثال HTML: «ح١٩ · 9.3 ★» عند الأقوى
+    height-ratio: float,
+    is-best: bool,
+}
+
+export struct BestEpisode {
+    id: string,
+    badge-text: string,     // «ح19»
+    title: string,          // «الحلقة 19»
+    meta-text: string,      // «٦١ د · ★ 9.3» قالب عند Rust
+    still: image,
+}
+
+export struct EpisodeItem {
+    id: string,
+    title: string,          // «الحلقة 1»
+    overview: string,
+    meta-text: string,      // «١ س ٣ د · 8.5»
+    date-text: string,      // «8 ديسمبر 2014»
+    still: image,
+    watched: bool,
+    dimmed: bool,           // «تعتيم الحلقات غير المشاهدة» عند Rust
+    badge-text: string,     // «حشو»/«مختلط» خلف مفتاحه؛ "" = بلا شارة
+}
+
+export struct CompanyItem {
+    id: string,
+    name: string,           // KBS2 / KIMJONGHAK PRODUCTION
+    kind-text: string,      // «قناة / منصة» أو «شركة إنتاج»
+    logo: image,
+    has-logo: bool,
+}
+
+export struct CastItem {
+    id: string,
+    name: string,
+    role: string,
+    avatar: image,
+    has-avatar: bool,
+    initial: string,
+}
+
+export struct MediaChip {
+    id: string,             // trailers/clips/posters/backdrops عند Rust
+    label: string,          // «الإعلانات ٢» قالب عددي عند Rust
+}
+
+export struct ExtraRow {
+    label: string,          // من StringsPhase23.extra-* عند Rust
+    value: string,
+}
+
+export global DetailsState {
+    // المسرح — «فتح العمل بلا انتظار»: الصورة/الشعار/القصة تصل
+    // أولاً من بيانات البطاقة ثم تكتمل بقية الحقول بالخلفية.
+    in property <string> work-id;
+    in property <image> backdrop;
+    in property <image> logo;            // شعار العمل إن وُجد
+    in property <bool> has-logo: false;
+    in property <string> kicker-text;    // «مسلسل · ١ موسم · ٢٠١٤–٢٠١٥»
+    in property <string> title;
+    in property <string> meta-text;      // «IMDb 8.4» والتصنيفات و«TV-14»
+    in property <string> overview;
+    in property <string> play-label;     // «التالي • S1 E16» قالب عند Rust
+    in property <bool> in-library: false;
+    in property <bool> favorite: false;
+    in property <bool> watched: false;
+    in property <bool> show-companion: true;  // «✨ رفيق موج» (مرحلة 8)
+    in property <bool> loading: false;
+    in property <string> state-text: ""; // خطأ/غير متصل حرفياً من Rust
+
+    // الأقسام وإظهارها (إعدادات «إظهار/إخفاء الأقسام»)
+    in property <bool> show-episode-line: true;
+    in property <[string]> season-labels;      // «الموسم ١»…
+    in property <int> season-index: 0;
+    in property <[EpisodePoint]> episode-points;
+    in property <[BestEpisode]> best-episodes;
+    in property <bool> show-episodes: true;
+    in property <string> episodes-subtitle;    // «الموسم ١ · ٢٠ حلقة»
+    in property <[EpisodeItem]> episodes;
+    in property <bool> show-why: true;
+    in property <[string]> why-points;         // نقاط مرقّمة بالذهبي
+    in property <bool> show-companies: true;
+    in property <[CompanyItem]> channels;
+    in property <[CompanyItem]> production;
+    in property <bool> show-cast: true;
+    in property <[CastItem]> cast;
+    in property <bool> show-media: true;
+    in property <[MediaChip]> media-chips;
+    in property <bool> show-extra: true;
+    in property <[ExtraRow]> extra-rows;
+    in property <bool> show-similar: true;
+    in property <[PosterItem]> similar;
+    // TODO(تأكيد كود): ترتيب الأقسام الفعلي (HTML ≠ مهارة parity)
+    // وشروط ظهور كل قسم وسياسة القسم الفارغ (إخفاء/حالة فارغة)،
+    // ومحدد المواسم وعروضه (SeasonViewModeStorage)، والضغط
+    // المطوّل على حلقة، والإعلان في الواجهة وكتمه، و«عشوائي»،
+    // وتخطيط علامات التبويب، وخط الشعار swash للعنوان.
+
+    callback back();
+    callback play();
+    callback download();
+    callback trailer();
+    callback toggle-watched();
+    callback toggle-library();
+    callback add-to-list();
+    callback toggle-favorite();
+    callback share();
+    callback companion();
+    callback season-selected(int);
+    callback episode-opened(string);
+    callback company-opened(string);   // صفحة القناة/الشركة (مرحلة 4)
+    callback cast-opened(string);      // صفحة الممثل (مرحلة 4)
+    callback media-chip-opened(string);
+    callback media-link-opened(string); // ratings-map/characters/quote/compare/music
+    callback poster-opened(string);
+}
+
+component ActionChip inherits GhostButton {
+    height: 52px;
+    width: 168px;
+}
+
+component CompanyCard inherits Rectangle {
+    in property <CompanyItem> item;
+    callback clicked(string);
+    width: 320px;
+    height: 92px;
+    border-radius: 18px;
+    background: Theme.sea-card.with-alpha(0.92);
+    border-color: Theme.gold.with-alpha(0.18);
+    border-width: 1px;
+    HorizontalLayout {
+        padding: 16px;
+        spacing: 14px;
+        // RTL: الشعار يميناً ثم الاسم؛ التخطيط LTR فيُعكس الترتيب.
+        VerticalLayout {
+            spacing: 4px;
+            alignment: center;
+            Text {
+                text: root.item.name;
+                color: Theme.ink-strong;
+                font-size: 19px;
+                font-weight: 700;
+                horizontal-alignment: right;
+                overflow: elide;
+            }
+            Text {
+                text: root.item.kind-text;
+                color: Theme.faint;
+                font-size: 15px;
+                horizontal-alignment: right;
+            }
+        }
+        Rectangle {
+            width: 60px;
+            height: 60px;
+            border-radius: 14px;
+            clip: true;
+            background: Theme.sea-raised;
+            if root.item.has-logo: Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.item.logo;
+                image-fit: contain;
+            }
+        }
+    }
+    TouchArea { clicked => { root.clicked(root.item.id); } }
+}
+
+export component DetailsPage inherits Rectangle {
+    background: Theme.sea;
+    property <bool> scrolled: scroll.content-y < -420px;
+
+    // الصورة خافتة خلف المحتوى بعد التمرير (HTML 1.4).
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: DetailsState.backdrop;
+        image-fit: cover;
+        opacity: root.scrolled ? 0.28 : 1;
+        animate opacity { duration: 250ms; }
+    }
+    Rectangle {
+        background: @linear-gradient(270deg, Theme.sea.with-alpha(0.9) 0%, Theme.sea.with-alpha(0.35) 55%, transparent 100%);
+    }
+    Rectangle {
+        y: parent.height * 0.45;
+        height: parent.height * 0.55;
+        background: @linear-gradient(180deg, transparent 0%, Theme.sea.with-alpha(0.96) 100%);
+    }
+
+    scroll := Flickable {
+        width: parent.width;
+        height: parent.height;
+        content-width: self.width;
+        content-height: content.preferred-height;
+        content := VerticalLayout {
+            width: root.width;
+            padding-left: 36px;
+            padding-right: 36px;
+            padding-bottom: 40px;
+            spacing: 34px;
+
+            // ---- المسرح ----
+            VerticalLayout {
+                height: 720px;
+                spacing: 14px;
+                alignment: end;
+                if DetailsState.kicker-text != "": Text {
+                    text: DetailsState.kicker-text;
+                    color: Theme.gold;
+                    font-size: 19px;
+                    font-weight: 700;
+                    horizontal-alignment: right;
+                }
+                if DetailsState.has-logo: HorizontalLayout {
+                    alignment: end;
+                    Image {
+                        width: 420px;
+                        height: 120px;
+                        source: DetailsState.logo;
+                        image-fit: contain;
+                    }
+                }
+                if !DetailsState.has-logo: Text {
+                    text: DetailsState.title;
+                    color: Theme.ink-strong;
+                    font-size: 64px;
+                    font-weight: 800;
+                    horizontal-alignment: right;
+                    overflow: elide;
+                }
+                if DetailsState.meta-text != "": Text {
+                    text: DetailsState.meta-text;
+                    color: Theme.gold-light;
+                    font-size: 18px;
+                    horizontal-alignment: right;
+                    overflow: elide;
+                }
+                if DetailsState.overview != "": HorizontalLayout {
+                    alignment: end;
+                    Text {
+                        width: min(760px, root.width - 72px);
+                        text: DetailsState.overview;
+                        color: Theme.ink;
+                        font-size: 18px;
+                        horizontal-alignment: right;
+                        wrap: word-wrap;
+                    }
+                }
+                if DetailsState.state-text != "": Text {
+                    text: DetailsState.state-text;
+                    color: Theme.gold-light;
+                    font-size: 17px;
+                    horizontal-alignment: right;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: end;
+                    // RTL: زر التشغيل أقصى اليمين؛ يُعكس الترتيب يدوياً.
+                    ActionChip {
+                        label: StringsPhase23.details-library;
+                        selected: DetailsState.in-library;
+                        clicked => { DetailsState.toggle-library(); }
+                    }
+                    ActionChip {
+                        label: StringsPhase23.details-watched;
+                        selected: DetailsState.watched;
+                        clicked => { DetailsState.toggle-watched(); }
+                    }
+                    ActionChip {
+                        label: StringsPhase23.details-trailer;
+                        clicked => { DetailsState.trailer(); }
+                    }
+                    ActionChip {
+                        label: StringsPhase23.details-download;
+                        clicked => { DetailsState.download(); }
+                    }
+                    Rectangle {
+                        width: 280px;
+                        height: 56px;
+                        border-radius: 16px;
+                        background: @linear-gradient(180deg, Theme.gold-light 0%, Theme.gold 60%, Theme.gold-deep 100%);
+                        Text {
+                            text: "▶  " + DetailsState.play-label;
+                            color: Theme.on-gold;
+                            font-size: 19px;
+                            font-weight: 800;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        TouchArea { clicked => { DetailsState.play(); } }
+                    }
+                }
+            }
+
+            // ---- خط الحلقات ----
+            if DetailsState.show-episode-line && DetailsState.episode-points.length > 0: VerticalLayout {
+                spacing: 12px;
+                SectionHeader { title: StringsPhase23.details-episode-line; }
+                if DetailsState.season-labels.length > 0: RtlRow {
+                    height: 44px;
+                    row-content-width: DetailsState.season-labels.length * 172px - 12px;
+                    for label[i] in DetailsState.season-labels: Chip {
+                        label: label;
+                        width: 160px;
+                        x: parent.content-width - (i + 1) * 160px - i * 12px;
+                        selected: i == DetailsState.season-index;
+                        clicked => { DetailsState.season-selected(i); }
+                    }
+                }
+                Rectangle {
+                    height: 180px;
+                    border-radius: 18px;
+                    background: Theme.sea-raised.with-alpha(0.85);
+                    border-color: Theme.gold.with-alpha(0.16);
+                    border-width: 1px;
+                    // منحنى ذهبي تقريبي بنقاط؛ TODO(تأكيد كود): رسم
+                    // المنحنى الواصل ومحاوره من MetaDetailsScreen.
+                    for point[i] in DetailsState.episode-points: Rectangle {
+                        property <length> step: (parent.width - 80px) / max(1, DetailsState.episode-points.length - 1);
+                        x: parent.width - 40px - i * self.step - self.width / 2;
+                        y: parent.height - 36px - clamp(point.height-ratio, 0, 1) * (parent.height - 80px) - self.height / 2;
+                        width: point.is-best ? 22px : 11px;
+                        height: self.width;
+                        border-radius: self.width / 2;
+                        background: point.is-best ? Theme.gold : Theme.gold.with-alpha(0.55);
+                        if point.is-best && point.label != "": Text {
+                            x: (parent.width - self.width) / 2;
+                            y: -30px;
+                            width: 140px;
+                            text: point.label;
+                            color: Theme.gold-light;
+                            font-size: 15px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                        }
+                        TouchArea { clicked => { DetailsState.episode-opened(point.id); } }
+                    }
+                }
+                Text {
+                    text: StringsPhase23.details-episode-line-hint;
+                    color: Theme.muted;
+                    font-size: 15px;
+                    horizontal-alignment: right;
+                }
+                if DetailsState.best-episodes.length > 0: RtlRow {
+                    height: 150px;
+                    row-content-width: DetailsState.best-episodes.length * 336px - 16px;
+                    for ep[i] in DetailsState.best-episodes: Rectangle {
+                        width: 320px;
+                        height: 150px;
+                        x: parent.content-width - (i + 1) * 320px - i * 16px;
+                        border-radius: 16px;
+                        clip: true;
+                        background: Theme.sea-card;
+                        border-color: Theme.gold.with-alpha(0.2);
+                        border-width: 1px;
+                        Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: ep.still;
+                            image-fit: cover;
+                        }
+                        Rectangle {
+                            background: @linear-gradient(180deg, transparent 35%, Theme.sea.with-alpha(0.92) 100%);
+                        }
+                        Text {
+                            x: parent.width - self.width - 14px;
+                            y: 10px;
+                            width: 90px;
+                            text: ep.badge-text;
+                            color: Theme.gold-light;
+                            font-size: 16px;
+                            font-weight: 800;
+                            horizontal-alignment: right;
+                        }
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 2px;
+                            alignment: end;
+                            Text {
+                                text: ep.title;
+                                color: Theme.ink-strong;
+                                font-size: 18px;
+                                font-weight: 700;
+                                horizontal-alignment: right;
+                            }
+                            Text {
+                                text: ep.meta-text;
+                                color: Theme.gold-light;
+                                font-size: 15px;
+                                horizontal-alignment: right;
+                            }
+                        }
+                        TouchArea { clicked => { DetailsState.episode-opened(ep.id); } }
+                    }
+                }
+            }
+
+            // ---- الحلقات ----
+            if DetailsState.show-episodes && DetailsState.episodes.length > 0: VerticalLayout {
+                spacing: 12px;
+                HorizontalLayout {
+                    spacing: 16px;
+                    Text {
+                        text: DetailsState.episodes-subtitle;
+                        color: Theme.faint;
+                        font-size: 16px;
+                        vertical-alignment: center;
+                    }
+                    SectionHeader { title: StringsPhase23.details-episodes; }
+                }
+                for ep in DetailsState.episodes: Rectangle {
+                    height: 132px;
+                    border-radius: 16px;
+                    background: Theme.sea-card.with-alpha(0.92);
+                    border-color: Theme.gold.with-alpha(0.14);
+                    border-width: 1px;
+                    opacity: ep.dimmed ? 0.45 : 1;
+                    HorizontalLayout {
+                        padding: 14px;
+                        spacing: 16px;
+                        VerticalLayout {
+                            spacing: 4px;
+                            alignment: center;
+                            HorizontalLayout {
+                                spacing: 10px;
+                                alignment: end;
+                                if ep.badge-text != "": Text {
+                                    text: ep.badge-text;
+                                    color: Theme.gold;
+                                    font-size: 14px;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: ep.title;
+                                    color: Theme.ink-strong;
+                                    font-size: 19px;
+                                    font-weight: 700;
+                                    horizontal-alignment: right;
+                                }
+                            }
+                            Text {
+                                text: ep.overview;
+                                color: Theme.muted;
+                                font-size: 15px;
+                                horizontal-alignment: right;
+                                wrap: word-wrap;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: ep.meta-text + (ep.date-text != "" ? "  ·  " + ep.date-text : "");
+                                color: Theme.gold-light;
+                                font-size: 15px;
+                                horizontal-alignment: right;
+                            }
+                        }
+                        Rectangle {
+                            width: 184px;
+                            height: 104px;
+                            border-radius: 12px;
+                            clip: true;
+                            background: Theme.sea-raised;
+                            Image {
+                                width: parent.width;
+                                height: parent.height;
+                                source: ep.still;
+                                image-fit: cover;
+                            }
+                            if ep.watched: Text {
+                                x: parent.width - 40px;
+                                y: 8px;
+                                width: 32px;
+                                text: "✓";
+                                color: Theme.gold;
+                                font-size: 20px;
+                                font-weight: 800;
+                                horizontal-alignment: center;
+                            }
+                        }
+                    }
+                    TouchArea { clicked => { DetailsState.episode-opened(ep.id); } }
+                }
+            }
+
+            // ---- لماذا قد يعجب ----
+            if DetailsState.show-why && DetailsState.why-points.length > 0: VerticalLayout {
+                spacing: 10px;
+                SectionHeader { title: StringsPhase23.details-why; }
+                for point[i] in DetailsState.why-points: HorizontalLayout {
+                    spacing: 14px;
+                    Text {
+                        text: point;
+                        color: Theme.ink;
+                        font-size: 17px;
+                        horizontal-alignment: right;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        width: 36px;
+                        text: i + 1;
+                        color: Theme.gold;
+                        font-size: 22px;
+                        font-weight: 800;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            // ---- القنوات والمنصات / الإنتاج ----
+            if DetailsState.show-companies && DetailsState.channels.length > 0: VerticalLayout {
+                spacing: 12px;
+                SectionHeader { title: StringsPhase23.details-channels; }
+                RtlRow {
+                    height: 92px;
+                    row-content-width: DetailsState.channels.length * 336px - 16px;
+                    for item[i] in DetailsState.channels: CompanyCard {
+                        item: item;
+                        x: parent.content-width - (i + 1) * 320px - i * 16px;
+                        clicked(id) => { DetailsState.company-opened(id); }
+                    }
+                }
+            }
+            if DetailsState.show-companies && DetailsState.production.length > 0: VerticalLayout {
+                spacing: 12px;
+                SectionHeader { title: StringsPhase23.details-production; }
+                RtlRow {
+                    height: 92px;
+                    row-content-width: DetailsState.production.length * 336px - 16px;
+                    for item[i] in DetailsState.production: CompanyCard {
+                        item: item;
+                        x: parent.content-width - (i + 1) * 320px - i * 16px;
+                        clicked(id) => { DetailsState.company-opened(id); }
+                    }
+                }
+            }
+
+            // ---- طاقم العمل ----
+            if DetailsState.show-cast && DetailsState.cast.length > 0: VerticalLayout {
+                spacing: 12px;
+                SectionHeader { title: StringsPhase23.details-cast; }
+                RtlRow {
+                    height: 168px;
+                    row-content-width: DetailsState.cast.length * 136px - 16px;
+                    for member[i] in DetailsState.cast: VerticalLayout {
+                        width: 120px;
+                        x: parent.content-width - (i + 1) * 120px - i * 16px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 96px;
+                                height: 96px;
+                                border-radius: 48px;
+                                clip: true;
+                                background: Theme.sea-card;
+                                border-color: Theme.gold.with-alpha(0.25);
+                                border-width: 1px;
+                                if member.has-avatar: Image {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    source: member.avatar;
+                                    image-fit: cover;
+                                }
+                                if !member.has-avatar: Text {
+                                    text: member.initial;
+                                    color: Theme.gold-light;
+                                    font-size: 36px;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                        Text {
+                            text: member.name;
+                            color: Theme.ink;
+                            font-size: 15px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: member.role;
+                            color: Theme.faint;
+                            font-size: 13px;
+                            horizontal-alignment: center;
+                            overflow: elide;
+                        }
+                        TouchArea { clicked => { DetailsState.cast-opened(member.id); } }
+                    }
+                }
+            }
+
+            // ---- الوسائط ----
+            if DetailsState.show-media && DetailsState.media-chips.length > 0: VerticalLayout {
+                spacing: 12px;
+                SectionHeader { title: StringsPhase23.details-media; }
+                RtlRow {
+                    height: 44px;
+                    row-content-width: DetailsState.media-chips.length * 212px - 12px;
+                    for chip[i] in DetailsState.media-chips: Chip {
+                        label: chip.label;
+                        width: 200px;
+                        x: parent.content-width - (i + 1) * 200px - i * 12px;
+                        clicked => { DetailsState.media-chip-opened(chip.id); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: end;
+                    // RTL: أول رابط أقصى اليمين؛ يُعكس الترتيب يدوياً.
+                    GhostButton { label: StringsPhase23.media-music; width: 190px; clicked => { DetailsState.media-link-opened("music"); } }
+                    GhostButton { label: StringsPhase23.media-compare; width: 220px; clicked => { DetailsState.media-link-opened("compare"); } }
+                    GhostButton { label: StringsPhase23.media-quote; width: 240px; clicked => { DetailsState.media-link-opened("quote"); } }
+                    GhostButton { label: StringsPhase23.media-characters; width: 190px; clicked => { DetailsState.media-link-opened("characters"); } }
+                    GhostButton { label: StringsPhase23.media-ratings-map; width: 220px; clicked => { DetailsState.media-link-opened("ratings-map"); } }
+                }
+            }
+
+            // ---- عرض التفاصيل ----
+            if DetailsState.show-extra && DetailsState.extra-rows.length > 0: VerticalLayout {
+                spacing: 8px;
+                SectionHeader { title: StringsPhase23.details-extra; }
+                for row in DetailsState.extra-rows: Rectangle {
+                    height: 52px;
+                    border-radius: 12px;
+                    background: Theme.sea-card.with-alpha(0.85);
+                    HorizontalLayout {
+                        padding-left: 18px;
+                        padding-right: 18px;
+                        spacing: 16px;
+                        Text {
+                            text: row.value;
+                            color: Theme.ink;
+                            font-size: 16px;
+                            horizontal-alignment: left;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Text {
+                            width: 240px;
+                            text: row.label;
+                            color: Theme.faint;
+                            font-size: 16px;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+
+            // ---- مقترحات مشابهة ----
+            if DetailsState.show-similar && DetailsState.similar.length > 0: VerticalLayout {
+                spacing: 12px;
+                SectionHeader { title: StringsPhase23.details-similar; }
+                RtlRow {
+                    height: 140px * 1.5 + 44px;
+                    row-content-width: DetailsState.similar.length * 156px - 16px;
+                    for item[i] in DetailsState.similar: PosterCard {
+                        item: item;
+                        x: parent.content-width - (i + 1) * 140px - i * 16px;
+                        clicked(id) => { DetailsState.poster-opened(id); }
+                    }
+                }
+            }
+        }
+    }
+
+    // سهم الرجوع أعلى اليمين (RTL)؛ TODO(تأكيد كود): رسم الأيقونة.
+    Rectangle {
+        x: parent.width - 84px;
+        y: 24px;
+        width: 56px;
+        height: 56px;
+        border-radius: 28px;
+        background: Theme.sea.with-alpha(0.65);
+        border-color: Theme.gold.with-alpha(0.35);
+        border-width: 1px;
+        Text {
+            text: "→";
+            color: Theme.gold-light;
+            font-size: 26px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        TouchArea { clicked => { DetailsState.back(); } }
+    }
+
+    // شريط علوي أسود عند التمرير: الاسم، المكتبة يساراً.
+    if root.scrolled: Rectangle {
+        width: parent.width;
+        height: 76px;
+        background: Theme.sea.with-alpha(0.94);
+        Text {
+            x: 120px;
+            width: parent.width - 240px;
+            text: DetailsState.title;
+            color: Theme.ink-strong;
+            font-size: 26px;
+            font-weight: 800;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        GhostButton {
+            x: 24px;
+            y: 12px;
+            width: 150px;
+            height: 52px;
+            label: StringsPhase23.details-library;
+            selected: DetailsState.in-library;
+            clicked => { DetailsState.toggle-library(); }
+        }
+    }
+
+    // أزرار عائمة: إضافة لقائمة، مفضّلة، مشاركة (يساراً فوق رفيق موج)
+    VerticalLayout {
+        x: 24px;
+        y: parent.height - 340px;
+        width: 190px;
+        spacing: 10px;
+        GhostButton {
+            label: StringsPhase23.details-add-list;
+            clicked => { DetailsState.add-to-list(); }
+        }
+        GhostButton {
+            label: StringsPhase23.details-favorite;
+            selected: DetailsState.favorite;
+            clicked => { DetailsState.toggle-favorite(); }
+        }
+        GhostButton {
+            label: StringsPhase23.details-share;
+            clicked => { DetailsState.share(); }
+        }
+    }
+    if DetailsState.show-companion: Rectangle {
+        x: 24px;
+        y: parent.height - 92px;
+        width: 210px;
+        height: 64px;
+        border-radius: 32px;
+        background: Theme.sea-raised.with-alpha(0.95);
+        border-color: Theme.gold.with-alpha(0.6);
+        border-width: 1px;
+        Text {
+            text: StringsPhase23.details-companion;
+            color: Theme.gold-light;
+            font-size: 18px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        TouchArea { clicked => { DetailsState.companion(); } }
+    }
+}
