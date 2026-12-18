@@ -1,0 +1,458 @@
+// المكتبة «الخزانة» (مرحلة 3، بطاقة 05، HTML 2.4–2.7): بطاقة
+// الأسبوع، مبدّل المصدر، مرشحات، رفوف حسب النوع أو شبكة،
+// و«جدول المدّ» أسبوعاً/شهراً. العنوان يتغيّر حسب مصدر المكتبة
+// ويصل من Rust («المكتبة»/«مكتبة Trakt»/«قائمة مشاهدة Simkl…»).
+import { Theme } from "theme.slint";
+import { StringsPhase23 } from "strings-phase23.slint";
+import {
+    PosterItem, CatalogRow, SeaBackground, SectionHeader, Chip,
+    GhostButton, GoldButton, RtlRow, PosterCard
+} from "common.slint";
+
+export struct TideEntry {
+    id: string,
+    title: string,       // «المعالج»
+    episode-text: string // «S1 E17»
+}
+
+export struct TideDay {
+    day-name: string,    // «الأحد»…«السبت» عند Rust
+    date-text: string,   // «١٤» بأرقام عربية عند Rust
+    is-today: bool,      // إطار ذهبي
+    in-period: bool,     // أيام خارج الشهر في الشبكة الشهرية خافتة
+    entries: [TideEntry],
+}
+
+export global LibraryState {
+    in property <string> title;
+    // أرقام الأسبوع الأربعة جاهزة من Rust («٦ ساعة»/«٢ أعمال»/«٣»/«١٢»).
+    in property <string> week-hours-text;
+    in property <string> week-done-text;
+    in property <string> watching-text;
+    in property <string> in-library-text;
+    in property <int> source-index: 0;   // 0 محفوظ، 1 سحابي، 2 الخوادم
+    in property <bool> show-servers: false; // الخوادم فقط إن وُجدت
+    in property <string> type-filter-label;  // «كل الأنواع» أو مختار
+    in property <string> sort-label;         // «الأحدث إضافةً» أو مختار
+    in property <string> list-label;         // «اختر القائمة» أو مختار
+    in property <bool> grid-view: false;     // رفوف ↔ شبكة
+    in property <[CatalogRow]> shelves;      // «مسلسلات · ٨» عند Rust
+    in property <[PosterItem]> grid-items;
+    in property <bool> loading: false;
+    in property <string> state-text: ""; // خطأ/فارغ مصدر آخر من Rust
+    in property <bool> empty: false;     // نصا library_empty_* الحرفيان
+    // تأكيد الإزالة (ضغط مطوّل على بوستر)
+    in property <bool> remove-confirm: false;
+    in property <string> remove-id;
+    in property <string> remove-title;
+    // جدول المدّ
+    in property <bool> calendar-open: false;
+    in property <bool> calendar-month: false;
+    in property <[TideDay]> tide-days;   // 7 أسبوعاً أو شبكة شهر
+    // TODO(تأكيد كود): حساب أرقام الأسبوع وحدوده، ترتيب الرفوف
+    // وخيارات الفرز، حفظ اختيار العرض وأعمدة الشبكة، حدّ نطاق
+    // «سحابي»، تراجع الإزالة، مصدر مواعيد الجدول وأول يوم
+    // أسبوعه، نصوص فارغ/خطأ كل مصدر، وبحث داخل المكتبة إن وُجد.
+    // الضغط المطوّل: يصل من Rust عبر poster-long-pressed أدناه
+    // (TouchArea لا يميّز المطوّل وحده — يُربط بإيماءة عند الدمج).
+
+    callback source-selected(int);
+    callback manage-lists();
+    callback toggle-view();
+    callback calendar-toggled();
+    callback type-filter();
+    callback sort-filter();
+    callback list-filter();
+    callback poster-opened(string);
+    callback shelf-view-all(string);
+    callback poster-long-pressed(string);
+    callback remove-confirmed(string);
+    callback remove-cancelled();
+    callback tide-prev-week();
+    callback tide-this-week();
+    callback tide-next-week();
+    callback tide-month-toggled();
+    callback tide-entry-opened(string);
+}
+
+component WeekStat inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> gold: false;
+    spacing: 4px;
+    Text {
+        text: root.value;
+        color: root.gold ? Theme.gold : Theme.ink-strong;
+        font-size: 36px;
+        font-weight: 800;
+        horizontal-alignment: center;
+    }
+    Text {
+        text: root.label;
+        color: Theme.muted;
+        font-size: 15px;
+        horizontal-alignment: center;
+    }
+}
+
+export component PosterGrid inherits Rectangle {
+    in property <[PosterItem]> items;
+    in property <int> columns: 7;
+    callback opened(string);
+    callback long-pressed(string);
+    property <length> cell-w: 140px;
+    property <length> cell-h: 140px * 1.5 + 44px;
+    property <length> gap: 16px;
+    property <int> rows: root.items.length == 0 ? 0
+        : (root.items.length + root.columns - 1) / root.columns;
+    height: root.rows * (root.cell-h + root.gap) - root.gap;
+    for item[i] in root.items: PosterCard {
+        item: item;
+        // RTL: أول عنصر أقصى اليمين في كل صف.
+        x: parent.width - (mod(i, root.columns) + 1) * root.cell-w
+            - mod(i, root.columns) * root.gap;
+        y: ((i - mod(i, root.columns)) / root.columns) * (root.cell-h + root.gap);
+        clicked(id) => { root.opened(id); }
+    }
+}
+
+export component LibraryPage inherits Rectangle {
+    SeaBackground { width: parent.width; height: parent.height; }
+
+    Flickable {
+        width: parent.width;
+        height: parent.height;
+        content-width: self.width;
+        content-height: content.preferred-height;
+        content := VerticalLayout {
+            width: root.width;
+            padding: 32px;
+            padding-right: 40px;
+            spacing: 22px;
+
+            Text {
+                text: LibraryState.title;
+                color: Theme.ink-strong;
+                font-size: 40px;
+                font-weight: 800;
+                horizontal-alignment: right;
+            }
+
+            // بطاقة الأسبوع «الخزانة»: الأول ذهبي (HTML 2.4).
+            Rectangle {
+                height: 128px;
+                border-radius: 20px;
+                background: Theme.sea-raised.with-alpha(0.92);
+                border-color: Theme.gold.with-alpha(0.22);
+                border-width: 1px;
+                HorizontalLayout {
+                    padding: 20px;
+                    spacing: 16px;
+                    // RTL: «هذا الأسبوع» أقصى اليمين؛ يُعكس الترتيب.
+                    WeekStat { label: StringsPhase23.library-in-library; value: LibraryState.in-library-text; }
+                    WeekStat { label: StringsPhase23.library-watching; value: LibraryState.watching-text; }
+                    WeekStat { label: StringsPhase23.library-week-done; value: LibraryState.week-done-text; }
+                    WeekStat { label: StringsPhase23.library-week; value: LibraryState.week-hours-text; gold: true; }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: end;
+                GhostButton {
+                    label: StringsPhase23.library-calendar;
+                    width: 150px;
+                    selected: LibraryState.calendar-open;
+                    clicked => { LibraryState.calendar-toggled(); }
+                }
+                GhostButton {
+                    label: StringsPhase23.library-toggle-view;
+                    width: 170px;
+                    selected: LibraryState.grid-view;
+                    clicked => { LibraryState.toggle-view(); }
+                }
+                GhostButton {
+                    label: StringsPhase23.library-manage-lists;
+                    width: 190px;
+                    clicked => { LibraryState.manage-lists(); }
+                }
+                Rectangle { width: 24px; }
+                if LibraryState.show-servers: Chip {
+                    label: StringsPhase23.library-servers;
+                    width: 150px;
+                    selected: LibraryState.source-index == 2;
+                    clicked => { LibraryState.source-selected(2); }
+                }
+                Chip {
+                    label: StringsPhase23.library-cloud;
+                    width: 150px;
+                    selected: LibraryState.source-index == 1;
+                    clicked => { LibraryState.source-selected(1); }
+                }
+                Chip {
+                    label: StringsPhase23.library-saved;
+                    width: 150px;
+                    selected: LibraryState.source-index == 0;
+                    clicked => { LibraryState.source-selected(0); }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: end;
+                GhostButton {
+                    label: LibraryState.list-label;
+                    width: 220px;
+                    clicked => { LibraryState.list-filter(); }
+                }
+                GhostButton {
+                    label: LibraryState.sort-label;
+                    width: 220px;
+                    clicked => { LibraryState.sort-filter(); }
+                }
+                GhostButton {
+                    label: LibraryState.type-filter-label;
+                    width: 220px;
+                    clicked => { LibraryState.type-filter(); }
+                }
+            }
+
+            if LibraryState.state-text != "": Rectangle {
+                height: 96px;
+                border-radius: 18px;
+                background: Theme.sea-raised.with-alpha(0.92);
+                border-color: Theme.gold.with-alpha(0.25);
+                border-width: 1px;
+                Text {
+                    x: 24px;
+                    width: parent.width - 48px;
+                    text: LibraryState.state-text;
+                    color: Theme.ink;
+                    font-size: 17px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
+            if LibraryState.empty: VerticalLayout {
+                spacing: 10px;
+                padding-top: 60px;
+                Text {
+                    text: StringsPhase23.library-empty-title;
+                    color: Theme.ink-strong;
+                    font-size: 30px;
+                    font-weight: 800;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: StringsPhase23.library-empty-message;
+                    color: Theme.muted;
+                    font-size: 17px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
+            if !LibraryState.empty && !LibraryState.grid-view: VerticalLayout {
+                spacing: 26px;
+                for shelf in LibraryState.shelves: VerticalLayout {
+                    spacing: 10px;
+                    SectionHeader {
+                        title: shelf.title;
+                        action-label: shelf.show-view-all
+                            ? StringsPhase23.library-view-all : "";
+                        action-clicked => { LibraryState.shelf-view-all(shelf.id); }
+                    }
+                    RtlRow {
+                        height: 140px * 1.5 + 44px;
+                        row-content-width: shelf.items.length * 156px - 16px;
+                        for item[i] in shelf.items: PosterCard {
+                            item: item;
+                            x: parent.content-width - (i + 1) * 140px - i * 16px;
+                            clicked(id) => { LibraryState.poster-opened(id); }
+                        }
+                    }
+                }
+            }
+
+            if !LibraryState.empty && LibraryState.grid-view: PosterGrid {
+                items: LibraryState.grid-items;
+                opened(id) => { LibraryState.poster-opened(id); }
+                long-pressed(id) => { LibraryState.poster-long-pressed(id); }
+            }
+        }
+    }
+
+    // ---- جدول المدّ (لوحة فوق المكتبة) ----
+    if LibraryState.calendar-open: Rectangle {
+        background: Theme.sea.with-alpha(0.72);
+        TouchArea { clicked => { LibraryState.calendar-toggled(); } }
+        Rectangle {
+            x: 40px;
+            y: 90px;
+            width: parent.width - 80px;
+            height: parent.height - 150px;
+            border-radius: 24px;
+            background: Theme.sea-raised;
+            border-color: Theme.gold.with-alpha(0.3);
+            border-width: 1px;
+            VerticalLayout {
+                padding: 26px;
+                spacing: 18px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    GhostButton {
+                        label: StringsPhase23.tide-month;
+                        width: 170px;
+                        selected: LibraryState.calendar-month;
+                        clicked => { LibraryState.tide-month-toggled(); }
+                    }
+                    Rectangle { }
+                    GhostButton {
+                        label: StringsPhase23.tide-next-week;
+                        width: 190px;
+                        clicked => { LibraryState.tide-next-week(); }
+                    }
+                    GhostButton {
+                        label: StringsPhase23.tide-this-week;
+                        width: 170px;
+                        clicked => { LibraryState.tide-this-week(); }
+                    }
+                    GhostButton {
+                        label: StringsPhase23.tide-prev-week;
+                        width: 190px;
+                        clicked => { LibraryState.tide-prev-week(); }
+                    }
+                    Text {
+                        text: StringsPhase23.tide-title;
+                        color: Theme.ink-strong;
+                        font-size: 30px;
+                        font-weight: 800;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                    }
+                }
+                // شبكة أيام: 7 أعمدة، أول يوم أقصى اليمين (RTL).
+                Rectangle {
+                    property <int> cols: 7;
+                    property <int> rows: LibraryState.tide-days.length == 0 ? 0
+                        : (LibraryState.tide-days.length + 6) / 7;
+                    property <length> gap: 12px;
+                    property <length> cell-w: (self.width - 6 * self.gap) / 7;
+                    property <length> cell-h: rows == 0 ? 0px
+                        : (self.height - (rows - 1) * self.gap) / rows;
+                    for day[i] in LibraryState.tide-days: Rectangle {
+                        x: parent.width - (mod(i, 7) + 1) * parent.cell-w
+                            - mod(i, 7) * parent.gap;
+                        y: ((i - mod(i, 7)) / 7) * (parent.cell-h + parent.gap);
+                        width: parent.cell-w;
+                        height: parent.cell-h;
+                        border-radius: 16px;
+                        background: Theme.sea-card.with-alpha(day.in-period ? 0.95 : 0.45);
+                        border-color: Theme.gold.with-alpha(day.is-today ? 0.95 : 0.14);
+                        border-width: day.is-today ? 2px : 1px;
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 6px;
+                            alignment: start;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: day.date-text;
+                                    color: day.is-today ? Theme.gold : Theme.faint;
+                                    font-size: 20px;
+                                    font-weight: 800;
+                                    horizontal-alignment: left;
+                                }
+                                Text {
+                                    text: day.day-name;
+                                    color: Theme.ink;
+                                    font-size: 16px;
+                                    font-weight: 700;
+                                    horizontal-alignment: right;
+                                }
+                            }
+                            for entry in day.entries: Rectangle {
+                                height: 52px;
+                                border-radius: 10px;
+                                background: Theme.gold.with-alpha(0.14);
+                                VerticalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    spacing: 0px;
+                                    alignment: center;
+                                    Text {
+                                        text: entry.title;
+                                        color: Theme.ink-strong;
+                                        font-size: 15px;
+                                        font-weight: 700;
+                                        horizontal-alignment: right;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: entry.episode-text;
+                                        color: Theme.gold-light;
+                                        font-size: 13px;
+                                        horizontal-alignment: right;
+                                    }
+                                }
+                                TouchArea {
+                                    clicked => { LibraryState.tide-entry-opened(entry.id); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- تأكيد الإزالة ----
+    if LibraryState.remove-confirm: Rectangle {
+        background: Theme.sea.with-alpha(0.72);
+        Rectangle {
+            x: (parent.width - 520px) / 2;
+            y: (parent.height - 300px) / 2;
+            width: 520px;
+            height: 300px;
+            border-radius: 24px;
+            background: Theme.sea-raised;
+            border-color: Theme.gold.with-alpha(0.3);
+            border-width: 1px;
+            VerticalLayout {
+                padding: 30px;
+                spacing: 16px;
+                alignment: center;
+                Text {
+                    text: StringsPhase23.library-remove-title;
+                    color: Theme.ink-strong;
+                    font-size: 26px;
+                    font-weight: 800;
+                    horizontal-alignment: center;
+                }
+                if LibraryState.remove-title != "": Text {
+                    text: LibraryState.remove-title;
+                    color: Theme.muted;
+                    font-size: 17px;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+                HorizontalLayout {
+                    spacing: 14px;
+                    alignment: center;
+                    GhostButton {
+                        label: StringsPhase23.cancel;
+                        width: 180px;
+                        clicked => { LibraryState.remove-cancelled(); }
+                    }
+                    GoldButton {
+                        label: StringsPhase23.library-remove;
+                        width: 180px;
+                        clicked => { LibraryState.remove-confirmed(LibraryState.remove-id); }
+                    }
+                }
+            }
+        }
+    }
+}
