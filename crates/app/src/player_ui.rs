@@ -8,7 +8,7 @@ use std::sync::Arc;
 use feat_player::PlayerEvent;
 use slint::ComponentHandle;
 
-use crate::{jni_player, MainWindow, PlayerState};
+use crate::{jni_player, MainWindow, PlayerPanelsState, PlayerState};
 
 fn fmt_time(seconds: f64) -> String {
     if !seconds.is_finite() || seconds < 0.0 {
@@ -203,5 +203,34 @@ pub fn bind(ui: &MainWindow) {
         crate::data_ui::save_progress();
         jni_player::stop();
         jni_player::set_video_visible(false);
+    });
+    // لوحات المشغّل الحقيقية 1.11-1.12 وجماعية 4.10.
+    let panels = ui.global::<PlayerPanelsState>();
+    let weak = ui.as_weak();
+    panels.on_close_panel(move || {
+        if let Some(ui) = weak.upgrade() {
+            ui.global::<PlayerPanelsState>().set_panel(0);
+        }
+    });
+    panels.on_subtitle_selected(|_| jni_player::cycle_subtitle());
+    panels.on_audio_selected(|_| jni_player::cycle_audio());
+    let weak = ui.as_weak();
+    panels.on_episode_selected(move |_| {
+        if let Some(ui) = weak.upgrade() {
+            ui.global::<PlayerPanelsState>().set_panel(0);
+        }
+    });
+    let weak = ui.as_weak();
+    panels.on_party_tab_selected(move |tab| {
+        if let Some(ui) = weak.upgrade() {
+            ui.global::<PlayerPanelsState>().set_party_tab(tab);
+        }
+    });
+    let weak = ui.as_weak();
+    panels.on_only_host_toggled(move || {
+        if let Some(ui) = weak.upgrade() {
+            let p = ui.global::<PlayerPanelsState>();
+            p.set_only_host_controls(!p.get_only_host_controls());
+        }
     });
 }

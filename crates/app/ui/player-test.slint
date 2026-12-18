@@ -1,5 +1,7 @@
 import { Theme } from "theme.slint";
 import { MawjLogo10 } from "logo.slint";
+import { PlayerPanels, PlayerPanelsState } from "player-panels.slint";
+export { PlayerPanelsState, TrackItem, PanelEpisode, PartyMember } from "player-panels.slint";
 
 // حالة شاشة تجربة المشغّل (المرحلة 0) كـglobal حتى لا تمر
 // الخصائص والردود عبر MainWindow بنداً بنداً. Rust يربطها في
@@ -197,12 +199,20 @@ export component PlayerTestPage inherits Rectangle {
                     clicked => { PlayerState.seek-by(10); }
                 }
                 ControlButton {
-                    label: "ترجمة";
-                    clicked => { PlayerState.cycle-subtitle(); }
+                    label: "الترجمات";
+                    clicked => { PlayerPanelsState.panel = 1; }
                 }
                 ControlButton {
-                    label: "صوت";
-                    clicked => { PlayerState.cycle-audio(); }
+                    label: "الصوت";
+                    clicked => { PlayerPanelsState.panel = 2; }
+                }
+                ControlButton {
+                    label: "الحلقات";
+                    clicked => { PlayerPanelsState.panel = 3; }
+                }
+                ControlButton {
+                    label: "جماعية";
+                    clicked => { PlayerPanelsState.panel = 4; }
                 }
                 ControlButton {
                     label: "سرعة";
@@ -234,4 +244,21 @@ export component PlayerTestPage inherits Rectangle {
             }
         }
     }
+
+    // اسم العمل فوق الشريط ووقت الانتهاء (1.9).
+    if PlayerPanelsState.work-title != "": VerticalLayout {
+        x: 24px; y: parent.height - 210px; width: parent.width - 48px;
+        spacing: 2px;
+        Text {
+            text: PlayerPanelsState.work-title;
+            color: Theme.ink-strong; font-size: 26px; font-weight: 800;
+            horizontal-alignment: right;
+        }
+        Text {
+            text: PlayerPanelsState.episode-text;
+            color: Theme.muted; font-size: 16px;
+            horizontal-alignment: right;
+        }
+    }
+    PlayerPanels { width: parent.width; height: parent.height; }
 }
