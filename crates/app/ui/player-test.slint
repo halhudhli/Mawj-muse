@@ -21,6 +21,11 @@ export global PlayerState {
 
     callback play-sample();
     callback pick-file();
+    callback cycle-subtitle();
+    callback cycle-audio();
+    callback next-chapter();
+    callback cycle-speed();
+    callback enter-pip();
     callback toggle-pause();
     callback seek-by(float);
     callback stop();
@@ -181,6 +186,26 @@ export component PlayerTestPage inherits Rectangle {
                 ControlButton {
                     label: "+10";
                     clicked => { PlayerState.seek-by(10); }
+                }
+                ControlButton {
+                    label: "ترجمة";
+                    clicked => { PlayerState.cycle-subtitle(); }
+                }
+                ControlButton {
+                    label: "صوت";
+                    clicked => { PlayerState.cycle-audio(); }
+                }
+                ControlButton {
+                    label: "سرعة";
+                    clicked => { PlayerState.cycle-speed(); }
+                }
+                ControlButton {
+                    label: "فصل تالٍ";
+                    clicked => { PlayerState.next-chapter(); }
+                }
+                ControlButton {
+                    label: "صورة داخل صورة";
+                    clicked => { PlayerState.enter-pip(); }
                 }
                 ControlButton {
                     label: "إيقاف";

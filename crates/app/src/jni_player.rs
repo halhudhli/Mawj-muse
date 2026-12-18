@@ -68,6 +68,34 @@ pub fn stop() {
     }
 }
 
+pub fn cycle_subtitle() {
+    if let Some(p) = PLAYER.lock().unwrap().as_ref() {
+        p.command(&["cycle", "sub"]);
+    }
+}
+
+pub fn cycle_audio() {
+    if let Some(p) = PLAYER.lock().unwrap().as_ref() {
+        p.command(&["cycle", "aid"]);
+    }
+}
+
+pub fn next_chapter() {
+    if let Some(p) = PLAYER.lock().unwrap().as_ref() {
+        p.command(&["add", "chapter", "1"]);
+    }
+}
+
+pub fn set_speed(speed: f64) {
+    if let Some(p) = PLAYER.lock().unwrap().as_ref() {
+        p.set_property_double("speed", speed.clamp(0.25, 3.0));
+    }
+}
+
+pub fn enter_pip() {
+    call_bridge_static("enterPip", "()V", &[]);
+}
+
 /// فتح منتقي ملف فيديو (SAF) من Java.
 pub fn open_file_picker() {
     call_bridge_static("openFilePicker", "()V", &[]);

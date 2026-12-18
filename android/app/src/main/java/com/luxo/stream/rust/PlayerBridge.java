@@ -105,6 +105,25 @@ public final class PlayerBridge {
         });
     }
 
+    /** صورة داخل صورة (يطلبها Rust من زر المشغّل). */
+    public static void enterPip() {
+        MAIN.post(() -> {
+            VideoSurface view = videoViewRef != null ? videoViewRef.get() : null;
+            if (view != null && view.getContext() instanceof android.app.Activity) {
+                android.app.Activity activity =
+                        (android.app.Activity) view.getContext();
+                try {
+                    activity.enterPictureInPictureMode(
+                            new android.app.PictureInPictureParams.Builder()
+                                    .setAspectRatio(new android.util.Rational(16, 9))
+                                    .build());
+                } catch (Exception e) {
+                    Log.e(TAG, "pip failed", e);
+                }
+            }
+        });
+    }
+
     /** فتح منتقي ملف فيديو من الجهاز (يطلبه Rust). */
     public static void openFilePicker() {
         FilePicker.open();

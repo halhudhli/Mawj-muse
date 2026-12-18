@@ -120,6 +120,17 @@ pub fn bind(ui: &MainWindow) {
     state.on_pick_file(|| jni_player::open_file_picker());
     state.on_toggle_pause(|| jni_player::toggle_pause());
     state.on_seek_by(|seconds| jni_player::seek_by(seconds as f64));
+    state.on_cycle_subtitle(|| jni_player::cycle_subtitle());
+    state.on_cycle_audio(|| jni_player::cycle_audio());
+    state.on_next_chapter(|| jni_player::next_chapter());
+    state.on_enter_pip(|| jni_player::enter_pip());
+    state.on_cycle_speed(|| {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static IDX: AtomicUsize = AtomicUsize::new(0);
+        let speeds = [1.25_f64, 1.5, 2.0, 0.75, 1.0];
+        let i = IDX.fetch_add(1, Ordering::Relaxed) % speeds.len();
+        jni_player::set_speed(speeds[i]);
+    });
     state.on_stop(|| jni_player::stop());
     state.on_close_player(|| {
         jni_player::stop();

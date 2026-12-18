@@ -82,6 +82,8 @@ enum Command {
     SeekBy(f64),
     Stop,
     AddSubtitle(String),
+    MpvCommand(Vec<String>),
+    SetPropertyDouble(String, f64),
     AddAudio(String),
     SetSurface { wid: i64 },
     ClearSurface { ack: Sender<()> },
@@ -204,6 +206,18 @@ impl Player {
 
     pub fn add_audio(&self, url: &str) {
         self.send(Command::AddAudio(url.to_owned()));
+    }
+
+    /// أمر mpv عام (cycle sub/aid، add chapter 1...).
+    pub fn command(&self, args: &[&str]) {
+        self.send(Command::MpvCommand(
+            args.iter().map(|s| s.to_string()).collect(),
+        ));
+    }
+
+    /// خاصية رقمية (speed/volume/sub-delay/audio-delay).
+    pub fn set_property_double(&self, name: &str, value: f64) {
+        self.send(Command::SetPropertyDouble(name.to_owned(), value));
     }
 
     /// ربط سطح فيديو جديد. `wid` هو `(intptr_t)Surface` حيث
@@ -353,6 +367,14 @@ impl Inner {
             }
             Command::AddAudio(url) => {
                 self.lib.command(self.handle, &["audio-add", &url]);
+            }
+            Command::MpvCommand(args) => {
+                let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+                self.lib.command(self.handle, &refs);
+            }
+            Command::SetPropertyDouble(name, value) => {
+                let v = format!("{value:.3}");
+                self.lib.set_property_string(self.handle, &name, &v);
             }
             Command::SetSurface { wid } => {
                 if wid != 0 {

@@ -734,6 +734,76 @@ pub mod simkl {
     }
 }
 
+
+/// Gemini بمفتاح المستخدم، مطفأ افتراضياً (المرحلة 8).
+/// لا مفتاح مدمج أبداً؛ التفعيل قرار المستخدم بعد إدخال مفتاحه.
+/// TODO(تحقق): نموذج موج ونهايته الدقيقة من كود موج؛ الافتراضي
+/// هنا قابل للضبط ولا يُدّعى أنه نموذج موج.
+pub mod gemini {
+    use super::{json_escape, post_json, Json, RequestSpec, Secret};
+
+    pub const DEFAULT_MODEL: &str = "gemini-2.5-flash";
+    pub const ENABLED_BY_DEFAULT: bool = false;
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct GeminiConfig {
+        pub enabled: bool,
+        pub model: String,
+    }
+
+    impl Default for GeminiConfig {
+        fn default() -> Self {
+            GeminiConfig {
+                enabled: ENABLED_BY_DEFAULT,
+                model: DEFAULT_MODEL.to_owned(),
+            }
+        }
+    }
+
+    /// طلب توليد نص؛ يعيد None إن كانت الميزة مطفأة أو المفتاح فارغاً.
+    pub fn generate(
+        config: &GeminiConfig,
+        api_key: &Secret,
+        prompt: &str,
+    ) -> Option<RequestSpec> {
+        if !config.enabled || api_key.is_empty() || prompt.trim().is_empty() {
+            return None;
+        }
+        let url = format!(
+            "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",
+            config.model
+        );
+        let body = format!(
+            "{{\"contents\":[{{\"parts\":[{{\"text\":\"{}\"}}]}}]}}",
+            json_escape(prompt)
+        );
+        let mut spec = post_json(url, body);
+        spec.headers
+            .push(("x-goog-api-key".to_owned(), api_key.expose().to_owned()));
+        Some(spec)
+    }
+
+    /// استخراج نص الرد من candidates[0].content.parts[].text.
+    pub fn parse_text(root: &Json) -> Option<String> {
+        let parts = root
+            .get("candidates")?
+            .as_array()?
+            .first()?
+            .get("content")?
+            .get("parts")?
+            .as_array()?;
+        let text: Vec<&str> = parts
+            .iter()
+            .filter_map(|p| p.get("text").and_then(Json::as_str))
+            .collect();
+        if text.is_empty() {
+            None
+        } else {
+            Some(text.concat())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
