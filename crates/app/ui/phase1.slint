@@ -36,18 +36,24 @@ export global Phase1Nav {
     callback nav-selected(string);
 }
 
+// أيقونة شريط نحيف كما في مرجع 1.1: رمز فقط، المختار بخلفية
+// ذهبية شفافة وخط ذهبي على الحافة.
 component NavItem inherits Rectangle {
-    in property <string> label;
+    in property <string> glyph;
     in property <string> nav-id;
-    height: 64px;
-    border-radius: 16px;
+    height: 56px;
+    border-radius: 14px;
     background: Phase1Nav.nav-id == root.nav-id
         ? Theme.gold.with-alpha(0.16) : transparent;
+    if Phase1Nav.nav-id == root.nav-id: Rectangle {
+        x: parent.width - 3px; width: 3px; height: 32px;
+        y: (parent.height - self.height) / 2;
+        background: Theme.gold; border-radius: 2px;
+    }
     Text {
-        text: root.label;
+        text: root.glyph;
         color: Phase1Nav.nav-id == root.nav-id ? Theme.gold-light : Theme.muted;
-        font-size: 17px;
-        font-weight: Phase1Nav.nav-id == root.nav-id ? 700 : 500;
+        font-size: 24px;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -81,12 +87,12 @@ export component Phase1Shell inherits Rectangle {
     }
     if Phase1Nav.screen == Phase1Screen.home: HomePage {
         x: 0; y: 0;
-        width: parent.width - 132px;
+        width: parent.width - 76px;
         height: parent.height;
     }
     if Phase1Nav.screen == Phase1Screen.addons: AddonsPage {
         x: 0; y: 0;
-        width: parent.width - 132px;
+        width: parent.width - 76px;
         height: parent.height;
     }
     if Phase1Nav.screen == Phase1Screen.details: DetailsPage {
@@ -96,56 +102,73 @@ export component Phase1Shell inherits Rectangle {
         x: 0; y: 0; width: parent.width; height: parent.height;
     }
     if Phase1Nav.screen == Phase1Screen.library: LibraryPage {
-        x: 0; y: 0; width: parent.width - 132px; height: parent.height;
+        x: 0; y: 0; width: parent.width - 76px; height: parent.height;
     }
     if Phase1Nav.screen == Phase1Screen.search: SearchPage {
-        x: 0; y: 0; width: parent.width - 132px; height: parent.height;
+        x: 0; y: 0; width: parent.width - 76px; height: parent.height;
     }
     if Phase1Nav.screen == Phase1Screen.livetv: LiveTvPage {
-        x: 0; y: 0; width: parent.width - 132px; height: parent.height;
+        x: 0; y: 0; width: parent.width - 76px; height: parent.height;
     }
     if Phase1Nav.screen == Phase1Screen.settings && !SettingsState.subpage-open && !SettingsState.switches-open: SettingsHubPage {
-        x: 0; y: 0; width: parent.width - 132px; height: parent.height;
+        x: 0; y: 0; width: parent.width - 76px; height: parent.height;
     }
     if Phase1Nav.screen == Phase1Screen.settings && SettingsState.subpage-open: SettingsPage {
-        x: 0; y: 0; width: parent.width - 132px; height: parent.height;
+        x: 0; y: 0; width: parent.width - 76px; height: parent.height;
     }
     if Phase1Nav.screen == Phase1Screen.settings && SettingsState.switches-open: SwitchesPage {
-        x: 0; y: 0; width: parent.width - 132px; height: parent.height;
+        x: 0; y: 0; width: parent.width - 76px; height: parent.height;
     }
     if Phase1Nav.screen == Phase1Screen.party: PartyPage {
-        x: 0; y: 0; width: parent.width - 132px; height: parent.height;
+        x: 0; y: 0; width: parent.width - 76px; height: parent.height;
     }
 
-    // الشريط الجانبي على اليمين. TODO(تأكيد كود): أيقونات
-    // الشريط وترتيبه وعناصر إضافية (بحث/إعدادات/ملف) ومراحلها.
+    // الشريط الجانبي النحيف على اليمين كما في مرجع 1.1:
+    // صورة الحساب فوق (تفتح الإعدادات) و7 أيقونات فقط.
     if root.show-rail: Rectangle {
-        x: parent.width - 132px;
-        width: 132px;
+        x: parent.width - 76px;
+        width: 76px;
         height: parent.height;
         background: Theme.sea-raised.with-alpha(0.96);
         border-color: Theme.gold.with-alpha(0.14);
         border-width: 1px;
         VerticalLayout {
-            padding: 16px;
-            spacing: 8px;
+            padding: 10px;
+            spacing: 6px;
             alignment: start;
-            HorizontalLayout {
-                alignment: center;
-                MawjLogo4 { size: 56px; }
+            // صورة الحساب: تفتح الإعدادات كما في موج.
+            Rectangle {
+                height: 56px;
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 44px; height: 44px; border-radius: 22px;
+                        background: Theme.gold.with-alpha(0.20);
+                        border-color: Theme.gold; border-width: 1.5px;
+                        Text {
+                            text: "م"; color: Theme.gold-light;
+                            font-size: 20px; font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                TouchArea { clicked => { Phase1Nav.nav-selected("settings"); } }
             }
-            Rectangle { height: 18px; }
-            NavItem { label: StringsPhase1.nav-home; nav-id: "home"; }
-            NavItem { label: StringsPhase1.nav-movies; nav-id: "movies"; }
-            NavItem { label: StringsPhase1.nav-series; nav-id: "series"; }
-            NavItem { label: StringsPhase1.nav-anime; nav-id: "anime"; }
-            NavItem { label: StringsPhase1.nav-lists; nav-id: "lists"; }
-            NavItem { label: StringsPhase1.nav-addons; nav-id: "addons"; }
-            NavItem { label: "المكتبة"; nav-id: "library"; }
-            NavItem { label: "البحث"; nav-id: "search"; }
-            NavItem { label: "البث المباشر"; nav-id: "livetv"; }
-            NavItem { label: "الإعدادات"; nav-id: "settings"; }
-            NavItem { label: "سهرة جماعية"; nav-id: "party"; }
+            Rectangle { height: 10px; }
+            NavItem { glyph: "⌂"; nav-id: "home"; }
+            NavItem { glyph: "▦"; nav-id: "movies"; }
+            NavItem { glyph: "▤"; nav-id: "series"; }
+            NavItem { glyph: "✦"; nav-id: "anime"; }
+            NavItem { glyph: "☰"; nav-id: "lists"; }
+            NavItem { glyph: "⌕"; nav-id: "search"; }
+            NavItem { glyph: "▥"; nav-id: "library"; }
+            Rectangle { vertical-stretch: 1; }
+            // وصول مؤقت حتى تُربط من أماكنها في موج (الإضافات
+            // من الإعدادات، البث بمفتاحه، الجماعية من المشغّل).
+            NavItem { glyph: "⊞"; nav-id: "addons"; }
+            NavItem { glyph: "◉"; nav-id: "livetv"; }
+            NavItem { glyph: "♟"; nav-id: "party"; }
         }
     }
     // حوار إدخال المفاتيح والروابط فوق كل الشاشات.
