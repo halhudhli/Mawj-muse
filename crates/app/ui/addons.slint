@@ -1,0 +1,266 @@
+// الإضافات — بطاقة 04-addons (mawj-3 شاشة 3.9 عبر البطاقة).
+// الترتيب هنا = ترتيب صفوف الكتالوج في الرئيسية والبحث.
+// رابط التثبيت قد يحمل بيانات حساسة في query: لا يُسجَّل كاملاً
+// عند Rust، والواجهة لا تحتفظ به بعد الإرسال.
+import { Theme } from "theme.slint";
+import { StringsPhase1 } from "strings-phase1.slint";
+import { AddonItem, SeaBackground, GoldButton, GhostButton, SeaTextField, ToggleSwitch } from "common.slint";
+
+export global AddonsState {
+    in property <[AddonItem]> addons;
+    in-out property <string> install-url;
+    in property <bool> installing: false;
+    in property <string> error-text: "";   // رابط/مانيفست/مهلة — من Rust
+    in property <string> empty-text: "";   // حالة الفراغ — نصها غير مؤكد
+    in property <int> active-count: 0;     // قالب "{n} نشطة"
+
+    callback install(string);
+    callback toggle-addon(string, bool);
+    callback delete-addon(string);
+    callback configure-addon(string);
+    callback update-addon(string);
+    callback move-addon(string, int);      // -1 لأعلى، +1 لأسفل
+}
+
+component Badge inherits Rectangle {
+    in property <string> label;
+    in property <bool> gold: false;
+    width: badge-text.preferred-width + 22px;
+    height: 28px;
+    border-radius: 14px;
+    background: root.gold ? Theme.gold.with-alpha(0.18) : Theme.sea-card;
+    border-color: Theme.gold.with-alpha(root.gold ? 0.55 : 0.22);
+    border-width: 1px;
+    badge-text := Text {
+        text: root.label;
+        color: root.gold ? Theme.gold-light : Theme.muted;
+        font-size: 13px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component SmallButton inherits Rectangle {
+    in property <string> label;
+    callback clicked;
+    width: label-text.preferred-width + 28px;
+    height: 40px;
+    border-radius: 12px;
+    background: Theme.sea-card;
+    border-color: Theme.gold.with-alpha(0.28);
+    border-width: 1px;
+    label-text := Text {
+        text: root.label;
+        color: Theme.ink;
+        font-size: 14px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+component AddonCard inherits Rectangle {
+    in property <AddonItem> item;
+    in property <bool> is-first: false;
+    in property <bool> is-last: false;
+    // المعطّلة تُختصر (بطاقة 04): بلا وصف ولا أزرار ثانوية.
+    height: root.item.enabled ? (root.item.description != "" ? 228px : 196px) : 104px;
+    border-radius: 20px;
+    background: Theme.sea-raised.with-alpha(0.94);
+    border-color: Theme.gold.with-alpha(root.item.enabled ? 0.3 : 0.14);
+    border-width: 1px;
+    opacity: root.item.enabled ? 1 : 0.75;
+    VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 16px;
+            // RTL: المفتاح يساراً، والأيقونة+الاسم يميناً؛
+            // التخطيط LTR فيبدأ بالمفتاح.
+            ToggleSwitch {
+                on: root.item.enabled;
+                toggled => { AddonsState.toggle-addon(root.item.id, !root.item.enabled); }
+            }
+            VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: root.item.name;
+                    color: Theme.ink-strong;
+                    font-size: 21px;
+                    font-weight: 700;
+                    horizontal-alignment: right;
+                    overflow: elide;
+                }
+                Text {
+                    text: StringsPhase1.addon-version + " " + root.item.version;
+                    color: Theme.faint;
+                    font-size: 14px;
+                    horizontal-alignment: right;
+                }
+            }
+            Rectangle {
+                width: 64px;
+                height: 64px;
+                border-radius: 16px;
+                clip: true;
+                background: Theme.sea-card;
+                border-color: Theme.gold;   // إطار ذهبي (بطاقة 04)
+                border-width: 2px;
+                if root.item.has-logo: Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.item.logo;
+                    image-fit: contain;
+                }
+                if !root.item.has-logo: Text {
+                    text: "✦";
+                    color: Theme.gold;
+                    font-size: 28px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        if root.item.enabled: HorizontalLayout {
+            spacing: 10px;
+            alignment: end;
+            // RTL: أول شارة يميناً؛ ترتيب LTR معكوس يدوياً.
+            if root.item.configurable: Badge { label: StringsPhase1.addon-configurable; }
+            Badge { label: root.item.catalogs-count + StringsPhase1.addon-catalogs-suffix; }
+            Badge { label: root.item.resources-count + StringsPhase1.addon-resources-suffix; }
+            Badge {
+                label: root.item.enabled ? StringsPhase1.addon-active : StringsPhase1.addon-disabled;
+                gold: root.item.enabled;
+            }
+        }
+        if root.item.enabled && root.item.description != "": Text {
+            text: root.item.description;
+            color: Theme.muted;
+            font-size: 15px;
+            horizontal-alignment: right;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+        if root.item.enabled: HorizontalLayout {
+            spacing: 10px;
+            alignment: end;
+            // ترتيب البطاقة: حذف، إعداد، تحديث، نقل لأسفل، نقل
+            // لأعلى — يميناً أولاً، فيُعكس هنا. TODO(تأكيد كود):
+            // أيقونات أم نصوص، وتأكيد قبل الحذف.
+            if !root.is-first: SmallButton {
+                label: StringsPhase1.addon-move-up;
+                clicked => { AddonsState.move-addon(root.item.id, -1); }
+            }
+            if !root.is-last: SmallButton {
+                label: StringsPhase1.addon-move-down;
+                clicked => { AddonsState.move-addon(root.item.id, 1); }
+            }
+            SmallButton {
+                label: StringsPhase1.addon-update;
+                clicked => { AddonsState.update-addon(root.item.id); }
+            }
+            if root.item.configurable: SmallButton {
+                label: StringsPhase1.addon-configure;
+                clicked => { AddonsState.configure-addon(root.item.id); }
+            }
+            SmallButton {
+                label: StringsPhase1.addon-delete;
+                clicked => { AddonsState.delete-addon(root.item.id); }
+            }
+        }
+    }
+}
+
+export component AddonsPage inherits Rectangle {
+    SeaBackground { width: parent.width; height: parent.height; }
+    VerticalLayout {
+        padding: 36px;
+        spacing: 20px;
+        HorizontalLayout {
+            spacing: 16px;
+            height: 88px;
+            vertical-stretch: 0;
+            Text {
+                text: AddonsState.active-count + StringsPhase1.addons-active-suffix;
+                color: Theme.gold;
+                font-size: 17px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: StringsPhase1.addons-title;
+                    color: Theme.ink-strong;
+                    font-size: 36px;
+                    font-weight: 700;
+                    horizontal-alignment: right;
+                }
+                Text {
+                    text: StringsPhase1.addons-subtitle;
+                    color: Theme.muted;
+                    font-size: 16px;
+                    horizontal-alignment: right;
+                }
+            }
+        }
+        // تثبيت: الحقل يميناً وزر «تثبيت» يساره (RTL).
+        HorizontalLayout {
+            spacing: 14px;
+            height: 56px;
+            vertical-stretch: 0;
+            GoldButton {
+                label: StringsPhase1.addons-install;
+                width: 150px;
+                busy: AddonsState.installing;
+                enabled: AddonsState.install-url != "";
+                clicked => { AddonsState.install(AddonsState.install-url); }
+            }
+            SeaTextField {
+                text <=> AddonsState.install-url;
+                placeholder: StringsPhase1.addons-url-placeholder;
+                ltr: true;
+                enabled: !AddonsState.installing;
+                accepted => { AddonsState.install(AddonsState.install-url); }
+            }
+        }
+        if AddonsState.error-text != "": Rectangle {
+            border-radius: 14px;
+            background: Theme.gold.with-alpha(0.12);
+            border-color: Theme.gold.with-alpha(0.45);
+            border-width: 1px;
+            height: 54px;
+            Text {
+                x: 18px;
+                width: parent.width - 36px;
+                text: AddonsState.error-text;
+                color: Theme.gold-light;
+                font-size: 16px;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+        if AddonsState.addons.length == 0 && AddonsState.empty-text != "": Text {
+            text: AddonsState.empty-text;
+            color: Theme.muted;
+            font-size: 18px;
+            horizontal-alignment: center;
+        }
+        Flickable {
+            vertical-stretch: 1;
+            content-width: self.width;
+            content-height: list.preferred-height;
+            list := VerticalLayout {
+                width: root.width - 72px;
+                spacing: 16px;
+                for item[i] in AddonsState.addons: AddonCard {
+                    item: item;
+                    is-first: i == 0;
+                    is-last: i == AddonsState.addons.length - 1;
+                }
+            }
+        }
+    }
+}
