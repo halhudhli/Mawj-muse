@@ -19,11 +19,14 @@ use slint::ComponentHandle;
 use crate::{AuthState, MainWindow, Phase1Nav, Phase1Screen};
 
 pub(crate) const BASE: &str = "https://api.nuvio.tv";
+// الخادم الاحتياطي كما في موج عند فشل الأصل (لا عند رفض
+// بيانات الدخول، فالرفض جواب صحيح من الخادم).
+const FALLBACK_BASE: &str = "https://api-two.nuvioapp.space";
 // المفتاح المنشور الافتراضي من موج (publishable، ليس سراً).
-pub(crate) const PUBLISHABLE: &str = concat!(
-    "sb_publishable_",
-    include_str!("publishable_key.txt")
-);
+// الملف يحمل المفتاح كاملاً ببادئته sb_publishable_ كما في
+// موج حرفياً؛ إضافة البادئة هنا مرة ثانية كانت تفسده فيرفض
+// الخادم كل دخول بـ401 (سبب «مشكلة الدخول» المؤكد عملياً).
+pub(crate) const PUBLISHABLE: &str = include_str!("publishable_key.txt");
 
 static SESSION: Mutex<Option<(String, String)>> = Mutex::new(None);
 
@@ -62,27 +65,78 @@ pub fn access_token() -> Option<String> {
     SESSION.lock().unwrap().as_ref().map(|s| s.0.clone())
 }
 
-fn auth_request(path: &str, email: &str, password: &str) -> Result<(String, String), String> {
-    let body = format!(
-        "{{\"email\":\"{}\",\"password\":\"{}\"}}",
-        core_services::json_escape(email),
-        core_services::json_escape(password)
-    );
-    let url = format!("{BASE}{path}");
+/// ترجمة خطأ الخادم إلى عربية مفهومة؛ النص الخام لا يظهر
+/// للمستخدم (قد يحمل تفاصيل لا تفيده).
+fn arabic_auth_error(raw: &str) -> String {
+    let lower = raw.to_ascii_lowercase();
+    if lower.contains("invalid_credentials") || lower.contains("invalid login credentials") {
+        "البريد الإلكتروني أو كلمة المرور غير صحيحة".to_owned()
+    } else if lower.contains("email_not_confirmed") || lower.contains("email not confirmed") {
+        "لم يُؤكَّد البريد الإلكتروني بعد؛ افتح رسالة التأكيد ثم حاول مجدداً".to_owned()
+    } else if lower.contains("user_already_exists")
+        || lower.contains("already registered")
+        || lower.contains("already exists")
+    {
+        "يوجد حساب بهذا البريد الإلكتروني؛ سجّل الدخول بدل إنشاء حساب".to_owned()
+    } else if lower.contains("weak_password") || lower.contains("password should be") {
+        "كلمة المرور قصيرة؛ اختر كلمة مرور أطول".to_owned()
+    } else if lower.contains("over_request_rate_limit")
+        || lower.contains("rate limit")
+        || lower.contains("too many")
+    {
+        "محاولات كثيرة؛ انتظر قليلاً ثم حاول مجدداً".to_owned()
+    } else if lower.contains("invalid email") || lower.contains("unable to validate email") {
+        "صيغة البريد الإلكتروني غير صحيحة".to_owned()
+    } else if lower.contains("session:confirm-email") {
+        "أُنشئ الحساب؛ افتح رسالة التأكيد في بريدك ثم سجّل الدخول".to_owned()
+    } else if lower.contains("http 401") || lower.contains("unauthorized") {
+        "رفض الخادم طلب الدخول؛ حدّث التطبيق وحاول مجدداً".to_owned()
+    } else if lower.contains("http 5") {
+        "الخادم لا يستجيب الآن؛ حاول بعد قليل".to_owned()
+    } else {
+        "تعذّر الاتصال بالخادم؛ تحقق من الإنترنت وحاول مجدداً".to_owned()
+    }
+}
+
+/// هل يستحق الخطأ تجربة الخادم الاحتياطي؟ أخطاء الشبكة
+/// و5xx نعم؛ رفض البيانات (400/401/422) جواب نهائي فلا.
+fn worth_fallback(raw: &str) -> bool {
+    let lower = raw.to_ascii_lowercase();
+    !lower.starts_with("session:")
+        && !(lower.contains("http 400")
+        || lower.contains("http 401")
+        || lower.contains("http 403")
+        || lower.contains("http 422"))
+}
+
+fn post_auth(base: &str, path: &str, body: &str) -> Result<(String, String), String> {
+    let url = format!("{base}{path}");
     let text = core_net::post_json(
         &url,
-        &body,
+        body,
         &[
             ("apikey", PUBLISHABLE),
             ("Authorization", &format!("Bearer {PUBLISHABLE}")),
         ],
     )
     .map_err(|e| e.to_string())?;
-    let root = Json::parse(&text).map_err(|e| e.to_string())?;
+    parse_session_response(&text)
+}
+
+fn parse_session_response(text: &str) -> Result<(String, String), String> {
+    let root = Json::parse(text).map_err(|e| e.to_string())?;
     let access = root
         .get("access_token")
         .and_then(Json::as_str)
-        .ok_or_else(|| "رد بلا رمز جلسة".to_owned())?
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| {
+            // إنشاء حساب مع تأكيد بريد يرجع مستخدماً بلا جلسة.
+            if root.get("id").is_some() || root.get("email").is_some() {
+                "SESSION:confirm-email".to_owned()
+            } else {
+                "SESSION:no-token".to_owned()
+            }
+        })?
         .to_owned();
     let refresh = root
         .get("refresh_token")
@@ -90,6 +144,60 @@ fn auth_request(path: &str, email: &str, password: &str) -> Result<(String, Stri
         .unwrap_or_default()
         .to_owned();
     Ok((access, refresh))
+}
+
+fn auth_request(path: &str, email: &str, password: &str) -> Result<(String, String), String> {
+    // مسافة زائدة من لوحة المفاتيح حول البريد كانت تُفشل
+    // الدخول؛ كلمة المرور لا تُمسّ.
+    let email = email.trim();
+    let body = format!(
+        "{{\"email\":\"{}\",\"password\":\"{}\"}}",
+        core_services::json_escape(email),
+        core_services::json_escape(password)
+    );
+    match post_auth(BASE, path, &body) {
+        Ok(session) => Ok(session),
+        Err(raw) if worth_fallback(&raw) => {
+            post_auth(FALLBACK_BASE, path, &body).map_err(|_| arabic_auth_error(&raw))
+        }
+        Err(raw) => Err(arabic_auth_error(&raw)),
+    }
+}
+
+/// تجديد جلسة محفوظة برمز التجديد؛ access ينتهي بعد نحو ساعة
+/// فبدون هذا تموت المزامنة بصمت بعد أول دخول. فشل الشبكة
+/// يُبقي الجلسة كما هي، ورفض الخادم الصريح يمسحها.
+fn refresh_session(dir: &PathBuf) {
+    let Some((_, refresh)) = SESSION.lock().unwrap().clone() else {
+        return;
+    };
+    if refresh.is_empty() {
+        return;
+    }
+    let body = format!(
+        "{{\"refresh_token\":\"{}\"}}",
+        core_services::json_escape(&refresh)
+    );
+    let path = "/auth/v1/token?grant_type=refresh_token";
+    let result = match post_auth(BASE, path, &body) {
+        Ok(session) => Ok(session),
+        Err(raw) if worth_fallback(&raw) => post_auth(FALLBACK_BASE, path, &body),
+        Err(raw) => Err(raw),
+    };
+    match result {
+        Ok((access, new_refresh)) => {
+            let refresh = if new_refresh.is_empty() { refresh } else { new_refresh };
+            save_session(dir, &access, &refresh);
+        }
+        Err(raw) => {
+            let lower = raw.to_ascii_lowercase();
+            if lower.contains("http 400") || lower.contains("http 401") {
+                *SESSION.lock().unwrap() = None;
+                let _ = crate::secrets::delete(crate::secrets::names::ACCOUNT_SESSION);
+                let _ = std::fs::remove_file(session_path(dir));
+            }
+        }
+    }
 }
 
 /// سحب إضافات الملف 1 من المزامنة (جدول addons) وإرجاع روابطها.
@@ -152,6 +260,9 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                 *current = Some(session);
             }
         }
+        // تجديد الجلسة المستعادة حتى لا تموت المزامنة بعد
+        // انتهاء access (نحو ساعة) بصمت.
+        refresh_session(&restore_dir);
     });
 
     let weak = ui.as_weak();
@@ -175,6 +286,15 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
             state.set_sign_up_mode(!state.get_sign_up_mode());
             state.set_error_text("".into());
         }
+    });
+
+    let weak = ui.as_weak();
+    let dir = data_dir.clone();
+    ui.global::<AuthState>().on_device_link(move || {
+        run_device_link(weak.clone(), dir.clone());
+    });
+    ui.global::<AuthState>().on_cancel_device_link(move || {
+        DEVICE_LINK_CANCEL.store(true, std::sync::atomic::Ordering::SeqCst);
     });
 }
 
@@ -341,4 +461,228 @@ pub fn push_progress(type_: &str, id: &str, position_ms: i64, duration_ms: i64) 
         esc(id)
     );
     let _ = rpc("sync_push_watch_progress", &body);
+}
+
+// ---------- الدخول عبر رابط الجهاز (بطاقة verify-mawj §1) ----------
+// الزر كان معروضاً بلا ربط في Rust فلا يحدث شيء عند ضغطه.
+
+static DEVICE_LINK_CANCEL: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+fn random_uuid() -> String {
+    let mut bytes = [0u8; 16];
+    if let Ok(mut file) = std::fs::File::open("/dev/urandom") {
+        use std::io::Read;
+        let _ = file.read_exact(&mut bytes);
+    } else {
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        bytes = seed.to_le_bytes().repeat(2)[..16].try_into().unwrap();
+    }
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+        bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
+    )
+}
+
+/// الرمز المعروض كما في موج: أول 6 أبجدي/رقمي كبيراً XXX-XXX.
+fn display_code(user_code: &str) -> String {
+    let clean: String = user_code
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .take(6)
+        .collect::<String>()
+        .to_ascii_uppercase();
+    if clean.len() == 6 {
+        format!("{}-{}", &clean[..3], &clean[3..])
+    } else {
+        clean
+    }
+}
+
+fn anon_post(path: &str, body: &str) -> Result<String, String> {
+    core_net::post_json(
+        &format!("{BASE}{path}"),
+        body,
+        &[
+            ("apikey", PUBLISHABLE),
+            ("Authorization", &format!("Bearer {PUBLISHABLE}")),
+        ],
+    )
+    .map_err(|e| e.to_string())
+}
+
+fn run_device_link(weak: slint::Weak<MainWindow>, dir: PathBuf) {
+    DEVICE_LINK_CANCEL.store(false, std::sync::atomic::Ordering::SeqCst);
+    if let Some(ui) = weak.upgrade() {
+        let state = ui.global::<AuthState>();
+        state.set_busy(true);
+        state.set_error_text("".into());
+        state.set_show_device_link(true);
+        state.set_device_link_text("جارٍ إنشاء رمز الدخول…".into());
+    }
+    std::thread::spawn(move || {
+        let outcome = device_link_flow(&weak);
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak.upgrade() {
+                let state = ui.global::<AuthState>();
+                state.set_busy(false);
+                match outcome {
+                    Ok((access, refresh)) => {
+                        save_session(&dir, &access, &refresh);
+                        state.set_show_device_link(false);
+                        state.set_error_text("".into());
+                        ui.global::<Phase1Nav>().set_screen(Phase1Screen::Home);
+                    }
+                    Err(msg) => {
+                        state.set_show_device_link(false);
+                        state.set_error_text(msg.into());
+                    }
+                }
+            }
+        });
+    });
+}
+
+fn device_link_flow(weak: &slint::Weak<MainWindow>) -> Result<(String, String), String> {
+    let nonce = random_uuid();
+    let body = format!(
+        "{{\"p_device_nonce\":\"{nonce}\",\"p_redirect_base_url\":\"https://nuvio.tv/link\",\"p_device_name\":\"Mawj Rust\",\"p_device_type\":\"mobile\"}}"
+    );
+    let text = anon_post("/rest/v1/rpc/start_device_login_session", &body)
+        .map_err(|raw| arabic_auth_error(&raw))?;
+    let root = Json::parse(&text).map_err(|e| e.to_string())?;
+    let first = root
+        .as_array()
+        .and_then(|items| items.first().cloned())
+        .ok_or_else(|| "تعذّر الدخول عبر الرابط.".to_owned())?;
+    let device_code = first
+        .get("device_code")
+        .and_then(Json::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let user_code = first
+        .get("user_code")
+        .and_then(Json::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let interval = first
+        .get("poll_interval_seconds")
+        .and_then(Json::as_i64)
+        .unwrap_or(3)
+        .clamp(2, 10) as u64;
+    if device_code.is_empty() || user_code.is_empty() {
+        return Err("تعذّر الدخول عبر الرابط.".to_owned());
+    }
+    let shown = format!(
+        "افتح nuvio.tv/link وأدخل الرمز: {}\nبانتظار الموافقة…",
+        display_code(&user_code)
+    );
+    let weak_ui = weak.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ui) = weak_ui.upgrade() {
+            ui.global::<AuthState>().set_device_link_text(shown.into());
+        }
+    });
+    // استطلاع حتى 120 محاولة ويتحمل 3 فشلات متتالية كما في موج.
+    let mut failures = 0;
+    for _ in 0..120 {
+        if DEVICE_LINK_CANCEL.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err("أُلغي الدخول عبر الرابط.".to_owned());
+        }
+        std::thread::sleep(Duration::from_secs(interval));
+        let poll_body = format!(
+            "{{\"p_code\":\"{}\",\"p_device_nonce\":\"{nonce}\"}}",
+            esc(&device_code)
+        );
+        let poll = anon_post("/rest/v1/rpc/poll_tv_login_session", &poll_body)
+            .and_then(|t| Json::parse(&t).map_err(|e| e.to_string()));
+        let status = match poll {
+            Ok(value) => {
+                failures = 0;
+                let item = value
+                    .as_array()
+                    .and_then(|items| items.first().cloned())
+                    .unwrap_or(value);
+                item.get("status")
+                    .and_then(Json::as_str)
+                    .unwrap_or_default()
+                    .to_owned()
+            }
+            Err(_) => {
+                failures += 1;
+                if failures >= 3 {
+                    return Err("تعذّر الدخول عبر الرابط.".to_owned());
+                }
+                continue;
+            }
+        };
+        match status.as_str() {
+            "pending" => continue,
+            "approved" => {
+                let exchange_body = format!(
+                    "{{\"code\":\"{}\",\"device_nonce\":\"{nonce}\"}}",
+                    esc(&device_code)
+                );
+                let text = anon_post("/functions/v1/tv-logins-exchange", &exchange_body)
+                    .map_err(|raw| arabic_auth_error(&raw))?;
+                return parse_session_response(&text)
+                    .map_err(|_| "تعذّر الدخول عبر الرابط.".to_owned());
+            }
+            _ => return Err("انتهت صلاحية هذا الرمز.".to_owned()),
+        }
+    }
+    Err("انتهت صلاحية هذا الرمز.".to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn publishable_key_has_single_prefix() {
+        // انحدار: البادئة المكررة كانت ترفض كل دخول بـ401.
+        assert!(PUBLISHABLE.starts_with("sb_publishable_"));
+        assert!(!PUBLISHABLE[15..].starts_with("sb_publishable_"));
+        assert_eq!(PUBLISHABLE.len(), 46);
+        assert!(!PUBLISHABLE.contains(char::is_whitespace));
+    }
+
+    #[test]
+    fn auth_errors_are_arabic_and_specific() {
+        assert!(arabic_auth_error("HTTP 400: {\"error_code\":\"invalid_credentials\"}")
+            .contains("غير صحيحة"));
+        assert!(arabic_auth_error("HTTP 401: {\"message\":\"Unauthorized\"}")
+            .contains("رفض الخادم"));
+        assert!(arabic_auth_error("transport").contains("الإنترنت"));
+    }
+
+    #[test]
+    fn fallback_only_for_network_or_server_errors() {
+        assert!(!worth_fallback("HTTP 400: invalid_credentials"));
+        assert!(!worth_fallback("HTTP 401: Unauthorized"));
+        assert!(worth_fallback("HTTP 503: unavailable"));
+        assert!(worth_fallback("transport error"));
+    }
+
+    #[test]
+    fn device_code_display_format() {
+        assert_eq!(display_code("ab12cd34"), "AB1-2CD");
+        assert_eq!(display_code("a-b"), "AB");
+    }
+
+    #[test]
+    fn session_response_parsing() {
+        let ok = parse_session_response(
+            "{\"access_token\":\"a\",\"refresh_token\":\"r\"}",
+        )
+        .unwrap();
+        assert_eq!(ok, ("a".to_owned(), "r".to_owned()));
+        assert!(parse_session_response("{\"access_token\":\"\"}").is_err());
+    }
 }
