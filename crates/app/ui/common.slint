@@ -77,8 +77,7 @@ export struct AddonItem {
 }
 
 // ---------- بحر موج ----------
-// TODO(دمج): WaveLayer وMawjMark موجودتان أصلاً في main.slint؛
-// عند الدمج تُستخرجان إلى هنا وتُحذف النسختان من main.slint.
+// الشعار في logo.slint (قرار المالكة: 8 أساسياً وتنويعات 4 و6 و7 و10، بلا هلال).
 component WaveLayer inherits Rectangle {
     in property <length> amplitude: 14px;
     in property <color> fill: #16293A;
@@ -122,39 +121,6 @@ export component SeaBackground inherits Rectangle {
     WaveLayer { y: parent.height * 0.72; height: parent.height * 0.28; fill: #12222F; crest-opacity: 0.30; drift: 18s; animated: root.animated; }
     WaveLayer { y: parent.height * 0.82; height: parent.height * 0.18; fill: #0D1A26; crest-opacity: 0.42; drift: 15s; animated: root.animated; }
     WaveLayer { y: parent.height * 0.90; height: parent.height * 0.10; fill: #0A141F; crest-opacity: 0.52; drift: 14s; animated: root.animated; }
-}
-
-export component MawjMark inherits Rectangle {
-    in property <length> size: 120px;
-    width: root.size;
-    height: root.size;
-    Rectangle {
-        width: root.size;
-        height: root.size;
-        border-radius: root.size / 2;
-        background: @linear-gradient(180deg, Theme.gold-light 0%, Theme.gold 55%, Theme.gold-deep 100%);
-    }
-    Rectangle {
-        x: root.size * 0.34;
-        y: -root.size * 0.08;
-        width: root.size * 0.92;
-        height: root.size * 0.92;
-        border-radius: root.size * 0.46;
-        background: Theme.sea;
-    }
-    Path {
-        x: root.size * 0.30;
-        y: root.size * 0.36;
-        width: root.size * 0.30;
-        height: root.size * 0.30;
-        viewbox-width: 100;
-        viewbox-height: 100;
-        fill: Theme.sea;
-        MoveTo { x: 20; y: 10; }
-        LineTo { x: 90; y: 50; }
-        LineTo { x: 20; y: 90; }
-        Close {}
-    }
 }
 
 // ---------- عناصر تحكم ----------

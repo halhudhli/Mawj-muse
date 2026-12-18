@@ -1,19 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Monochrome themed icon in the spirit of variant 8: the same sun disc
+     (play triangle cut out, even-odd) over the same three wave ribbons,
+     in one flat colour. The system applies the tint; gradients and gloss
+     cannot survive theming, so the silhouette carries the identity. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Single-color themed shape: sun disc with the play triangle cut out
-         (even-odd), above two wave ribbons. The system applies the tint. -->
     <path
         android:fillColor="#000000"
         android:fillType="evenOdd"
-        android:pathData="M54,23 A20,20 0 1,0 54,63 A20,20 0 1,0 54,23 Z M48.5,34.5 L63,43 L48.5,51.5 Z" />
+        android:pathData="M54,23 A19,19 0 1,0 54,61 A19,19 0 1,0 54,23 Z M47.5,33.5 L62.5,42 L47.5,50.5 Z" />
     <path
         android:fillColor="#000000"
-        android:pathData="M20,70 Q37,61 54,70 T88,70 L88,76 Q71,67 54,76 T20,76 Z" />
+        android:pathData="M18,68 C30,61 42,61 54,68 C66,75 78,75 90,68 L90,73.5 C78,80.5 66,80.5 54,73.5 C42,66.5 30,66.5 18,73.5 Z" />
     <path
         android:fillColor="#000000"
-        android:pathData="M20,83 Q37,74 54,83 T88,83 L88,89 Q71,80 54,89 T20,89 Z" />
+        android:pathData="M18,79 C30,72 42,72 54,79 C66,86 78,86 90,79 L90,84.5 C78,91.5 66,91.5 54,84.5 C42,77.5 30,77.5 18,84.5 Z" />
+    <path
+        android:fillColor="#000000"
+        android:pathData="M18,90 C30,83 42,83 54,90 C66,97 78,97 90,90 L90,95.5 C78,102.5 66,102.5 54,95.5 C42,88.5 30,88.5 18,95.5 Z" />
 </vector>

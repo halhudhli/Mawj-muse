@@ -3,7 +3,8 @@
 // تُحفظ في الواجهة بعد الإرسال (يفرّغها Rust عند النجاح/الفشل).
 import { Theme } from "theme.slint";
 import { StringsPhase1 } from "strings-phase1.slint";
-import { SeaBackground, MawjMark, GoldButton, GhostButton, SeaTextField } from "common.slint";
+import { SeaBackground, GoldButton, GhostButton, SeaTextField } from "common.slint";
+import { MawjLogo6 } from "logo.slint";
 
 export global AuthState {
     in-out property <string> email;
@@ -38,7 +39,7 @@ export component AuthPage inherits Rectangle {
             // العلامة والشعار
             HorizontalLayout {
                 alignment: center;
-                MawjMark { size: 80px; }
+                MawjLogo6 { size: 80px; }
             }
             Text {
                 text: StringsPhase1.app-name;

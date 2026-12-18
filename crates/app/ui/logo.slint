@@ -1,0 +1,374 @@
+// شعار «موج» النهائي — قرار المالكة (2026-12-18).
+// الأساسي: 8 اللامع ثلاثي الأبعاد (MawjLogo8) — شاشة البداية والأيقونة.
+// التنويعات داخل التطبيق: 4 أيقونة لامعة زرقاء، 6 ذهبي فاخر للبانر/حول،
+// 7 هندسي مُصلح (موجات أنعم انسياباً ومثلث داكن واضح التباين)،
+// 10 أنيق للمشغّل والفراغات. ممنوع: 1،2،3،5،9 وبلا هلال.
+// كلها vector نظيف بمسارات Path وتدرجات، بلا صور مولّدة.
+// الألوان هنا لوحة العلامة نفسها (قيم حرفية مقصودة)، لا ألوان شاشات.
+// الهندسة موحّدة على viewbox 108×108 مطابقة لأيقونة المشغّل:
+// شمس مركزها (54,42) نصف قطرها 19، ومثلث تشغيل، وموجات أسفلها.
+
+// ---------- 8: الأساسي اللامع ثلاثي الأبعاد ----------
+export component MawjLogo8 inherits Rectangle {
+    in property <length> size: 132px;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size * 0.22;
+    clip: true;
+    background: @linear-gradient(160deg, #123A63 0%, #0A2447 45%, #050F22 100%);
+
+    // لمعة قطرية على الخلفية الزرقاء الداكنة.
+    Path {
+        width: root.size; height: root.size;
+        viewbox-width: 108; viewbox-height: 108;
+        fill: #FFFFFF1A;
+        MoveTo { x: 0; y: 0; } LineTo { x: 62; y: 0; }
+        LineTo { x: 18; y: 108; } LineTo { x: 0; y: 108; } Close {}
+    }
+    Path {
+        width: root.size; height: root.size;
+        viewbox-width: 108; viewbox-height: 108;
+        fill: #FFFFFF0D;
+        MoveTo { x: 70; y: 0; } LineTo { x: 84; y: 0; }
+        LineTo { x: 40; y: 108; } LineTo { x: 28; y: 108; } Close {}
+    }
+    // ظل ناعم تحت الشمس.
+    Rectangle {
+        x: root.size * 0.343; y: root.size * 0.546;
+        width: root.size * 0.315; height: root.size * 0.083;
+        border-radius: root.size * 0.042;
+        background: #00000059;
+    }
+    // الشمس الذهبية بتدرج شعاعي.
+    Rectangle {
+        x: root.size * 0.324; y: root.size * 0.213;
+        width: root.size * 0.352; height: root.size * 0.352;
+        border-radius: root.size * 0.176;
+        background: @radial-gradient(circle, #FFF3C4 0%, #F6CE6B 38%, #E0A93E 72%, #B97E22 100%);
+    }
+    // لمعة الشمس.
+    Rectangle {
+        x: root.size * 0.324; y: root.size * 0.264;
+        width: root.size * 0.185; height: root.size * 0.102;
+        border-radius: root.size * 0.051;
+        background: #FFFFFF8C;
+        transform-rotation: -24deg;
+    }
+    // مثلث تشغيل داكن بحافة علوية مضيئة.
+    Path {
+        width: root.size; height: root.size;
+        viewbox-width: 108; viewbox-height: 108;
+        fill: #081A33;
+        MoveTo { x: 47.5; y: 33.5; } LineTo { x: 62.5; y: 42; }
+        LineTo { x: 47.5; y: 50.5; } Close {}
+    }
+    Path {
+        width: root.size; height: root.size;
+        viewbox-width: 108; viewbox-height: 108;
+        fill: transparent;
+        stroke: #FFFFFF59;
+        stroke-width: root.size * 0.009;
+        MoveTo { x: 47.5; y: 33.5; } LineTo { x: 62.5; y: 42; }
+    }
+    // موجات فيروزية لامعة بثلاث طبقات وقمم مضيئة.
+    Path {
+        width: root.size; height: root.size;
+        viewbox-width: 108; viewbox-height: 108;
+        fill: @linear-gradient(180deg, #2FD4C4 0%, #1299A8 50%, #0A5E7E 100%);
+        stroke: #D8FFF8D9;
+        stroke-width: root.size * 0.015;
+        MoveTo { x: 0; y: 68; }
+        CubicTo { control-1-x: 18; control-1-y: 58; control-2-x: 36; control-2-y: 58; x: 54; y: 68; }
+        CubicTo { control-1-x: 72; control-1-y: 78; control-2-x: 90; control-2-y: 78; x: 108; y: 68; }
+        LineTo { x: 108; y: 108; } LineTo { x: 0; y: 108; } Close {}
+    }
+    Path {
+        width: root.size; height: root.size;
+        viewbox-width: 108; viewbox-height: 108;
+        fill: @linear-gradient(180deg, #17B8C9 0%, #075A86 100%);
+        stroke: #A8F2FF8C;
+        stroke-width: root.size * 0.012;
+        MoveTo { x: 0; y: 79; }
+        CubicTo { control-1-x: 18; control-1-y: 70; control-2-x: 36; control-2-y: 70; x: 54; y: 79; }
+        CubicTo { control-1-x: 72; control-1-y: 88; control-2-x: 90; control-2-y: 88; x: 108; y: 79; }
+        LineTo { x: 108; y: 108; } LineTo { x: 0; y: 108; } Close {}
+    }
+    Path {
+        width: root.size; height: root.size;
+        viewbox-width: 108; viewbox-height: 108;
+        fill: @linear-gradient(180deg, #0E7FA8 0%, #043A63 100%);
+        stroke: #7FD8F266;
+        stroke-width: root.size * 0.010;
+        MoveTo { x: 0; y: 90; }
+        CubicTo { control-1-x: 18; control-1-y: 82; control-2-x: 36; control-2-y: 82; x: 54; y: 90; }
+        CubicTo { control-1-x: 72; control-1-y: 98; control-2-x: 90; control-2-y: 98; x: 108; y: 90; }
+        LineTo { x: 108; y: 108; } LineTo { x: 0; y: 108; } Close {}
+    }
+}
+
+// ---------- 4: أيقونة لامعة زرقاء ----------
+export component MawjLogo4 inherits Rectangle {
+    in property <length> size: 132px;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size * 0.22;
+    clip: true;
+    background: @linear-gradient(160deg, #1D6FD1 0%, #0B3D91 55%, #06204F 100%);
+
+    Path {
+        width: root.size; height: root.size;
+        viewbox-width: 108; viewbox-height: 108;
+        fill: #FFFFFF26;
+        MoveTo { x: 0; y: 0; } LineTo { x: 62; y: 0; }
+        LineTo { x: 18; y: 108; } LineTo { x: 0; y: 108; } Close {}
+    }
+    Rectangle {
+        x: root.size * 0.343; y: root.size * 0.546;
+        width: root.size * 0.315; height: root.size * 0.083;
+        border-radius: root.size * 0.042;
+        background: #00000040;
+    }
+    // قرص سماوي لامع بدل الذهبي، والمثلث داكن واضح عليه.
+    Rectangle {
+        x: root.size * 0.324; y: root.size * 0.213;
+        width: root.size * 0.352; height: root.size * 0.352;
+        border-radius: root.size * 0.176;
+        background: @radial-gradient(circle, #EAF9FF 0%, #8EDBFF 38%, #2E9BE6 75%, #1470C2 100%);
+    }
+    Rectangle {
+        x: root.size * 0.324; y: root.size * 0.264;
+        width: root.size * 0.185; height: root.size * 0.102;
+        border-radius: root.size * 0.051;
+        background: #FFFFFFA6;
+        transform-rotation: -24deg;
+    }
+    Path {
+        width: root.size; height: root.size;
+        viewbox-width: 108; viewbox-height: 108;
+        fill: #04203F;
+        MoveTo { x: 47.5; y: 33.5; } LineTo { x: 62.5; y: 42; }
+        LineTo { x: 47.5; y: 50.5; } Close {}
+    }
+    Path {
+        width: root.size; height: root.size;
+        viewbox-width: 108; viewbox-height: 108;
+        fill: @linear-gradient(180deg, #4FD8E8 0%, #1288C9 55%, #0A5A9E 100%);
+        stroke: #E2FBFFD9;
+        stroke-width: root.size * 0.015;
+        MoveTo { x: 0; y: 68; }
+        CubicTo { control-1-x: 18; control-1-y: 58; control-2-x: 36; control-2-y: 58; x: 54; y: 68; }
+        CubicTo { control-1-x: 72; control-1-y: 78; control-2-x: 90; control-2-y: 78; x: 108; y: 68; }
+        LineTo { x: 108; y: 108; } LineTo { x: 0; y: 108; } Close {}
+    }
+    Path {
+        width: root.size; height: root.size;
+        viewbox-width: 108; viewbox-height: 108;
+        fill: @linear-gradient(180deg, #1D9BD8 0%, #074E8C 100%);
+        stroke: #BDEFFF8C;
+        stroke-width: root.size * 0.012;
+        MoveTo { x: 0; y: 81; }
+        CubicTo { control-1-x: 18; control-1-y: 72; control-2-x: 36; control-2-y: 72; x: 54; y: 81; }
+        CubicTo { control-1-x: 72; control-1-y: 90; control-2-x: 90; control-2-y: 90; x: 108; y: 81; }
+        LineTo { x: 108; y: 108; } LineTo { x: 0; y: 108; } Close {}
+    }
+}
+
+// ---------- 6: ذهبي فاخر للبانر/حول ----------
+export component MawjLogo6 inherits Rectangle {
+    in property <length> size: 132px;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size * 0.22;
+    clip: true;
+    background: @linear-gradient(180deg, #050B16 0%, #0A1626 65%, #0E1E33 100%);
+
+    // حلقتان ذهبيتان رفيعتان حول الشمس.
+    Rectangle {
+        x: root.size * 0.259; y: root.size * 0.148;
+        width: root.size * 0.481; height: root.size * 0.481;
+        border-radius: root.size * 0.241;
+        background: transparent;
+        border-color: #D9AC4EBF;
+        border-width: root.size * 0.008;
+    }
+    Rectangle {
+        x: root.size * 0.287; y: root.size * 0.176;
+        width: root.size * 0.426; height: root.size * 0.426;
+        border-radius: root.size * 0.213;
+        background: transparent;
+        border-color: #F3D98B;
+        border-width: root.size * 0.014;
+    }
+    Rectangle {
+        x: root.size * 0.324; y: root.size * 0.213;
+        width: root.size * 0.352; height: root.size * 0.352;
+        border-radius: root.size * 0.176;
+        background: @radial-gradient(circle, #FFF6D8 0%, #F3D98B 32%, #D9AC4E 62%, #B8862E 85%, #8F641C 100%);
+    }
+    Rectangle {
+        x: root.size * 0.324; y: root.size * 0.264;
+        width: root.size * 0.185; height: root.size * 0.102;
+        border-radius: root.size * 0.051;
+        background: #FFFFFF61;
+        transform-rotation: -24deg;
+    }
+    Path {
+        width: root.size; height: root.size;
+        viewbox-width: 108; viewbox-height: 108;
+        fill: #071426;
+        MoveTo { x: 47.5; y: 33.5; } LineTo { x: 62.5; y: 42; }
+        LineTo { x: 47.5; y: 50.5; } Close {}
+    }
+    // موجات خطية ذهبية أنيقة ولمسة فيروزية واحدة.
+    Path {
+        width: root.size; height: root.size;
+        viewbox-width: 108; viewbox-height: 108;
+        fill: transparent;
+        stroke: #F3D98B;
+        stroke-width: root.size * 0.016;
+        MoveTo { x: 12; y: 76; }
+        CubicTo { control-1-x: 26; control-1-y: 68; control-2-x: 40; control-2-y: 68; x: 54; y: 76; }
+        CubicTo { control-1-x: 68; control-1-y: 84; control-2-x: 82; control-2-y: 84; x: 96; y: 76; }
+    }
+    Path {
+        width: root.size; height: root.size;
+        viewbox-width: 108; viewbox-height: 108;
+        fill: transparent;
+        stroke: #1FA8A0BF;
+        stroke-width: root.size * 0.013;
+        MoveTo { x: 12; y: 86; }
+        CubicTo { control-1-x: 26; control-1-y: 78; control-2-x: 40; control-2-y: 78; x: 54; y: 86; }
+        CubicTo { control-1-x: 68; control-1-y: 94; control-2-x: 82; control-2-y: 94; x: 96; y: 86; }
+    }
+    Path {
+        width: root.size; height: root.size;
+        viewbox-width: 108; viewbox-height: 108;
+        fill: transparent;
+        stroke: #B8862ED9;
+        stroke-width: root.size * 0.013;
+        MoveTo { x: 12; y: 96; }
+        CubicTo { control-1-x: 26; control-1-y: 88; control-2-x: 40; control-2-y: 88; x: 54; y: 96; }
+        CubicTo { control-1-x: 68; control-1-y: 104; control-2-x: 82; control-2-y: 104; x: 96; y: 96; }
+    }
+}
+
+// ---------- 7: هندسي مُصلح — موجات أنعم ومثلث واضح التباين ----------
+export component MawjLogo7 inherits Rectangle {
+    in property <length> size: 132px;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size * 0.12;
+    clip: true;
+    background: @linear-gradient(180deg, #0A1E38 0%, #050F22 100%);
+
+    // قوس هندسي وشعاعات مستقيمة قصيرة حول الشمس.
+    Path {
+        width: root.size; height: root.size;
+        viewbox-width: 108; viewbox-height: 108;
+        fill: transparent;
+        stroke: #2FD4C4;
+        stroke-width: root.size * 0.018;
+        MoveTo { x: 29.6; y: 33.1; }
+        ArcTo { radius-x: 26; radius-y: 26; x-rotation: 0; large-arc: false; sweep: true; x: 78.4; y: 33.1; }
+    }
+    Path {
+        width: root.size; height: root.size;
+        viewbox-width: 108; viewbox-height: 108;
+        fill: transparent;
+        stroke: #F6CE6B;
+        stroke-width: root.size * 0.022;
+        MoveTo { x: 54; y: 8; } LineTo { x: 54; y: 14; }
+        MoveTo { x: 30; y: 16; } LineTo { x: 34.5; y: 20.5; }
+        MoveTo { x: 78; y: 16; } LineTo { x: 73.5; y: 20.5; }
+    }
+    // قرص ذهبي مسطّح بروح هندسية.
+    Rectangle {
+        x: root.size * 0.324; y: root.size * 0.213;
+        width: root.size * 0.352; height: root.size * 0.352;
+        border-radius: root.size * 0.176;
+        background: @linear-gradient(180deg, #F6CE6B 0%, #E0A93E 100%);
+    }
+    // مثلث كحلي غامق كبير: تباين واضح، لا أبيض ضعيف.
+    Path {
+        width: root.size; height: root.size;
+        viewbox-width: 108; viewbox-height: 108;
+        fill: #04101F;
+        MoveTo { x: 46.5; y: 32.5; } LineTo { x: 63.5; y: 42; }
+        LineTo { x: 46.5; y: 51.5; } Close {}
+    }
+    // موجات ناعمة انسيابية بسعة هادئة وألوان مسطّحة متدرجة العمق.
+    Path {
+        width: root.size; height: root.size;
+        viewbox-width: 108; viewbox-height: 108;
+        fill: #1FA8A0;
+        MoveTo { x: 0; y: 70; }
+        CubicTo { control-1-x: 18; control-1-y: 63; control-2-x: 36; control-2-y: 63; x: 54; y: 70; }
+        CubicTo { control-1-x: 72; control-1-y: 77; control-2-x: 90; control-2-y: 77; x: 108; y: 70; }
+        LineTo { x: 108; y: 108; } LineTo { x: 0; y: 108; } Close {}
+    }
+    Path {
+        width: root.size; height: root.size;
+        viewbox-width: 108; viewbox-height: 108;
+        fill: #12798C;
+        MoveTo { x: 0; y: 81; }
+        CubicTo { control-1-x: 18; control-1-y: 74; control-2-x: 36; control-2-y: 74; x: 54; y: 81; }
+        CubicTo { control-1-x: 72; control-1-y: 88; control-2-x: 90; control-2-y: 88; x: 108; y: 81; }
+        LineTo { x: 108; y: 108; } LineTo { x: 0; y: 108; } Close {}
+    }
+    Path {
+        width: root.size; height: root.size;
+        viewbox-width: 108; viewbox-height: 108;
+        fill: #0A4E6E;
+        MoveTo { x: 0; y: 92; }
+        CubicTo { control-1-x: 18; control-1-y: 85; control-2-x: 36; control-2-y: 85; x: 54; y: 92; }
+        CubicTo { control-1-x: 72; control-1-y: 99; control-2-x: 90; control-2-y: 99; x: 108; y: 92; }
+        LineTo { x: 108; y: 108; } LineTo { x: 0; y: 108; } Close {}
+    }
+}
+
+// ---------- 10: أنيق للمشغّل والفراغات — خطي خفيف بلا خلفية ----------
+export component MawjLogo10 inherits Rectangle {
+    in property <length> size: 132px;
+    width: root.size;
+    height: root.size;
+    background: transparent;
+
+    // حلقة ذهبية رفيعة.
+    Rectangle {
+        x: root.size * 0.241; y: root.size * 0.111;
+        width: root.size * 0.519; height: root.size * 0.519;
+        border-radius: root.size * 0.259;
+        background: transparent;
+        border-color: #D9AC4E;
+        border-width: root.size * 0.016;
+    }
+    // مثلث تشغيل ذهبي صغير داخل الحلقة.
+    Path {
+        width: root.size; height: root.size;
+        viewbox-width: 108; viewbox-height: 108;
+        fill: #E8C46A;
+        MoveTo { x: 47; y: 31; } LineTo { x: 63; y: 40; }
+        LineTo { x: 47; y: 49; } Close {}
+    }
+    // موجة منسابة واحدة وصدى ذهبي أخف تحتها.
+    Path {
+        width: root.size; height: root.size;
+        viewbox-width: 108; viewbox-height: 108;
+        fill: transparent;
+        stroke: #2FD4C4;
+        stroke-width: root.size * 0.020;
+        MoveTo { x: 14; y: 82; }
+        CubicTo { control-1-x: 27; control-1-y: 73; control-2-x: 41; control-2-y: 73; x: 54; y: 82; }
+        CubicTo { control-1-x: 67; control-1-y: 91; control-2-x: 81; control-2-y: 91; x: 94; y: 82; }
+    }
+    Path {
+        width: root.size; height: root.size;
+        viewbox-width: 108; viewbox-height: 108;
+        fill: transparent;
+        stroke: #D9AC4E73;
+        stroke-width: root.size * 0.013;
+        MoveTo { x: 22; y: 93; }
+        CubicTo { control-1-x: 33; control-1-y: 86; control-2-x: 43; control-2-y: 86; x: 54; y: 93; }
+        CubicTo { control-1-x: 65; control-1-y: 100; control-2-x: 75; control-2-y: 100; x: 86; y: 93; }
+    }
+}

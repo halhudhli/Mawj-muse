@@ -1,22 +1,37 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-label="موج — شمس ذهبية فوق بحر ليلي">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-label="موج — شمس ذهبية فاخرة فوق بحر ليلي">
+  <!-- Mawj banner, variant 6: luxury gold. Same canvas and motion as before;
+       richer gold, a double ring around the sun, and a gloss highlight. -->
   <defs>
     <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#070D14"/>
-      <stop offset="0.65" stop-color="#0D1620"/>
-      <stop offset="1" stop-color="#121C26"/>
+      <stop offset="0" stop-color="#050B16"/>
+      <stop offset="0.65" stop-color="#0A1626"/>
+      <stop offset="1" stop-color="#0E1E33"/>
     </linearGradient>
-    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#A9843F"/>
-      <stop offset="0.55" stop-color="#D6B36A"/>
-      <stop offset="1" stop-color="#F1DDA6"/>
+    <radialGradient id="gold" cx="0.38" cy="0.32" r="0.85">
+      <stop offset="0" stop-color="#FFF6D8"/>
+      <stop offset="0.32" stop-color="#F3D98B"/>
+      <stop offset="0.62" stop-color="#D9AC4E"/>
+      <stop offset="0.85" stop-color="#B8862E"/>
+      <stop offset="1" stop-color="#8F641C"/>
+    </radialGradient>
+    <linearGradient id="goldLine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#8F641C"/>
+      <stop offset="0.5" stop-color="#F3D98B"/>
+      <stop offset="1" stop-color="#8F641C"/>
     </linearGradient>
     <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
-      <stop offset="0" stop-color="#D6B36A" stop-opacity="0.45"/>
-      <stop offset="1" stop-color="#D6B36A" stop-opacity="0"/>
+      <stop offset="0" stop-color="#E8C46A" stop-opacity="0.5"/>
+      <stop offset="0.6" stop-color="#D9AC4E" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#D9AC4E" stop-opacity="0"/>
     </radialGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.10"/>
+      <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
   </defs>
   <rect width="1200" height="360" fill="url(#sky)"/>
-  <g fill="#F1DDA6">
+  <rect width="1200" height="360" fill="url(#sheen)"/>
+  <g fill="#F3D98B">
     <circle cx="90" cy="60" r="2"><animate attributeName="opacity" values="0.25;1;0.25" dur="4s" repeatCount="indefinite"/></circle>
     <circle cx="220" cy="110" r="1.6"><animate attributeName="opacity" values="1;0.3;1" dur="5s" repeatCount="indefinite"/></circle>
     <circle cx="380" cy="50" r="2.2"><animate attributeName="opacity" values="0.4;1;0.4" dur="6s" repeatCount="indefinite"/></circle>
@@ -29,19 +44,23 @@
   </circle>
   <g>
     <animateTransform attributeName="transform" type="translate" values="0 6;0 -6;0 6" dur="8s" repeatCount="indefinite"/>
+    <circle cx="600" cy="128" r="78" fill="none" stroke="url(#goldLine)" stroke-width="1.6" opacity="0.75"/>
+    <circle cx="600" cy="128" r="71" fill="none" stroke="url(#goldLine)" stroke-width="3"/>
     <circle cx="600" cy="128" r="66" fill="url(#gold)"/>
-    <polygon points="578,98 632,128 578,158" fill="#070D14"/>
+    <ellipse cx="574" cy="98" rx="34" ry="18" fill="#FFFFFF" opacity="0.38" transform="rotate(-24 574 98)"/>
+    <polygon points="578,98 632,128 578,158" fill="#071426"/>
+    <path d="M578 98 L632 128" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="2" stroke-linecap="round" fill="none"/>
   </g>
-  <text x="600" y="252" text-anchor="middle" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="54" font-weight="700" fill="#F5EFE2">مَوج</text>
-  <text x="600" y="286" text-anchor="middle" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="21" fill="#D6B36A">أفلام ومسلسلات وأنمي وبث مباشر — على بحرٍ ليليٍّ هادئ</text>
+  <text x="600" y="252" text-anchor="middle" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="54" font-weight="700" fill="url(#goldLine)">مَوج</text>
+  <text x="600" y="286" text-anchor="middle" font-family="'Segoe UI', Tahoma, Arial, sans-serif" font-size="21" fill="#E8C46A">أفلام ومسلسلات وأنمي وبث مباشر — على بحرٍ ليليٍّ هادئ</text>
   <g fill="none" stroke-linecap="round">
-    <path d="M-40 318 Q 110 292 260 318 T 560 318 T 860 318 T 1160 318 T 1460 318" stroke="#D6B36A" stroke-width="2.5" opacity="0.85">
+    <path d="M-40 318 Q 110 292 260 318 T 560 318 T 860 318 T 1160 318 T 1460 318" stroke="url(#goldLine)" stroke-width="2.5" opacity="0.9">
       <animateTransform attributeName="transform" type="translate" values="0 0;-300 0;0 0" dur="14s" repeatCount="indefinite"/>
     </path>
-    <path d="M-40 334 Q 110 312 260 334 T 560 334 T 860 334 T 1160 334 T 1460 334" stroke="#146B6B" stroke-width="3" opacity="0.8">
+    <path d="M-40 334 Q 110 312 260 334 T 560 334 T 860 334 T 1160 334 T 1460 334" stroke="#1FA8A0" stroke-width="3" opacity="0.75">
       <animateTransform attributeName="transform" type="translate" values="-300 0;0 0;-300 0" dur="19s" repeatCount="indefinite"/>
     </path>
-    <path d="M-40 348 Q 110 330 260 348 T 560 348 T 860 348 T 1160 348 T 1460 348" stroke="#0E4A5E" stroke-width="3.5" opacity="0.9">
+    <path d="M-40 348 Q 110 330 260 348 T 560 348 T 860 348 T 1160 348 T 1460 348" stroke="#B8862E" stroke-width="3.5" opacity="0.85">
       <animateTransform attributeName="transform" type="translate" values="0 0;-300 0;0 0" dur="24s" repeatCount="indefinite"/>
     </path>
   </g>

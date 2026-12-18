@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { MawjLogo10 } from "logo.slint";
 
 // حالة شاشة تجربة المشغّل (المرحلة 0) كـglobal حتى لا تمر
 // الخصائص والردود عبر MainWindow بنداً بنداً. Rust يربطها في
@@ -123,6 +124,12 @@ export component PlayerTestPage inherits Rectangle {
         }
     }
 
+    // فراغ التحميل: الشعار الأنيق 10 فوق نص الانتظار.
+    if PlayerState.loading: MawjLogo10 {
+        size: 120px;
+        x: (parent.width - self.width) / 2;
+        y: parent.height * 0.45 - 140px;
+    }
     if PlayerState.loading: Text {
         text: "جارٍ التحميل…";
         color: Theme.ink;

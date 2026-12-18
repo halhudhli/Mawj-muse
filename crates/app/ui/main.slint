@@ -1,5 +1,6 @@
 import { Theme } from "theme.slint";
 import { Strings } from "strings.slint";
+import { MawjLogo8 } from "logo.slint";
 import { PlayerTestPage } from "player-test.slint";
 export { PlayerState } from "player-test.slint";
 import { Phase1Shell } from "phase1.slint";
@@ -45,40 +46,6 @@ component WaveLayer inherits Rectangle {
     }
 }
 
-// علامة موج: قمر ذهبي يُنحت فيه زر التشغيل فوق البحر.
-component MawjMark inherits Rectangle {
-    in property <length> size: 120px;
-    width: root.size;
-    height: root.size;
-    Rectangle {
-        width: root.size;
-        height: root.size;
-        border-radius: root.size / 2;
-        background: @linear-gradient(180deg, Theme.gold-light 0%, Theme.gold 55%, Theme.gold-deep 100%);
-    }
-    Rectangle {
-        x: root.size * 0.34;
-        y: -root.size * 0.08;
-        width: root.size * 0.92;
-        height: root.size * 0.92;
-        border-radius: root.size * 0.46;
-        background: Theme.sea;
-    }
-    Path {
-        x: root.size * 0.30;
-        y: root.size * 0.36;
-        width: root.size * 0.30;
-        height: root.size * 0.30;
-        viewbox-width: 100;
-        viewbox-height: 100;
-        fill: Theme.sea;
-        MoveTo { x: 20; y: 10; }
-        LineTo { x: 90; y: 50; }
-        LineTo { x: 20; y: 90; }
-        Close {}
-    }
-}
-
 export component MainWindow inherits Window {
     title: "موج";
     // شفافة أثناء المشغّل حتى تظهر صورة الفيديو من السطح خلفها.
@@ -101,7 +68,7 @@ export component MainWindow inherits Window {
         padding: 48px;
         HorizontalLayout {
             alignment: center;
-            MawjMark { size: 132px; }
+            MawjLogo8 { size: 132px; }
         }
         Text {
             text: Strings.app-name;
@@ -190,7 +157,7 @@ export component MainWindow inherits Window {
         close => { root.show-player = false; }
     }
 
-    // افتتاحية «طلوع القمر» 5 ثوانٍ، تُتخطى باللمس (بطاقة splash).
+    // افتتاحية «طلوع الشمس» بشعار 8 الأساسي اللامع 5 ثوانٍ، تُتخطى باللمس (بطاقة splash).
     if root.show-splash: Rectangle {
         background: Theme.splash-bg;
         property <float> rise: 0;
@@ -199,7 +166,7 @@ export component MainWindow inherits Window {
             duration: 4200ms;
             easing: cubic-bezier(0.4, 0, 0.2, 1);
         }
-        MawjMark {
+        MawjLogo8 {
             size: 150px;
             x: (parent.width - self.width) / 2;
             y: parent.height * 0.62 - parent.height * 0.34 * parent.rise;

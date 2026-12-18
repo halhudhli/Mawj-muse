@@ -4,7 +4,7 @@
 // (مع إبقاء splash والمشغّل)، أو تُستعمل الصفحات مفردة.
 import { Theme } from "theme.slint";
 import { StringsPhase1 } from "strings-phase1.slint";
-import { MawjMark } from "common.slint";
+import { MawjLogo4 } from "logo.slint";
 import { AuthPage } from "auth.slint";
 import { ProfilesPage, PinPage } from "profiles.slint";
 import { HomePage } from "home.slint";
@@ -132,7 +132,7 @@ export component Phase1Shell inherits Rectangle {
             alignment: start;
             HorizontalLayout {
                 alignment: center;
-                MawjMark { size: 56px; }
+                MawjLogo4 { size: 56px; }
             }
             Rectangle { height: 18px; }
             NavItem { label: StringsPhase1.nav-home; nav-id: "home"; }

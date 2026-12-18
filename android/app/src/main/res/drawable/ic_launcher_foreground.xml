@@ -1,30 +1,140 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Mawj primary logo, variant 8: glossy 3D. Golden sun with a dark play
+     triangle over glossy turquoise waves, on a glossy dark-blue ground.
+     The ground is painted here (full bleed) so the adaptive-icon background
+     colour never shows; sun + triangle sit inside the 66/108 safe zone,
+     waves bleed to the edges. Vector only, no generated imagery. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Golden sun with a dark play triangle, centered in the 66/108 safe zone. -->
+
+    <!-- Glossy dark-blue ground. -->
+    <path android:pathData="M0,0 L108,0 L108,108 L0,108 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="0"
+                android:endX="54"
+                android:endY="108">
+                <item android:offset="0" android:color="#123A63" />
+                <item android:offset="0.45" android:color="#0A2447" />
+                <item android:offset="1" android:color="#050F22" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Diagonal sheen across the ground. -->
     <path
-        android:fillColor="#D6B36A"
-        android:pathData="M54,23 A20,20 0 1,0 54,63 A20,20 0 1,0 54,23 Z" />
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.10"
+        android:pathData="M0,0 L62,0 L18,108 L0,108 Z" />
     <path
-        android:fillColor="#070D14"
-        android:pathData="M48.5,34.5 L63,43 L48.5,51.5 Z" />
-    <!-- Layered teal sea below the sun, bleeding to the icon edges. -->
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.05"
+        android:pathData="M70,0 L84,0 L40,108 L28,108 Z" />
+
+    <!-- Soft shadow under the sun. -->
     <path
-        android:fillColor="#146B6B"
-        android:pathData="M0,68 Q27,58 54,68 T108,68 L108,108 L0,108 Z" />
+        android:fillColor="#000000"
+        android:fillAlpha="0.35"
+        android:pathData="M54,59 A17,4.5 0 1,0 54,68 A17,4.5 0 1,0 54,59 Z" />
+
+    <!-- Golden sun, radial gradient lit from the upper left. -->
+    <path android:pathData="M54,23 A19,19 0 1,0 54,61 A19,19 0 1,0 54,23 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="45"
+                android:centerY="33"
+                android:gradientRadius="30">
+                <item android:offset="0" android:color="#FFF3C4" />
+                <item android:offset="0.35" android:color="#F6CE6B" />
+                <item android:offset="0.72" android:color="#E0A93E" />
+                <item android:offset="1" android:color="#B97E22" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Gloss highlight on the sun. -->
     <path
-        android:strokeColor="#D6B36A"
-        android:strokeWidth="1.5"
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.55"
+        android:pathData="M45,28.5 A10,5.5 -25 1,0 45,39.5 A10,5.5 -25 1,0 45,28.5 Z" />
+    <!-- Dark play triangle, with a faint top-light edge. -->
+    <path
+        android:fillColor="#081A33"
+        android:pathData="M47.5,33.5 L62.5,42 L47.5,50.5 Z" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeAlpha="0.35"
+        android:strokeWidth="1"
         android:strokeLineCap="round"
         android:fillColor="#00000000"
-        android:pathData="M0,68 Q27,58 54,68 T108,68" />
+        android:pathData="M47.5,33.5 L62.5,42" />
+
+    <!-- Glossy turquoise waves below the sun, bleeding to the edges. -->
+    <path android:pathData="M0,68 C18,58 36,58 54,68 C72,78 90,78 108,68 L108,108 L0,108 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="60"
+                android:endX="0"
+                android:endY="108">
+                <item android:offset="0" android:color="#2FD4C4" />
+                <item android:offset="0.5" android:color="#1299A8" />
+                <item android:offset="1" android:color="#0A5E7E" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M0,79 C18,70 36,70 54,79 C72,88 90,88 108,79 L108,108 L0,108 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="72"
+                android:endX="0"
+                android:endY="108">
+                <item android:offset="0" android:color="#17B8C9" />
+                <item android:offset="1" android:color="#075A86" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M0,90 C18,82 36,82 54,90 C72,98 90,98 108,90 L108,108 L0,108 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="84"
+                android:endX="0"
+                android:endY="108">
+                <item android:offset="0" android:color="#0E7FA8" />
+                <item android:offset="1" android:color="#043A63" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Bright crests: the gloss on the water. -->
     <path
-        android:fillColor="#1B4A5A"
-        android:pathData="M0,78 C18,68 36,68 54,78 C72,88 90,88 108,78 L108,108 L0,108 Z" />
+        android:strokeColor="#D8FFF8"
+        android:strokeAlpha="0.85"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M0,68 C18,58 36,58 54,68 C72,78 90,78 108,68" />
     <path
-        android:fillColor="#0E4A5E"
-        android:pathData="M0,90 C18,80 36,80 54,90 C72,100 90,100 108,90 L108,108 L0,108 Z" />
+        android:strokeColor="#A8F2FF"
+        android:strokeAlpha="0.55"
+        android:strokeWidth="1.3"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M0,79 C18,70 36,70 54,79 C72,88 90,88 108,79" />
+    <path
+        android:strokeColor="#7FD8F2"
+        android:strokeAlpha="0.4"
+        android:strokeWidth="1.1"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M0,90 C18,82 36,82 54,90 C72,98 90,98 108,90" />
 </vector>
