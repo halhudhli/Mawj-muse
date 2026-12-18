@@ -23,13 +23,15 @@ AVDMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
 ADB="$ANDROID_HOME/platform-tools/adb"
 EMULATOR="$ANDROID_HOME/emulator/emulator"
 yes | "$SDKMANAGER" --licenses >/dev/null || true
-"$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
+echo "sdkmanager start $(date -u +%H:%M:%S)"
+timeout 900 "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
   "platforms;android-${SDK_PLATFORM}" "build-tools;${BUILD_TOOLS_VERSION}" \
   "ndk;${NDK_VERSION}" "platform-tools" "emulator" \
   "system-images;android-${EMU_API};google_apis;x86_64"
 export ANDROID_JAR="$ANDROID_HOME/platforms/android-${SDK_PLATFORM}/android.jar"
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/${NDK_VERSION}"
 export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+echo "sdkmanager done $(date -u +%H:%M:%S)"
 echo "::endgroup::"
 
 echo "::group::بناء نسخة x86_64 للفحص الداخلي"
@@ -38,7 +40,8 @@ if ! command -v cargo-ndk >/dev/null; then
   cargo install cargo-ndk --version "${CARGO_NDK_VERSION}" --locked
 fi
 rm -rf android/app/build/rust-jniLibs-x86
-if ! (cd crates/app && cargo ndk -t x86_64 --platform "${ANDROID_API}" \
+echo "cargo x86_64 start $(date -u +%H:%M:%S)"
+if ! (cd crates/app && timeout 1200 cargo ndk -t x86_64 --platform "${ANDROID_API}" \
   -o ../../android/app/build/rust-jniLibs-x86 build --release) \
   > /tmp/cargo-ndk-x86.log 2>&1; then
   { grep -E '^error' -A 8 /tmp/cargo-ndk-x86.log | head -n 60
@@ -47,6 +50,7 @@ if ! (cd crates/app && cargo ndk -t x86_64 --platform "${ANDROID_API}" \
   exit 1
 fi
 tail -n 5 /tmp/cargo-ndk-x86.log
+echo "cargo x86_64 done $(date -u +%H:%M:%S)"
 MAWJ_MPV_ABI=x86_64 MAWJ_JNILIBS_DIR=build/rust-jniLibs-x86 \
   bash ci/fetch-mpv.sh
 ls -lh android/app/build/rust-jniLibs-x86/x86_64/
@@ -71,7 +75,8 @@ export MAWJRUST_KEY_PASSWORD=${SIGNING_STORE_PASSWORD}
 export MAWJ_ABI_FILTER=x86_64
 export MAWJ_JNILIBS_DIR=build/rust-jniLibs-x86
 rm -rf android/app/build/outputs/apk/release
-if ! "$GRADLE" :android:app:assembleRelease --no-daemon \
+echo "gradle x86_64 start $(date -u +%H:%M:%S)"
+if ! timeout 900 "$GRADLE" :android:app:assembleRelease --no-daemon \
   > /tmp/gradle-x86.log 2>&1; then
   sed -n '/What went wrong/,/^\* Try/p' /tmp/gradle-x86.log | head -n 40 \
     | while IFS= read -r line; do echo "::error::${line}"; done
@@ -87,9 +92,11 @@ echo "::endgroup::"
 echo "::group::إقلاع المحاكي"
 echo no | "$AVDMANAGER" create avd -n mawj-gate --force \
   -k "system-images;android-${EMU_API};google_apis;x86_64" \
-  -d pixel_tablet >/dev/null
+  -d pixel_6 >/dev/null
+echo "emulator start $(date -u +%H:%M:%S)"
 "$EMULATOR" -avd mawj-gate -no-window -no-audio -no-boot-anim \
   -gpu swiftshader_indirect -no-snapshot -wipe-data \
+  -memory 4096 -cores 4 \
   -netdelay none -netspeed full > /tmp/emulator.log 2>&1 &
 EMU_PID=$!
 cleanup() {
@@ -97,9 +104,24 @@ cleanup() {
   kill "$EMU_PID" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-"$ADB" wait-for-device
+sleep 10
+if ! kill -0 "$EMU_PID" 2>/dev/null; then
+  echo "::error::المحاكي مات فور بدئه"
+  tail -n 40 /tmp/emulator.log | while IFS= read -r line; do
+    echo "::error::emu: ${line}"
+  done
+  exit 1
+fi
+if ! timeout 180 "$ADB" wait-for-device; then
+  echo "::error::adb لم ير المحاكي خلال 180 ثانية"
+  tail -n 40 /tmp/emulator.log | while IFS= read -r line; do
+    echo "::error::emu: ${line}"
+  done
+  exit 1
+fi
+echo "adb sees device $(date -u +%H:%M:%S)"
 BOOTED=""
-for _ in $(seq 1 90); do
+for _ in $(seq 1 60); do
   if [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
     BOOTED=1
     break
@@ -115,7 +137,9 @@ for _ in $(seq 1 90); do
 done
 if [ -z "$BOOTED" ]; then
   echo "::error::المحاكي لم يكمل الإقلاع خلال المهلة"
-  tail -n 40 /tmp/emulator.log
+  tail -n 40 /tmp/emulator.log | while IFS= read -r line; do
+    echo "::error::emu: ${line}"
+  done
   exit 1
 fi
 echo "المحاكي أقلع"
@@ -130,7 +154,7 @@ echo "::group::تثبيت وتشغيل وانتظار أول شاشة"
   | tee dist-test/emulator-start.txt
 STAGE=""
 ALIVE=""
-for _ in $(seq 1 24); do
+for _ in $(seq 1 18); do
   sleep 5
   STAGE=$("$ADB" shell "cat /data/data/${PKG}/files/boot-stage.txt" \
     2>/dev/null | tr -d '\r' || true)

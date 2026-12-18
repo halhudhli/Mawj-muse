@@ -31,7 +31,10 @@ jobs:
             ~/.cargo/bin
             ~/.gradle-dist
             ~/.gradle/caches
-          key: mawj-rust-${{ hashFiles('ci/versions.conf', 'Cargo.toml') }}
+            /usr/local/lib/android/sdk/system-images
+            /usr/local/lib/android/sdk/emulator
+            ~/.android/avd
+          key: mawj-rust-v2-${{ hashFiles('ci/versions.conf', 'Cargo.toml') }}
       - name: Build APK
         run: bash ci/android.sh
       - name: Enable KVM
@@ -40,6 +43,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Emulator startup gate
+        timeout-minutes: 25
         run: bash ci/emulator-gate.sh
       - name: Upload emulator evidence
         if: always()
