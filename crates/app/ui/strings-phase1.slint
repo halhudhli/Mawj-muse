@@ -1,0 +1,83 @@
+// نصوص المرحلة 1 حرفياً من بطاقات parity (cards-phase1) والمرجع
+// mawj-1 / mawj-4. عند الدمج تُنقل هذه الخصائص إلى strings.slint
+// في repo (أو يبقى الملف كما هو بجانبه)؛ لا نص ظاهر داخل الشاشات
+// غير ما هنا وما يمرّره Rust (عناوين الأعمال، نصوص الأخطاء، القوالب
+// العددية) لأن نصوص الأخطاء الدقيقة لم تُؤكَّد من الكود بعد.
+export global StringsPhase1 {
+    // 01-auth (HTML 4.1)
+    out property <string> app-name: "موج";
+    out property <string> auth-tagline: "شاهد مكتبتك أينما كنت";
+    out property <string> auth-welcome: "مرحبًا بعودتك";
+    out property <string> auth-subtitle: "سجّل الدخول للوصول إلى مكتبتك وتقدم المشاهدة";
+    out property <string> auth-email: "البريد الإلكتروني";
+    out property <string> auth-sign-in: "تسجيل الدخول";
+    out property <string> auth-or: "أو";
+    out property <string> auth-device-link: "الدخول عبر رابط";
+    out property <string> auth-guest: "المتابعة بدون حساب";
+    out property <string> auth-guest-note: "سيتم حفظ بياناتك محليًا فقط";
+    out property <string> auth-no-account: "ليس لديك حساب؟";
+    out property <string> auth-create-account: "إنشاء حساب";
+    // TODO(تأكيد كود): عنوان/زر وضع إنشاء الحساب ونصوص أخطاء الدخول
+    // (بيانات خاطئة/شبكة/تأكيد بريد/كلمة مرور ضعيفة) من compose_auth_*؛
+    // حتى التأكيد يمرّرها Rust في AuthState.error-text ولا تُخترع هنا.
+    // TODO(تأكيد كود): خطوات ونصوص DeviceLink واتصال الخادم المخصص.
+
+    // 02-profiles-pin (HTML 4.2/4.3)
+    out property <string> profiles-title: "من يشاهد؟";
+    out property <string> profile-locked: "مقفل";
+    out property <string> profile-add: "إضافة ملف شخصي";
+    out property <string> profiles-manage: "إدارة الملفات الشخصية";
+    // قالب: "أدخل رمز PIN لـ {الاسم}" — يُركَّب في profiles.slint.
+    out property <string> pin-title-prefix: "أدخل رمز PIN لـ ";
+    out property <string> pin-forgot: "نسيت رمز PIN؟";
+    out property <string> pin-cancel: "إلغاء";
+    out property <string> pin-wrong: "رمز PIN غير صحيح.";
+    // قالب العدّاد "مقفل. حاول مرة أخرى بعد … ث" يمرّره Rust جاهزاً
+    // في ProfilesState.locked-text (صيغة العدد عربياً غير مؤكدة).
+
+    // 06-home (HTML 1.1) + 05-catalogs
+    out property <string> home-hero-label: "مدّ الليلة";
+    out property <string> home-continue: "متابعة المشاهدة";
+    out property <string> home-mood: "بوصلة المزاج";
+    out property <string> mood-calm: "هادئ";
+    out property <string> mood-thrilling: "مشوّق";
+    out property <string> mood-funny: "يُضحك";
+    out property <string> mood-moving: "مؤثر";
+    out property <string> mood-thoughtful: "يدعو للتفكير";
+    out property <string> home-tonight: "ماذا يُشاهَد الليلة؟";
+    out property <string> home-tonight-hint: "اختيار المزاج يعطي اقتراحات من الكتالوج";
+    out property <string> home-islands: "الجزر";
+    out property <string> home-countdown: "العد التنازلي ⏳";
+    out property <string> countdown-choose: "✎ اختيار";
+    out property <string> view-all: "الكل ›";
+    out property <string> catalog-view-all: "عرض الكل ›";
+    // شريط التنقل الجانبي: أسماء الأقسام من بطاقة 05 و04.
+    // TODO(تأكيد كود): أيقونات الشريط وترتيبه ونصوصه الدقيقة.
+    out property <string> nav-home: "الرئيسية";
+    out property <string> nav-movies: "أفلام";
+    out property <string> nav-series: "مسلسلات";
+    out property <string> nav-anime: "أنمي";
+    out property <string> nav-lists: "قوائمي";
+    out property <string> nav-addons: "الإضافات";
+
+    // 04-addons (mawj-3 شاشة 3.9 عبر البطاقة)
+    out property <string> addons-title: "الإضافات";
+    out property <string> addons-subtitle: "أضف الإضافات التي تستخدمها مع موج وأدرها.";
+    out property <string> addons-install: "تثبيت";
+    out property <string> addons-url-placeholder: "https://…/manifest.json";
+    out property <string> addon-version: "الإصدار";
+    out property <string> addon-active: "نشط";
+    out property <string> addon-disabled: "معطل";
+    out property <string> addon-configurable: "قابل للإعداد";
+    // قوالب "{n} مورد" و"{n} كتالوج" و"{n} نشطة": تُركَّب في الشاشة.
+    out property <string> addon-resources-suffix: " مورد";
+    out property <string> addon-catalogs-suffix: " كتالوج";
+    out property <string> addons-active-suffix: " نشطة";
+    // أزرار البطاقة كما سردتها بطاقة 04؛ TODO(تأكيد كود): هل هي
+    // أيقونات فقط في موج الحالي أم نصوص ظاهرة، ونصوص تأكيد الحذف.
+    out property <string> addon-delete: "حذف";
+    out property <string> addon-configure: "إعداد";
+    out property <string> addon-update: "تحديث";
+    out property <string> addon-move-down: "نقل لأسفل";
+    out property <string> addon-move-up: "نقل لأعلى";
+}
