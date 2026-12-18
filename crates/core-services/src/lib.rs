@@ -1,0 +1,873 @@
+//! واجهات الخدمات الخارجية: TMDB وMDBList وAniList وTrakt وSimkl
+//! كنواع وبناة روابط وطلبات فقط — بلا مفاتيح وبلا جلب شبكي.
+//!
+//! كل دالة تعيد `RequestSpec` (طريقة ورابط وترويسات وجسم) تنفّذه
+//! الطبقة الأعلى، والمفاتيح/الرموز تُمرَّر من الخارج ولا تُحفظ هنا
+//! ولا تظهر في Debug. تحليل الردود دفاعي بمحلّل JSON من core-addons.
+//!
+//! TODO(تحقق): أي الخدمات يستخدمها موج فعلياً وبأي مفاتيح (مدمجة أم
+//! يدخلها المستخدم)، وتدفقات OAuth لـTrakt/Simkl/AniList، وحدود
+//! المعدل، من كود موج وبطاقات parity قبل الربط. الروابط أدناه من
+//! واجهات الخدمات العامة الموثقة.
+
+use core_addons::json::Json;
+
+/// مفتاح/رمز وصول يمرّره المستدعي؛ Debug مقنّع دائماً.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Secret(String);
+
+impl Secret {
+    pub fn new(value: &str) -> Secret {
+        Secret(value.to_owned())
+    }
+    /// القيمة الخام لبناء الطلب فقط؛ لا تُسجَّل ولا تُعرض.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.trim().is_empty()
+    }
+}
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(***)")
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HttpMethod {
+    Get,
+    Post,
+}
+
+/// طلب جاهز للتنفيذ بالطبقة الأعلى. Debug مقنّع للرابط والترويسات
+/// لأنها قد تحمل مفاتيح في الاستعلام.
+#[derive(Clone, PartialEq)]
+pub struct RequestSpec {
+    pub method: HttpMethod,
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Option<String>,
+}
+
+impl std::fmt::Debug for RequestSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RequestSpec")
+            .field("method", &self.method)
+            .field("url", &redact_url(&self.url))
+            .field("headers", &self.headers.len())
+            .field("body", &self.body.as_ref().map(|b| b.len()))
+            .finish()
+    }
+}
+
+/// تقنيع قيم معلمات حساسة في رابط للعرض/التسجيل.
+pub fn redact_url(url: &str) -> String {
+    let Some((base, query)) = url.split_once('?') else {
+        return url.to_owned();
+    };
+    let redacted: Vec<String> = query
+        .split('&')
+        .map(|pair| match pair.split_once('=') {
+            Some((key, _))
+                if matches!(
+                    key.to_ascii_lowercase().as_str(),
+                    "api_key" | "apikey" | "client_id" | "access_token" | "password"
+                ) =>
+            {
+                format!("{key}=***")
+            }
+            _ => pair.to_owned(),
+        })
+        .collect();
+    format!("{base}?{}", redacted.join("&"))
+}
+
+/// ترميز مئوي لمكوّن استعلام.
+pub fn percent_encode(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char)
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
+/// هروب نص داخل JSON (لبناء أجسام الطلبات بلا serde).
+pub fn json_escape(text: &str) -> String {
+    let mut out = String::new();
+    for ch in text.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn get(url: String) -> RequestSpec {
+    RequestSpec {
+        method: HttpMethod::Get,
+        url,
+        headers: Vec::new(),
+        body: None,
+    }
+}
+
+fn post_json(url: String, body: String) -> RequestSpec {
+    RequestSpec {
+        method: HttpMethod::Post,
+        url,
+        headers: vec![("Content-Type".to_owned(), "application/json".to_owned())],
+        body: Some(body),
+    }
+}
+
+/// معرّفات عمل واحد عبر الخدمات، للربط بينها.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MediaIds {
+    pub tmdb: Option<i64>,
+    pub imdb: Option<String>,
+    pub tvdb: Option<i64>,
+    pub anilist: Option<i64>,
+    pub mal: Option<i64>,
+    pub trakt: Option<i64>,
+    pub simkl: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaKind {
+    Movie,
+    Series,
+    Anime,
+}
+
+fn json_i64(value: Option<&Json>) -> Option<i64> {
+    value.and_then(Json::as_i64)
+}
+fn json_str(value: Option<&Json>) -> Option<String> {
+    value.and_then(Json::as_nonempty_str).map(str::to_owned)
+}
+
+// ---------------------------------------------------------------- TMDB
+
+pub mod tmdb {
+    use super::*;
+
+    pub const API_BASE: &str = "https://api.themoviedb.org/3";
+    pub const IMAGE_BASE: &str = "https://image.tmdb.org/t/p";
+
+    /// رابط صورة بمقاس (`w500` للبوستر، `w1280` للخلفية مثلاً).
+    pub fn image_url(path: &str, size: &str) -> String {
+        format!("{IMAGE_BASE}/{size}/{}", path.trim_start_matches('/'))
+    }
+
+    fn with_key(path: &str, api_key: &Secret, language: &str) -> RequestSpec {
+        get(format!(
+            "{API_BASE}{path}?api_key={}&language={}",
+            percent_encode(api_key.expose()),
+            percent_encode(language)
+        ))
+    }
+
+    /// بحث أفلام/مسلسلات؛ اللغة عادة "ar-SA" أو "ar".
+    /// TODO(تحقق): لغة موج وترتيب النتائج والتراجع عند غياب العربية.
+    pub fn search(kind: MediaKind, query: &str, api_key: &Secret, language: &str) -> RequestSpec {
+        let segment = match kind {
+            MediaKind::Movie => "movie",
+            MediaKind::Series | MediaKind::Anime => "tv",
+        };
+        let mut spec = with_key(&format!("/search/{segment}"), api_key, language);
+        spec.url.push_str("&query=");
+        spec.url.push_str(&percent_encode(query));
+        spec
+    }
+
+    pub fn details(kind: MediaKind, tmdb_id: i64, api_key: &Secret, language: &str) -> RequestSpec {
+        let segment = match kind {
+            MediaKind::Movie => "movie",
+            MediaKind::Series | MediaKind::Anime => "tv",
+        };
+        let mut spec = with_key(&format!("/{segment}/{tmdb_id}"), api_key, language);
+        spec.url
+            .push_str("&append_to_response=credits,videos,external_ids,images");
+        spec
+    }
+
+    pub fn season(
+        tmdb_id: i64,
+        season_number: u32,
+        api_key: &Secret,
+        language: &str,
+    ) -> RequestSpec {
+        with_key(
+            &format!("/tv/{tmdb_id}/season/{season_number}"),
+            api_key,
+            language,
+        )
+    }
+
+    pub fn person(person_id: i64, api_key: &Secret, language: &str) -> RequestSpec {
+        let mut spec = with_key(&format!("/person/{person_id}"), api_key, language);
+        spec.url.push_str("&append_to_response=combined_credits");
+        spec
+    }
+
+    pub fn trending(kind: MediaKind, api_key: &Secret, language: &str) -> RequestSpec {
+        let segment = match kind {
+            MediaKind::Movie => "movie",
+            MediaKind::Series | MediaKind::Anime => "tv",
+        };
+        with_key(&format!("/trending/{segment}/week"), api_key, language)
+    }
+
+    /// بحث بمعرّف خارجي (IMDb/TVDB) لربط الخدمات ببعضها.
+    pub fn find_by_external_id(
+        external_id: &str,
+        source: &str,
+        api_key: &Secret,
+        language: &str,
+    ) -> RequestSpec {
+        let mut spec = with_key(
+            &format!("/find/{}", percent_encode(external_id)),
+            api_key,
+            language,
+        );
+        spec.url.push_str("&external_source=");
+        spec.url.push_str(&percent_encode(source));
+        spec
+    }
+
+    #[derive(Debug, Clone, Default, PartialEq)]
+    pub struct Title {
+        pub tmdb_id: i64,
+        pub kind: Option<MediaKind>,
+        pub title: String,
+        pub original_title: Option<String>,
+        pub overview: Option<String>,
+        pub poster_path: Option<String>,
+        pub backdrop_path: Option<String>,
+        /// سنة الإصدار/أول عرض.
+        pub year: Option<i64>,
+        pub vote_average: Option<f64>,
+        pub genre_ids: Vec<i64>,
+    }
+
+    fn year_of(date: Option<&str>) -> Option<i64> {
+        date.and_then(|d| d.get(..4)).and_then(|y| y.parse().ok())
+    }
+
+    /// تحليل عنصر من نتائج بحث/رائج (فيلم أو مسلسل بحقول مختلفة).
+    pub fn parse_title(item: &Json) -> Option<Title> {
+        let kind = match json_str(item.get("media_type")).as_deref() {
+            Some("movie") => Some(MediaKind::Movie),
+            Some("tv") => Some(MediaKind::Series),
+            _ => None,
+        };
+        Some(Title {
+            tmdb_id: json_i64(item.get("id"))?,
+            kind,
+            title: json_str(item.get("title"))
+                .or_else(|| json_str(item.get("name")))
+                .unwrap_or_default(),
+            original_title: json_str(item.get("original_title"))
+                .or_else(|| json_str(item.get("original_name"))),
+            overview: json_str(item.get("overview")),
+            poster_path: json_str(item.get("poster_path")),
+            backdrop_path: json_str(item.get("backdrop_path")),
+            year: year_of(
+                json_str(item.get("release_date"))
+                    .or_else(|| json_str(item.get("first_air_date")))
+                    .as_deref(),
+            ),
+            vote_average: item.get("vote_average").and_then(Json::as_f64),
+            genre_ids: item
+                .get("genre_ids")
+                .and_then(Json::as_array)
+                .unwrap_or(&[])
+                .iter()
+                .filter_map(Json::as_i64)
+                .collect(),
+        })
+    }
+
+    pub fn parse_results(root: &Json) -> Vec<Title> {
+        root.get("results")
+            .and_then(Json::as_array)
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(parse_title)
+            .collect()
+    }
+}
+
+// ------------------------------------------------------------- MDBList
+
+pub mod mdblist {
+    use super::*;
+
+    pub const API_BASE: &str = "https://api.mdblist.com";
+
+    /// تقييمات عمل من مصادر متعددة بمعرّف IMDb أو TMDB.
+    /// TODO(تحقق): استخدام موج لـMDBList (تقييمات؟ قوائم؟) ومفتاحه.
+    pub fn ratings_by_imdb(imdb_id: &str, api_key: &Secret) -> RequestSpec {
+        get(format!(
+            "{API_BASE}/?apikey={}&i={}",
+            percent_encode(api_key.expose()),
+            percent_encode(imdb_id)
+        ))
+    }
+
+    pub fn ratings_by_tmdb(kind: MediaKind, tmdb_id: i64, api_key: &Secret) -> RequestSpec {
+        let segment = match kind {
+            MediaKind::Movie => "movie",
+            MediaKind::Series | MediaKind::Anime => "show",
+        };
+        get(format!(
+            "{API_BASE}/tmdb/{segment}/{tmdb_id}?apikey={}",
+            percent_encode(api_key.expose())
+        ))
+    }
+
+    #[derive(Debug, Clone, Default, PartialEq)]
+    pub struct Rating {
+        pub source: String,
+        pub value: Option<f64>,
+        pub score: Option<f64>,
+        pub votes: Option<i64>,
+    }
+
+    #[derive(Debug, Clone, Default, PartialEq)]
+    pub struct Ratings {
+        pub title: Option<String>,
+        pub ids: MediaIds,
+        pub ratings: Vec<Rating>,
+    }
+
+    pub fn parse_ratings(root: &Json) -> Ratings {
+        Ratings {
+            title: json_str(root.get("title")),
+            ids: MediaIds {
+                tmdb: json_i64(root.get("tmdbid")),
+                imdb: json_str(root.get("imdbid")),
+                tvdb: json_i64(root.get("tvdbid")),
+                trakt: json_i64(root.get("traktid")),
+                ..MediaIds::default()
+            },
+            ratings: root
+                .get("ratings")
+                .and_then(Json::as_array)
+                .unwrap_or(&[])
+                .iter()
+                .filter_map(|item| {
+                    Some(Rating {
+                        source: json_str(item.get("source"))?,
+                        value: item.get("value").and_then(Json::as_f64),
+                        score: item.get("score").and_then(Json::as_f64),
+                        votes: json_i64(item.get("votes")),
+                    })
+                })
+                .collect(),
+        }
+    }
+}
+
+// ------------------------------------------------------------- AniList
+
+pub mod anilist {
+    use super::*;
+
+    pub const GRAPHQL_URL: &str = "https://graphql.anilist.co";
+
+    /// استعلام بحث أنمي (GraphQL). الحقول بقدر ما تحتاجه البطاقات.
+    /// TODO(تحقق): حقول موج الفعلية وترتيب النتائج ولغة العناوين.
+    pub const SEARCH_QUERY: &str = "query ($search: String, $page: Int) { \
+        Page(page: $page, perPage: 25) { media(search: $search, type: ANIME, \
+        sort: SEARCH_MATCH) { id idMal title { romaji english native } \
+        coverImage { large } bannerImage seasonYear averageScore genres \
+        episodes format status description(asHtml: false) } } }";
+
+    pub const MEDIA_QUERY: &str = "query ($id: Int) { Media(id: $id, type: ANIME) { \
+        id idMal title { romaji english native } coverImage { extraLarge } \
+        bannerImage seasonYear averageScore genres episodes duration format \
+        status description(asHtml: false) } }";
+
+    fn graphql(query: &str, variables_json: &str, access_token: Option<&Secret>) -> RequestSpec {
+        let body = format!(
+            "{{\"query\":\"{}\",\"variables\":{variables_json}}}",
+            json_escape(query)
+        );
+        let mut spec = post_json(GRAPHQL_URL.to_owned(), body);
+        spec.headers
+            .push(("Accept".to_owned(), "application/json".to_owned()));
+        if let Some(token) = access_token {
+            spec.headers.push((
+                "Authorization".to_owned(),
+                format!("Bearer {}", token.expose()),
+            ));
+        }
+        spec
+    }
+
+    pub fn search(query: &str, page: u32) -> RequestSpec {
+        graphql(
+            SEARCH_QUERY,
+            &format!("{{\"search\":\"{}\",\"page\":{page}}}", json_escape(query)),
+            None,
+        )
+    }
+
+    pub fn media(anilist_id: i64) -> RequestSpec {
+        graphql(MEDIA_QUERY, &format!("{{\"id\":{anilist_id}}}"), None)
+    }
+
+    #[derive(Debug, Clone, Default, PartialEq)]
+    pub struct AnimeTitle {
+        pub anilist_id: i64,
+        pub mal_id: Option<i64>,
+        pub title_romaji: Option<String>,
+        pub title_english: Option<String>,
+        pub title_native: Option<String>,
+        pub cover_url: Option<String>,
+        pub banner_url: Option<String>,
+        pub year: Option<i64>,
+        /// متوسط التقييم من 100 كما ترسله AniList.
+        pub average_score: Option<i64>,
+        pub genres: Vec<String>,
+        pub episodes: Option<i64>,
+        pub format: Option<String>,
+        pub status: Option<String>,
+        pub description: Option<String>,
+    }
+
+    impl AnimeTitle {
+        /// العنوان المعروض: الإنجليزي ثم الروماجي ثم الأصلي.
+        /// TODO(تحقق): أولوية عناوين الأنمي في موج.
+        pub fn display_title(&self) -> &str {
+            self.title_english
+                .as_deref()
+                .or(self.title_romaji.as_deref())
+                .or(self.title_native.as_deref())
+                .unwrap_or_default()
+        }
+    }
+
+    pub fn parse_media(item: &Json) -> Option<AnimeTitle> {
+        let title = item.get("title");
+        Some(AnimeTitle {
+            anilist_id: json_i64(item.get("id"))?,
+            mal_id: json_i64(item.get("idMal")),
+            title_romaji: json_str(title.and_then(|t| t.get("romaji"))),
+            title_english: json_str(title.and_then(|t| t.get("english"))),
+            title_native: json_str(title.and_then(|t| t.get("native"))),
+            cover_url: json_str(
+                item.get("coverImage")
+                    .and_then(|c| c.get("extraLarge").or_else(|| c.get("large"))),
+            ),
+            banner_url: json_str(item.get("bannerImage")),
+            year: json_i64(item.get("seasonYear")),
+            average_score: json_i64(item.get("averageScore")),
+            genres: item
+                .get("genres")
+                .map(Json::as_string_vec)
+                .unwrap_or_default(),
+            episodes: json_i64(item.get("episodes")),
+            format: json_str(item.get("format")),
+            status: json_str(item.get("status")),
+            description: json_str(item.get("description")),
+        })
+    }
+
+    /// نتائج بحث من غلاف GraphQL (`data.Page.media`).
+    pub fn parse_search_results(root: &Json) -> Vec<AnimeTitle> {
+        root.get("data")
+            .and_then(|d| d.get("Page"))
+            .and_then(|p| p.get("media"))
+            .and_then(Json::as_array)
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(parse_media)
+            .collect()
+    }
+}
+
+// --------------------------------------------------------------- Trakt
+
+pub mod trakt {
+    use super::*;
+
+    pub const API_BASE: &str = "https://api.trakt.tv";
+
+    fn headers(client_id: &Secret, access_token: Option<&Secret>) -> Vec<(String, String)> {
+        let mut headers = vec![
+            ("Content-Type".to_owned(), "application/json".to_owned()),
+            ("trakt-api-version".to_owned(), "2".to_owned()),
+            ("trakt-api-key".to_owned(), client_id.expose().to_owned()),
+        ];
+        if let Some(token) = access_token {
+            headers.push((
+                "Authorization".to_owned(),
+                format!("Bearer {}", token.expose()),
+            ));
+        }
+        headers
+    }
+
+    fn request(
+        method: HttpMethod,
+        path: &str,
+        client_id: &Secret,
+        access_token: Option<&Secret>,
+        body: Option<String>,
+    ) -> RequestSpec {
+        RequestSpec {
+            method,
+            url: format!("{API_BASE}{path}"),
+            headers: headers(client_id, access_token),
+            body,
+        }
+    }
+
+    pub fn search(kind: MediaKind, query: &str, client_id: &Secret) -> RequestSpec {
+        let segment = match kind {
+            MediaKind::Movie => "movie",
+            MediaKind::Series | MediaKind::Anime => "show",
+        };
+        request(
+            HttpMethod::Get,
+            &format!("/search/{segment}?query={}", percent_encode(query)),
+            client_id,
+            None,
+            None,
+        )
+    }
+
+    /// مكتبة/سجل المستخدم (تتطلب رمز وصول OAuth).
+    /// TODO(تحقق): تدفق OAuth في موج (جهاز؟ متصفح؟) وحفظ الرموز.
+    pub fn sync_history(kind: MediaKind, client_id: &Secret, token: &Secret) -> RequestSpec {
+        let segment = match kind {
+            MediaKind::Movie => "movies",
+            MediaKind::Series | MediaKind::Anime => "shows",
+        };
+        request(
+            HttpMethod::Get,
+            &format!("/sync/history/{segment}?limit=100"),
+            client_id,
+            Some(token),
+            None,
+        )
+    }
+
+    pub fn sync_watchlist(kind: MediaKind, client_id: &Secret, token: &Secret) -> RequestSpec {
+        let segment = match kind {
+            MediaKind::Movie => "movies",
+            MediaKind::Series | MediaKind::Anime => "shows",
+        };
+        request(
+            HttpMethod::Get,
+            &format!("/sync/watchlist/{segment}"),
+            client_id,
+            Some(token),
+            None,
+        )
+    }
+
+    /// جسم scrobble لبدء/إيقاف/إنهاء مشاهدة (النسبة 0..100).
+    pub fn scrobble_body(kind: MediaKind, ids: &MediaIds, progress_percent: f64) -> String {
+        let segment = match kind {
+            MediaKind::Movie => "movie",
+            MediaKind::Series | MediaKind::Anime => "episode",
+        };
+        format!(
+            "{{\"{segment}\":{{\"ids\":{}}},\"progress\":{:.2}}}",
+            ids_json(ids),
+            progress_percent.clamp(0.0, 100.0)
+        )
+    }
+
+    pub fn scrobble_start(
+        kind: MediaKind,
+        ids: &MediaIds,
+        progress_percent: f64,
+        client_id: &Secret,
+        token: &Secret,
+    ) -> RequestSpec {
+        request(
+            HttpMethod::Post,
+            "/scrobble/start",
+            client_id,
+            Some(token),
+            Some(scrobble_body(kind, ids, progress_percent)),
+        )
+    }
+
+    fn ids_json(ids: &MediaIds) -> String {
+        let mut parts = Vec::new();
+        if let Some(trakt) = ids.trakt {
+            parts.push(format!("\"trakt\":{trakt}"));
+        }
+        if let Some(tmdb) = ids.tmdb {
+            parts.push(format!("\"tmdb\":{tmdb}"));
+        }
+        if let Some(imdb) = &ids.imdb {
+            parts.push(format!("\"imdb\":\"{}\"", json_escape(imdb)));
+        }
+        if let Some(tvdb) = ids.tvdb {
+            parts.push(format!("\"tvdb\":{tvdb}"));
+        }
+        format!("{{{}}}", parts.join(","))
+    }
+
+    /// معرّفات من كائن `ids` في ردود Trakt.
+    pub fn parse_ids(item: &Json) -> MediaIds {
+        let ids = item.get("ids").unwrap_or(item);
+        MediaIds {
+            trakt: json_i64(ids.get("trakt")),
+            tmdb: json_i64(ids.get("tmdb")),
+            imdb: json_str(ids.get("imdb")),
+            tvdb: json_i64(ids.get("tvdb")),
+            ..MediaIds::default()
+        }
+    }
+}
+
+// --------------------------------------------------------------- Simkl
+
+pub mod simkl {
+    use super::*;
+
+    pub const API_BASE: &str = "https://api.simkl.com";
+
+    fn with_client(path: &str, client_id: &Secret) -> String {
+        let separator = if path.contains('?') { '&' } else { '?' };
+        format!(
+            "{API_BASE}{path}{separator}client_id={}",
+            percent_encode(client_id.expose())
+        )
+    }
+
+    pub fn search(kind: MediaKind, query: &str, client_id: &Secret) -> RequestSpec {
+        let segment = match kind {
+            MediaKind::Movie => "movie",
+            MediaKind::Series => "tv",
+            MediaKind::Anime => "anime",
+        };
+        get(with_client(
+            &format!("/search/{segment}?q={}", percent_encode(query)),
+            client_id,
+        ))
+    }
+
+    /// كل عناصر مكتبة المستخدم (تتطلب رمز وصول).
+    /// TODO(تحقق): تدفق OAuth في موج واستخدام قائمة مشاهدة Simkl
+    /// كمصدر مكتبة (mawj-2: «قائمة مشاهدة Simkl»).
+    pub fn sync_all_items(client_id: &Secret, token: &Secret) -> RequestSpec {
+        let mut spec = get(with_client("/sync/all-items/", client_id));
+        spec.headers.push((
+            "Authorization".to_owned(),
+            format!("Bearer {}", token.expose()),
+        ));
+        spec
+    }
+
+    /// جسم check-in عند بدء مشاهدة فيلم/حلقة.
+    pub fn checkin_body(kind: MediaKind, ids: &MediaIds) -> String {
+        let segment = match kind {
+            MediaKind::Movie => "movie",
+            MediaKind::Series | MediaKind::Anime => "show",
+        };
+        let mut parts = Vec::new();
+        if let Some(simkl) = ids.simkl {
+            parts.push(format!("\"simkl\":{simkl}"));
+        }
+        if let Some(tmdb) = ids.tmdb {
+            parts.push(format!("\"tmdb\":{tmdb}"));
+        }
+        if let Some(imdb) = &ids.imdb {
+            parts.push(format!("\"imdb\":\"{}\"", json_escape(imdb)));
+        }
+        if let Some(anilist) = ids.anilist {
+            parts.push(format!("\"anilist\":{anilist}"));
+        }
+        format!("{{\"{segment}\":{{\"ids\":{{{}}}}}}}", parts.join(","))
+    }
+
+    pub fn checkin(
+        kind: MediaKind,
+        ids: &MediaIds,
+        client_id: &Secret,
+        token: &Secret,
+    ) -> RequestSpec {
+        let mut spec = post_json(
+            with_client("/checkin", client_id),
+            checkin_body(kind, ids),
+        );
+        spec.headers.push((
+            "Authorization".to_owned(),
+            format!("Bearer {}", token.expose()),
+        ));
+        spec
+    }
+
+    /// معرّفات من كائن `ids` في ردود Simkl.
+    pub fn parse_ids(item: &Json) -> MediaIds {
+        let ids = item.get("ids").unwrap_or(item);
+        MediaIds {
+            simkl: json_i64(ids.get("simkl")).or_else(|| json_i64(ids.get("simkl_id"))),
+            tmdb: json_i64(ids.get("tmdb")),
+            imdb: json_str(ids.get("imdb")),
+            tvdb: json_i64(ids.get("tvdb")),
+            anilist: json_i64(ids.get("anilist")),
+            mal: json_i64(ids.get("mal")),
+            ..MediaIds::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn secrets_and_urls_are_redacted_in_debug() {
+        let key = Secret::new("super-secret-key");
+        assert_eq!(format!("{key:?}"), "Secret(***)");
+        let spec = tmdb::search(MediaKind::Series, "المعالج", &key, "ar-SA");
+        let debug = format!("{spec:?}");
+        assert!(!debug.contains("super-secret-key"), "{debug}");
+        assert!(spec.url.contains("api_key=super-secret-key"));
+        assert!(spec.url.contains("/search/tv"));
+        assert_eq!(
+            redact_url("https://x/?apikey=abc&q=hi"),
+            "https://x/?apikey=***&q=hi"
+        );
+    }
+
+    #[test]
+    fn tmdb_urls_and_parsing() {
+        let key = Secret::new("k");
+        assert_eq!(
+            tmdb::image_url("/abc.jpg", "w500"),
+            "https://image.tmdb.org/t/p/w500/abc.jpg"
+        );
+        let spec = tmdb::season(123, 1, &key, "ar");
+        assert!(spec.url.contains("/tv/123/season/1"));
+        let root = Json::parse(
+            r#"{"results":[{"id":1,"media_type":"tv","name":"المعالج",
+            "original_name":"Healer","first_air_date":"2014-12-08",
+            "vote_average":8.4,"genre_ids":[18,9648],"poster_path":"/p.jpg"}]}"#,
+        )
+        .expect("JSON صالح");
+        let titles = tmdb::parse_results(&root);
+        assert_eq!(titles[0].title, "المعالج");
+        assert_eq!(titles[0].year, Some(2014));
+        assert_eq!(titles[0].kind, Some(MediaKind::Series));
+        assert_eq!(titles[0].genre_ids, vec![18, 9648]);
+    }
+
+    #[test]
+    fn mdblist_ratings_parse() {
+        let key = Secret::new("k");
+        assert!(mdblist::ratings_by_tmdb(MediaKind::Series, 9, &key)
+            .url
+            .contains("/tmdb/show/9"));
+        let root = Json::parse(
+            r#"{"title":"Healer","imdbid":"tt4008858","tmdbid":61462,
+            "ratings":[{"source":"imdb","value":8.4,"score":84,"votes":1000},
+            {"source":"tmdb","value":8.6}]}"#,
+        )
+        .expect("JSON صالح");
+        let ratings = mdblist::parse_ratings(&root);
+        assert_eq!(ratings.ids.imdb.as_deref(), Some("tt4008858"));
+        assert_eq!(ratings.ratings.len(), 2);
+        assert_eq!(ratings.ratings[0].votes, Some(1000));
+    }
+
+    #[test]
+    fn anilist_graphql_and_parsing() {
+        let spec = anilist::search("Healer \"x\"", 1);
+        assert_eq!(spec.method, HttpMethod::Post);
+        let body = spec.body.expect("جسم GraphQL");
+        // الجسم نفسه JSON صالح رغم علامات التنصيص في الاستعلام.
+        let parsed = Json::parse(&body).expect("جسم JSON صالح");
+        assert!(parsed.get("query").and_then(Json::as_str).is_some());
+        let root = Json::parse(
+            r#"{"data":{"Page":{"media":[{"id":1,"idMal":2,
+            "title":{"romaji":"X","english":"Y","native":"Z"},
+            "seasonYear":2014,"averageScore":84,"genres":["Drama"],
+            "episodes":20,"coverImage":{"large":"https://example.com/c.jpg"}}]}}}"#,
+        )
+        .expect("JSON صالح");
+        let results = anilist::parse_search_results(&root);
+        assert_eq!(results[0].display_title(), "Y");
+        assert_eq!(results[0].mal_id, Some(2));
+        assert_eq!(results[0].average_score, Some(84));
+    }
+
+    #[test]
+    fn trakt_headers_scrobble_and_ids() {
+        let client = Secret::new("client-id");
+        let token = Secret::new("token");
+        let spec = trakt::sync_watchlist(MediaKind::Series, &client, &token);
+        assert!(spec.url.contains("/sync/watchlist/shows"));
+        assert!(spec
+            .headers
+            .iter()
+            .any(|(k, v)| k == "trakt-api-version" && v == "2"));
+        assert!(!format!("{spec:?}").contains("token"));
+        let ids = MediaIds {
+            trakt: Some(5),
+            tmdb: Some(6),
+            imdb: Some("tt1".to_owned()),
+            ..MediaIds::default()
+        };
+        let body = trakt::scrobble_body(MediaKind::Movie, &ids, 42.5);
+        let parsed = Json::parse(&body).expect("جسم JSON صالح");
+        assert_eq!(
+            parsed
+                .get("movie")
+                .and_then(|m| m.get("ids"))
+                .and_then(|i| i.get("trakt"))
+                .and_then(Json::as_i64),
+            Some(5)
+        );
+        let item = Json::parse(r#"{"ids":{"trakt":5,"tmdb":6,"imdb":"tt1"}}"#)
+            .expect("JSON صالح");
+        assert_eq!(trakt::parse_ids(&item).tmdb, Some(6));
+    }
+
+    #[test]
+    fn simkl_search_checkin_and_ids() {
+        let client = Secret::new("cid");
+        assert!(simkl::search(MediaKind::Anime, "x", &client)
+            .url
+            .contains("/search/anime?q=x"));
+        let ids = MediaIds {
+            simkl: Some(7),
+            anilist: Some(8),
+            ..MediaIds::default()
+        };
+        let body = simkl::checkin_body(MediaKind::Anime, &ids);
+        let parsed = Json::parse(&body).expect("جسم JSON صالح");
+        assert_eq!(
+            parsed
+                .get("show")
+                .and_then(|s| s.get("ids"))
+                .and_then(|i| i.get("anilist"))
+                .and_then(Json::as_i64),
+            Some(8)
+        );
+        let item = Json::parse(r#"{"ids":{"simkl":7,"mal":9}}"#).expect("JSON صالح");
+        assert_eq!(simkl::parse_ids(&item).mal, Some(9));
+    }
+}
