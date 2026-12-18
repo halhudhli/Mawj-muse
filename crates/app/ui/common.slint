@@ -1,0 +1,453 @@
+// مكوّنات ونماذج مشتركة للمرحلة 1. تُدمج في crates/app/ui/ بجانب
+// theme.slint وstrings.slint الحاليين في repo؛ كل لون من Theme.
+// الاتجاه: RTL يدوياً (Slint لا يعكس التخطيط تلقائياً) — النصوص
+// محاذاة يمين، والصفوف الأفقية تبدأ من اليمين عبر RtlRow.
+import { Theme } from "theme.slint";
+
+// ---------- نماذج البيانات (يملؤها Rust؛ الصور جاهزة بمقاس البطاقة) ----------
+// id نصي عام: tt…/tmdb:…/kitsu:… تُطبَّع عند حافة Rust (بطاقة 05).
+export struct PosterItem {
+    id: string,
+    title: string,
+    poster: image,
+    rating-text: string,   // "8.4" بلا نجمة؛ الشارة تضيف ★
+    year-text: string,
+    rank: int,             // 0 = بلا رقم؛ 1..10 لصف «أفضل 10» خلف مفتاحه
+}
+
+export struct CatalogRow {
+    id: string,            // مفتاح الصف (إضافة+نوع+كتالوج) عند Rust
+    title: string,         // معرّب جاهزاً (LuxoCatalogLocalizer عند Rust)
+    show-view-all: bool,
+    items: [PosterItem],
+}
+
+export struct HeroItem {
+    id: string,
+    title: string,
+    kicker-text: string,   // مثال HTML: "كوميديا · غموض"
+    meta-text: string,     // "★ 8.4 • 2014 • كوميديا • TV-14 • مسلسلات"
+    overview: string,
+    backdrop: image,
+}
+
+export struct ContinueItem {
+    id: string,
+    title: string,
+    episode-text: string,  // "S1 E8" و/أو "الحلقة 8" كما يقرر Rust
+    badge-text: string,    // "متبقي 41 د" أو "حلقة جديدة" (قالب عند Rust)
+    progress: float,       // 0..1
+    backdrop: image,
+}
+
+export struct IslandCard {
+    id: string,
+    title: string,
+    image: image,
+}
+
+export struct CountdownItem {
+    id: string,
+    title: string,
+    days-text: string,     // "بعد 12 يوم" قالب عند Rust (جمع العدد عربياً)
+    ring-progress: float,  // 0..1 لحلقة العدّ
+    poster: image,
+}
+
+export struct ProfileItem {
+    id: string,
+    name: string,          // قد يحمل 🧸 لملف الأطفال كما في HTML
+    initial: string,       // حرف بديل عند غياب الصورة (يحسبه Rust)
+    avatar: image,
+    has-avatar: bool,
+    locked: bool,
+}
+
+export struct AddonItem {
+    id: string,
+    name: string,
+    description: string,
+    version: string,
+    logo: image,
+    has-logo: bool,
+    enabled: bool,
+    configurable: bool,
+    resources-count: int,
+    catalogs-count: int,
+}
+
+// ---------- بحر موج ----------
+// TODO(دمج): WaveLayer وMawjMark موجودتان أصلاً في main.slint؛
+// عند الدمج تُستخرجان إلى هنا وتُحذف النسختان من main.slint.
+component WaveLayer inherits Rectangle {
+    in property <length> amplitude: 14px;
+    in property <color> fill: #16293A;
+    in property <float> crest-opacity: 0.3;
+    in property <duration> drift: 24s;
+    in property <bool> animated: true;
+    property <float> phase: 0;
+    init => { phase = 1; }
+    animate phase {
+        duration: root.drift;
+        iteration-count: -1;
+        easing: linear;
+    }
+    clip: true;
+    Path {
+        x: -root.width * 0.5 + root.width * 0.5 * (root.animated ? root.phase : 0);
+        width: root.width * 2;
+        height: root.height;
+        viewbox-width: 2000;
+        viewbox-height: 200;
+        fill: root.fill;
+        stroke: Theme.gold.with-alpha(root.crest-opacity);
+        stroke-width: 1.2px;
+        MoveTo { x: 0; y: 60; }
+        CubicTo { control-1-x: 160; control-1-y: 10; control-2-x: 340; control-2-y: 110; x: 500; y: 60; }
+        CubicTo { control-1-x: 660; control-1-y: 10; control-2-x: 840; control-2-y: 110; x: 1000; y: 60; }
+        CubicTo { control-1-x: 1160; control-1-y: 10; control-2-x: 1340; control-2-y: 110; x: 1500; y: 60; }
+        CubicTo { control-1-x: 1660; control-1-y: 10; control-2-x: 1840; control-2-y: 110; x: 2000; y: 60; }
+        LineTo { x: 2000; y: 200; }
+        LineTo { x: 0; y: 200; }
+        Close {}
+    }
+}
+
+export component SeaBackground inherits Rectangle {
+    // «بحر هادئ في الخلفية»/إيقاف الحركة أثناء التمرير: مفتاح عند Rust.
+    in property <bool> animated: true;
+    background: Theme.sea;
+    WaveLayer { y: parent.height * 0.52; height: parent.height * 0.48; fill: #1B3348; crest-opacity: 0.12; drift: 24s; animated: root.animated; }
+    WaveLayer { y: parent.height * 0.62; height: parent.height * 0.38; fill: #16293A; crest-opacity: 0.20; drift: 21s; animated: root.animated; }
+    WaveLayer { y: parent.height * 0.72; height: parent.height * 0.28; fill: #12222F; crest-opacity: 0.30; drift: 18s; animated: root.animated; }
+    WaveLayer { y: parent.height * 0.82; height: parent.height * 0.18; fill: #0D1A26; crest-opacity: 0.42; drift: 15s; animated: root.animated; }
+    WaveLayer { y: parent.height * 0.90; height: parent.height * 0.10; fill: #0A141F; crest-opacity: 0.52; drift: 14s; animated: root.animated; }
+}
+
+export component MawjMark inherits Rectangle {
+    in property <length> size: 120px;
+    width: root.size;
+    height: root.size;
+    Rectangle {
+        width: root.size;
+        height: root.size;
+        border-radius: root.size / 2;
+        background: @linear-gradient(180deg, Theme.gold-light 0%, Theme.gold 55%, Theme.gold-deep 100%);
+    }
+    Rectangle {
+        x: root.size * 0.34;
+        y: -root.size * 0.08;
+        width: root.size * 0.92;
+        height: root.size * 0.92;
+        border-radius: root.size * 0.46;
+        background: Theme.sea;
+    }
+    Path {
+        x: root.size * 0.30;
+        y: root.size * 0.36;
+        width: root.size * 0.30;
+        height: root.size * 0.30;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        fill: Theme.sea;
+        MoveTo { x: 20; y: 10; }
+        LineTo { x: 90; y: 50; }
+        LineTo { x: 20; y: 90; }
+        Close {}
+    }
+}
+
+// ---------- عناصر تحكم ----------
+export component GoldButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> busy: false;
+    callback clicked;
+    height: 54px;
+    border-radius: 14px;
+    background: root.enabled
+        ? @linear-gradient(180deg, Theme.gold-light 0%, Theme.gold 60%, Theme.gold-deep 100%)
+        : Theme.sea-card;
+    opacity: root.enabled ? 1 : 0.55;
+    Text {
+        text: root.busy ? "…" : root.label;
+        color: root.enabled ? Theme.on-gold : Theme.faint;
+        font-size: 17px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        enabled: root.enabled && !root.busy;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component GhostButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> selected: false;
+    callback clicked;
+    height: 50px;
+    border-radius: 14px;
+    background: root.selected ? Theme.gold.with-alpha(0.16) : Theme.sea-raised.with-alpha(0.85);
+    border-color: Theme.gold.with-alpha(root.selected ? 0.7 : 0.3);
+    border-width: 1px;
+    opacity: root.enabled ? 1 : 0.5;
+    Text {
+        text: root.label;
+        color: root.selected ? Theme.gold-light : Theme.ink;
+        font-size: 16px;
+        font-weight: root.selected ? 700 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// حقل نصي بمظهر الثيم (LineEdit القياسي لا يطابق «بحر موج»).
+// TODO(تحقق تابلت): لوحة مفاتيح أندرويد، اتجاه إدخال البريد (LTR
+// داخل حقل RTL)، وإظهار/إخفاء كلمة المرور — لا زر عين في البطاقة.
+export component SeaTextField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> password: false;
+    in property <bool> enabled: true;
+    in property <bool> ltr: false;
+    callback accepted;
+    callback edited;
+    height: 56px;
+    border-radius: 14px;
+    background: Theme.sea-card;
+    border-color: input.has-focus ? Theme.gold : Theme.gold.with-alpha(0.22);
+    border-width: 1px;
+    opacity: root.enabled ? 1 : 0.55;
+    if root.text == "": Text {
+        x: 18px;
+        width: parent.width - 36px;
+        text: root.placeholder;
+        color: Theme.faint;
+        font-size: 16px;
+        horizontal-alignment: root.ltr ? left : right;
+        vertical-alignment: center;
+    }
+    input := TextInput {
+        x: 18px;
+        width: parent.width - 36px;
+        height: parent.height;
+        text <=> root.text;
+        color: Theme.ink;
+        font-size: 17px;
+        horizontal-alignment: root.ltr ? left : right;
+        vertical-alignment: center;
+        input-type: root.password ? InputType.password : InputType.text;
+        enabled: root.enabled;
+        accepted => { root.accepted(); }
+        edited => { root.edited(); }
+    }
+}
+
+export component Chip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected: false;
+    callback clicked;
+    height: 44px;
+    border-radius: 22px;
+    background: root.selected ? Theme.gold : Theme.sea-card.with-alpha(0.9);
+    border-color: Theme.gold.with-alpha(root.selected ? 1 : 0.3);
+    border-width: 1px;
+    Text {
+        text: root.label;
+        color: root.selected ? Theme.on-gold : Theme.ink;
+        font-size: 16px;
+        font-weight: root.selected ? 700 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+export component ToggleSwitch inherits Rectangle {
+    in property <bool> on: false;
+    in property <bool> enabled: true;
+    callback toggled;
+    width: 56px;
+    height: 32px;
+    border-radius: 16px;
+    background: root.on ? Theme.gold : Theme.sea-card;
+    border-color: Theme.gold.with-alpha(0.4);
+    border-width: 1px;
+    opacity: root.enabled ? 1 : 0.5;
+    Rectangle {
+        // RTL: التشغيل نحو اليسار كما في مفاتيح أندرويد العربية.
+        x: root.on ? 4px : parent.width - 28px;
+        y: 4px;
+        width: 24px;
+        height: 24px;
+        border-radius: 12px;
+        background: root.on ? Theme.on-gold : Theme.muted;
+        animate x { duration: 160ms; easing: ease-out; }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        clicked => { root.toggled(); }
+    }
+}
+
+// عنوان قسم: يميناً، و«الكل ›» يساراً إن وُجد، وخط ذهبي صغير
+// تحت العنوان خلف مفتاح «خط ملوّن تحت عنوان الكتالوج» (بطاقة 05).
+export component SectionHeader inherits Rectangle {
+    in property <string> title;
+    in property <string> action-label: "";
+    in property <bool> gold-underline: false;
+    callback action-clicked;
+    height: 44px;
+    if root.action-label != "": Text {
+        x: 0;
+        width: 140px;
+        text: root.action-label;
+        color: Theme.gold;
+        font-size: 16px;
+        horizontal-alignment: left;
+        vertical-alignment: center;
+        TouchArea { clicked => { root.action-clicked(); } }
+    }
+    Text {
+        x: 140px;
+        width: parent.width - 140px;
+        text: root.title;
+        color: Theme.ink-strong;
+        font-size: 24px;
+        font-weight: 700;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.gold-underline: Rectangle {
+        x: parent.width - 56px;
+        y: parent.height - 4px;
+        width: 56px;
+        height: 3px;
+        border-radius: 2px;
+        background: Theme.gold;
+    }
+}
+
+// صف أفقي RTL: الأطفال يضعون أنفسهم بإحداثيات صريحة داخل محتوى
+// عرضه row-content-width (العنصر الأول عند أقصى اليمين)، والتمرير
+// يبدأ من اليمين. Flickable يتولى السحب وتمييزه عن النقر.
+// TODO(تحقق تابلت): إشارة viewport-x الابتدائية وسلاسة السحب؛
+// إن انعكست على الجهاز يُضبط هنا في مكان واحد.
+export component RtlRow inherits Flickable {
+    in property <length> row-content-width;
+    content-width: max(root.width, root.row-content-width);
+    content-height: root.height;
+    interactive: root.row-content-width > root.width;
+    init => {
+        root.content-x = min(0px, root.width - root.row-content-width);
+    }
+    @children
+}
+
+// بوستر كتالوج: زوايا 16، شارة تقييم أعلى اليمين (بطاقتا 05/06).
+// العرض الافتراضي 140 (نمط البطاقات بالمعاينة في بطاقة 06).
+export component PosterCard inherits Rectangle {
+    in property <PosterItem> item;
+    in property <length> card-width: 140px;
+    callback clicked(string);
+    width: root.card-width;
+    height: root.card-width * 1.5 + 44px;
+    if root.item.rank > 0: Text {
+        // «أفضل 10 بالأرقام»: رقم كبير خلف البوستر (مفتاح Luxo).
+        x: -34px;
+        y: root.card-width * 0.88;
+        text: root.item.rank;
+        color: Theme.gold.with-alpha(0.35);
+        font-size: 92px;
+        font-weight: 800;
+    }
+    Rectangle {
+        x: 0; y: 0;
+        width: root.card-width;
+        height: root.card-width * 1.5;
+        border-radius: 16px;
+        clip: true;
+        background: Theme.sea-card;
+        border-color: Theme.gold.with-alpha(0.14);
+        border-width: 1px;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.item.poster;
+            image-fit: cover;
+        }
+        if root.item.rating-text != "": Rectangle {
+            x: parent.width - self.width - 8px;
+            y: 8px;
+            width: rating-text.preferred-width + 16px;
+            height: 26px;
+            border-radius: 13px;
+            background: Theme.sea.with-alpha(0.78);
+            rating-text := Text {
+                text: "★ " + root.item.rating-text;
+                color: Theme.gold-light;
+                font-size: 13px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+    Text {
+        y: root.card-width * 1.5 + 6px;
+        width: root.card-width;
+        text: root.item.title;
+        color: Theme.ink;
+        font-size: 15px;
+        horizontal-alignment: right;
+        overflow: elide;
+    }
+    Text {
+        y: root.card-width * 1.5 + 26px;
+        width: root.card-width;
+        text: root.item.year-text;
+        color: Theme.faint;
+        font-size: 13px;
+        horizontal-alignment: right;
+        overflow: elide;
+    }
+    TouchArea { clicked => { root.clicked(root.item.id); } }
+}
+
+// هيكل تحميل بنفس تخطيط الصف (HomeSkeletonLoading — بطاقة 06).
+export component PosterSkeleton inherits Rectangle {
+    in property <length> card-width: 140px;
+    width: root.card-width;
+    height: root.card-width * 1.5 + 44px;
+    property <float> pulse: 0.35;
+    init => { pulse = 0.7; }
+    animate pulse {
+        duration: 900ms;
+        iteration-count: -1;
+        direction: alternate;
+        easing: ease-in-out;
+    }
+    Rectangle {
+        x: 0; y: 0;
+        width: root.card-width;
+        height: root.card-width * 1.5;
+        border-radius: 16px;
+        background: Theme.sea-card.with-alpha(root.pulse);
+    }
+    Rectangle {
+        y: root.card-width * 1.5 + 8px;
+        x: root.card-width * 0.25;
+        width: root.card-width * 0.75;
+        height: 14px;
+        border-radius: 7px;
+        background: Theme.sea-card.with-alpha(root.pulse);
+    }
+}
