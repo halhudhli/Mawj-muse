@@ -1,6 +1,7 @@
 //! ربط الواجهة: شاشة المرحلة 0 الأولى بثيم بحر موج وشاشة البداية،
 //! مع معلومات البناء وقارئ سبب الإغلاق (بطاقتا theme-sea وdiagnostics).
 
+mod auth_ui;
 mod data_ui;
 mod jni_player;
 mod player_ui;
@@ -29,6 +30,7 @@ fn build_info_text(diag: &core_store::Diagnostics) -> String {
 fn run(diag: core_store::Diagnostics, data_dir: std::path::PathBuf) -> Result<(), slint::PlatformError> {
     let ui = MainWindow::new()?;
     player_ui::bind(&ui);
+    auth_ui::bind(&ui, data_dir.clone());
     data_ui::bind(&ui, data_dir);
     ui.set_build_info(build_info_text(&diag).into());
     let summary = diag.exit_summary();

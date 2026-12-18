@@ -742,7 +742,13 @@ pub mod simkl {
 pub mod gemini {
     use super::{json_escape, post_json, Json, RequestSpec, Secret};
 
-    pub const DEFAULT_MODEL: &str = "gemini-2.5-flash";
+    pub const DEFAULT_MODEL: &str = "gemini-3.5-flash-lite";
+    pub const MODEL_CHAIN: &[&str] = &[
+        "gemini-3.5-flash-lite",
+        "gemini-flash-lite-latest",
+        "gemini-flash-latest",
+        "gemini-2.5-flash-lite",
+    ];
     pub const ENABLED_BY_DEFAULT: bool = false;
 
     #[derive(Debug, Clone, PartialEq, Eq)]

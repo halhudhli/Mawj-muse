@@ -1,0 +1,181 @@
+//! الحساب والمزامنة (بطاقة تحقق موج 28fa0ca).
+//!
+//! الخادم Supabase على api.nuvio.tv بمفتاح منشور (publishable)
+//! كما في موج؛ مسارات REST القياسية لـSupabase (غير حرفية في
+//! كود موج، موثقة في بطاقة التحقق). الجلسة تُحفظ في مجلد
+//! التطبيق الخاص، و«المتابعة بدون حساب» محلية كما في موج.
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use core_addons::json::Json;
+use slint::ComponentHandle;
+
+use crate::{AuthState, MainWindow, Phase1Nav, Phase1Screen};
+
+const BASE: &str = "https://api.nuvio.tv";
+// المفتاح المنشور الافتراضي من موج (publishable، ليس سراً).
+const PUBLISHABLE: &str = concat!(
+    "sb_publishable_",
+    include_str!("publishable_key.txt")
+);
+
+static SESSION: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+fn session_path(dir: &PathBuf) -> PathBuf {
+    dir.join("session.txt")
+}
+
+fn save_session(dir: &PathBuf, access: &str, refresh: &str) {
+    let _ = std::fs::create_dir_all(dir);
+    let _ = std::fs::write(session_path(dir), format!("{access}\n{refresh}"));
+    *SESSION.lock().unwrap() = Some((access.to_owned(), refresh.to_owned()));
+}
+
+pub fn access_token() -> Option<String> {
+    SESSION.lock().unwrap().as_ref().map(|s| s.0.clone())
+}
+
+fn auth_request(path: &str, email: &str, password: &str) -> Result<(String, String), String> {
+    let body = format!(
+        "{{\"email\":\"{}\",\"password\":\"{}\"}}",
+        core_services::json_escape(email),
+        core_services::json_escape(password)
+    );
+    let url = format!("{BASE}{path}");
+    let text = core_net::post_json(
+        &url,
+        &body,
+        &[
+            ("apikey", PUBLISHABLE),
+            ("Authorization", &format!("Bearer {PUBLISHABLE}")),
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    let root = Json::parse(&text).map_err(|e| e.to_string())?;
+    let access = root
+        .get("access_token")
+        .and_then(Json::as_str)
+        .ok_or_else(|| "رد بلا رمز جلسة".to_owned())?
+        .to_owned();
+    let refresh = root
+        .get("refresh_token")
+        .and_then(Json::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    Ok((access, refresh))
+}
+
+/// سحب إضافات الملف 1 من المزامنة (جدول addons) وإرجاع روابطها.
+pub fn pull_addon_urls() -> Vec<(bool, String)> {
+    let Some(access) = access_token() else {
+        return Vec::new();
+    };
+    let url = format!("{BASE}/rest/v1/addons?profile_id=eq.1&order=sort_order.asc&select=url,enabled");
+    let Ok(text) = core_net::get_text_headers(
+        &url,
+        &[
+            ("apikey", PUBLISHABLE),
+            ("Authorization", &format!("Bearer {access}")),
+        ],
+    ) else {
+        return Vec::new();
+    };
+    let Ok(root) = Json::parse(&text) else {
+        return Vec::new();
+    };
+    root.as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let url = item.get("url").and_then(Json::as_str)?.to_owned();
+                    let enabled = item
+                        .get("enabled")
+                        .and_then(Json::as_bool)
+                        .unwrap_or(true);
+                    Some((enabled, url))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
+    // استعادة جلسة محفوظة.
+    if let Ok(text) = std::fs::read_to_string(session_path(&data_dir)) {
+        let mut lines = text.lines();
+        if let (Some(access), Some(refresh)) = (lines.next(), lines.next()) {
+            if !access.is_empty() {
+                *SESSION.lock().unwrap() =
+                    Some((access.to_owned(), refresh.to_owned()));
+            }
+        }
+    }
+
+    let weak = ui.as_weak();
+    let dir = data_dir.clone();
+    ui.global::<AuthState>()
+        .on_sign_in(move |email, password| {
+            run_auth(weak.clone(), dir.clone(), email.to_string(), password.to_string(), false);
+        });
+
+    let weak = ui.as_weak();
+    let dir = data_dir.clone();
+    ui.global::<AuthState>()
+        .on_create_account(move |email, password| {
+            run_auth(weak.clone(), dir.clone(), email.to_string(), password.to_string(), true);
+        });
+
+    let weak = ui.as_weak();
+    ui.global::<AuthState>().on_toggle_sign_up_mode(move || {
+        if let Some(ui) = weak.upgrade() {
+            let state = ui.global::<AuthState>();
+            state.set_sign_up_mode(!state.get_sign_up_mode());
+            state.set_error_text("".into());
+        }
+    });
+}
+
+fn run_auth(
+    weak: slint::Weak<MainWindow>,
+    dir: PathBuf,
+    email: String,
+    password: String,
+    sign_up: bool,
+) {
+    if let Some(ui) = weak.upgrade() {
+        ui.global::<AuthState>().set_busy(true);
+    }
+    std::thread::spawn(move || {
+        let path = if sign_up {
+            "/auth/v1/signup"
+        } else {
+            "/auth/v1/token?grant_type=password"
+        };
+        let result = auth_request(path, &email, &password);
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak.upgrade() {
+                let state = ui.global::<AuthState>();
+                state.set_busy(false);
+                match result {
+                    Ok((access, refresh)) => {
+                        save_session(&dir, &access, &refresh);
+                        state.set_error_text("".into());
+                        state.set_password("".into());
+                        ui.global::<Phase1Nav>().set_screen(Phase1Screen::Home);
+                    }
+                    Err(msg) => {
+                        // نص موج الحرفي عند الفشل، والتفاصيل للتشخيص.
+                        let label = if sign_up {
+                            "فشل إنشاء الحساب"
+                        } else {
+                            "فشل تسجيل الدخول"
+                        };
+                        state.set_error_text(format!("{label}: {msg}").into());
+                    }
+                }
+            }
+        });
+    });
+}

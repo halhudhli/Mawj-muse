@@ -273,7 +273,22 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
         let dir = data_dir.clone();
         let weak = ui.as_weak();
         std::thread::spawn(move || {
-            for (enabled, url) in load_saved(&dir) {
+            let mut saved = load_saved(&dir);
+            if saved.is_empty() {
+                // افتراضيات موج: Cinemeta تُزرع مرة، وOpenSubtitles
+                // v3 Pro عربي دائماً (بطاقة تحقق موج).
+                saved = vec![
+                    (true, "https://v3-cinemeta.strem.io/manifest.json".to_owned()),
+                    (true, "https://opensubtitlesv3-pro.dexter21767.com/eyJsYW5ncyI6WyJhcmFiaWMiXSwic291cmNlIjoiYWxsIiwiYWlUcmFuc2xhdGVkIjp0cnVlLCJhdXRvQWRqdXN0bWVudCI6ZmFsc2V9/manifest.json".to_owned()),
+                ];
+            }
+            // مزامنة: إضافات الحساب إن وُجدت جلسة.
+            for item in crate::auth_ui::pull_addon_urls() {
+                if !saved.iter().any(|(_, u)| u == &item.1) {
+                    saved.push(item);
+                }
+            }
+            for (enabled, url) in saved {
                 let Ok(endpoint) = AddonEndpoint::normalize(&url) else {
                     continue;
                 };
