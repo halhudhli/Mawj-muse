@@ -9,7 +9,7 @@ ABI="${MAWJ_MPV_ABI:-arm64-v8a}"
 JNILIBS_DIR="${MAWJ_JNILIBS_DIR:-build/rust-jniLibs}"
 DEST="android/app/${JNILIBS_DIR}/${ABI}"
 mkdir -p "$DEST" /tmp/mpv-aar
-curl -sL -o /tmp/libmpv.aar "$MPV_AAR_URL"
+curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors -o /tmp/libmpv.aar "$MPV_AAR_URL"
 echo "${MPV_AAR_SHA256}  /tmp/libmpv.aar" | sha256sum -c -
 unzip -qo /tmp/libmpv.aar "jni/${ABI}/*" -d /tmp/mpv-aar
 for so in /tmp/mpv-aar/jni/"${ABI}"/*.so; do
