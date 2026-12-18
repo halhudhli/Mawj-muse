@@ -1,0 +1,11 @@
+[package]
+name = "core-addons"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# بلا تبعيات: repo الحالي صفر تبعيات في core-model/core-store،
+# فكُتب محلّل JSON صغير (src/json.rs) بدل serde_json.
+# إن تقرر لاحقاً اعتماد serde/serde_json لبقية التطبيق،
+# تُستبدل طبقة json.rs وحدها وتبقى الأنواع العامة كما هي.
+[dependencies]
