@@ -1,0 +1,11 @@
+[package]
+name = "core-settings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# محلّل JSON من repo كما هو (لم يُنسخ ولم يُعدّل)؛ repo صفر
+# تبعيات خارجية في كريتات core فلا serde_json هنا.
+# عند الدمج في repo يصير المسار "../core-addons".
+core-addons = { path = "../core-addons" }
