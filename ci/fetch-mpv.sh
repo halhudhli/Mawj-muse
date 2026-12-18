@@ -9,7 +9,14 @@ ABI="${MAWJ_MPV_ABI:-arm64-v8a}"
 JNILIBS_DIR="${MAWJ_JNILIBS_DIR:-build/rust-jniLibs}"
 DEST="android/app/${JNILIBS_DIR}/${ABI}"
 mkdir -p "$DEST" /tmp/mpv-aar
-curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors -o /tmp/libmpv.aar "$MPV_AAR_URL"
+# مرايا Maven Central احتياطاً عند حد المعدل (429) على repo1.
+MPV_PATH="${MPV_AAR_URL#https://repo1.maven.org/maven2/}"
+ok=""
+for base in "https://repo1.maven.org/maven2" "https://repo.maven.apache.org/maven2" "https://maven-central.storage-download.googleapis.com/maven2"; do
+  if curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors -o /tmp/libmpv.aar "$base/$MPV_PATH"; then ok=1; break; fi
+  echo "::warning::فشل تنزيل mpv من $base، تُجرَّب مرآة أخرى"
+done
+[ -n "$ok" ] || { echo "::error::تعذّر تنزيل libmpv من كل مرايا Maven Central"; exit 1; }
 echo "${MPV_AAR_SHA256}  /tmp/libmpv.aar" | sha256sum -c -
 unzip -qo /tmp/libmpv.aar "jni/${ABI}/*" -d /tmp/mpv-aar
 for so in /tmp/mpv-aar/jni/"${ABI}"/*.so; do
