@@ -1,0 +1,52 @@
+// مجمّع المراحل 2 و3 و6: صفحة العمل، المصادر، المكتبة، البحث،
+// البث المباشر. عند الدمج يستورد main.slint هذا الملف ويعيد
+// تصدير الكل حتى يولّد slint::include_modules!() الأنواع لـRust.
+// التنقل الفعلي (شريط جانبي/رجوع) يملكه Rust مع Phase1Nav؛
+// Phase23Shell هنا مبدّل شاشات بلا شريط للمعاينة والدمج الأول.
+// TODO(دمج): أي الشاشات تُعرض مع الشريط الجانبي (المكتبة/البحث/
+// البث؟) وأيها بلا (العمل/المصادر بلا شريط في HTML) يُحسم مع
+// هيكل التنقل الكامل، وتبويب البث خلف «إظهار البث المباشر في
+// التنقل».
+import { Theme } from "theme.slint";
+import { DetailsPage } from "details.slint";
+import { StreamsPage } from "streams.slint";
+import { LibraryPage } from "library.slint";
+import { SearchPage } from "search.slint";
+import { LiveTvPage } from "livetv.slint";
+
+export { DetailsState, DetailsPage, EpisodePoint, BestEpisode, EpisodeItem, CompanyItem, CastItem, MediaChip, ExtraRow } from "details.slint";
+export { StreamsState, StreamsPage, SourceItem, SourceGroup } from "streams.slint";
+export { LibraryState, LibraryPage, PosterGrid, TideDay, TideEntry } from "library.slint";
+export { SearchState, SearchPage, DescribeItem } from "search.slint";
+export { LiveTvState, LiveTvPage, LiveChannelsPanel, ChannelItem, EpgProgramme } from "livetv.slint";
+export { StringsPhase23 } from "strings-phase23.slint";
+
+export enum Phase23Screen { details, streams, library, search, livetv }
+
+export global Phase23Nav {
+    in-out property <Phase23Screen> screen: Phase23Screen.details;
+}
+
+export component Phase23Shell inherits Rectangle {
+    background: Theme.sea;
+    if Phase23Nav.screen == Phase23Screen.details: DetailsPage {
+        width: parent.width;
+        height: parent.height;
+    }
+    if Phase23Nav.screen == Phase23Screen.streams: StreamsPage {
+        width: parent.width;
+        height: parent.height;
+    }
+    if Phase23Nav.screen == Phase23Screen.library: LibraryPage {
+        width: parent.width;
+        height: parent.height;
+    }
+    if Phase23Nav.screen == Phase23Screen.search: SearchPage {
+        width: parent.width;
+        height: parent.height;
+    }
+    if Phase23Nav.screen == Phase23Screen.livetv: LiveTvPage {
+        width: parent.width;
+        height: parent.height;
+    }
+}
