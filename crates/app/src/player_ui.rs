@@ -120,7 +120,6 @@ pub fn bind(ui: &MainWindow) {
         // الدمج أو تُوضع يدوياً للتجربة؛ انظر README الدمج).
         jni_player::set_video_visible(true);
         let path = format!("{}/sample.mp4", jni_player::files_dir());
-        let _ = &weak;
         jni_player::play_source(
             &path,
             0.0,
