@@ -160,6 +160,94 @@ fn json_str(value: Option<&Json>) -> Option<String> {
     value.and_then(Json::as_nonempty_str).map(str::to_owned)
 }
 
+// ------------------------------------------------- OAuth (جهاز/رمز)
+//
+// لا أسرار مدمجة أبداً: client_id (وclient_secret إن احتاجته
+// الخدمة/تسجيل المستخدم) يدخلهما المستخدم ويُحفظان في الحفظ
+// الآمن بالطبقة الأعلى، ويُمران هنا كـSecret فقط. النهايات
+// والأجسام من وثائق الخدمتين العامة (تحقق 2026-12-18):
+// Trakt: auth.trakt.tv/oauth/device/code و.../device/token
+// و.../oauth/token للتجديد؛ Simkl V2: api.simkl.com/oauth2/
+// device و/oauth2/token، وV1 PIN: GET /oauth/pin[/{code}].
+// موج الأساسي: بطاقة verify-mawj لا توثق تدفق OAuth لهما
+// (Trakt/Simkl مزوّدا تقدم فقط)، فلا ادعاء مطابقة هنا.
+
+/// رموز OAuth مستلمة؛ Debug مقنّع عبر Secret.
+#[derive(Clone, PartialEq)]
+pub struct OAuthTokens {
+    pub access_token: Secret,
+    pub refresh_token: Option<Secret>,
+    /// صلاحية رمز الوصول بالثواني كما أرسلتها الخدمة.
+    pub expires_in_secs: Option<i64>,
+    pub scope: Option<String>,
+}
+
+impl std::fmt::Debug for OAuthTokens {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OAuthTokens")
+            .field("access_token", &self.access_token)
+            .field("refresh_token", &self.refresh_token)
+            .field("expires_in_secs", &self.expires_in_secs)
+            .field("scope", &self.scope)
+            .finish()
+    }
+}
+
+/// تحليل رد رموز قياسي (Trakt وSimkl V2 وV1 PIN الناجح):
+/// access_token إلزامي، والباقي اختياري دفاعياً.
+pub fn parse_oauth_tokens(root: &Json) -> Option<OAuthTokens> {
+    Some(OAuthTokens {
+        access_token: Secret::new(&json_str(root.get("access_token"))?),
+        refresh_token: json_str(root.get("refresh_token")).map(|t| Secret::new(&t)),
+        expires_in_secs: json_i64(root.get("expires_in")).filter(|s| *s > 0),
+        scope: json_str(root.get("scope")),
+    })
+}
+
+/// رمز جهاز للعرض على المستخدم والاستطلاع به؛ device_code
+/// سر استطلاع لا يُعرض ولا يُسجَّل (Debug مقنّع).
+#[derive(Clone, PartialEq)]
+pub struct DeviceCode {
+    pub device_code: Secret,
+    pub user_code: String,
+    pub verification_url: String,
+    /// رابط مكتمل بالرمز مدمجاً إن أرسلته الخدمة (Simkl V2).
+    pub verification_url_complete: Option<String>,
+    pub expires_in_secs: i64,
+    pub interval_secs: i64,
+}
+
+impl std::fmt::Debug for DeviceCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeviceCode")
+            .field("device_code", &self.device_code)
+            .field("user_code", &self.user_code)
+            .field("verification_url", &self.verification_url)
+            .field("expires_in_secs", &self.expires_in_secs)
+            .field("interval_secs", &self.interval_secs)
+            .finish()
+    }
+}
+
+/// تحليل رد بدء تدفق جهاز (Trakt/Simkl V2/V1): يقبل
+/// verification_url وverification_uri معاً، وقيم افتراضية
+/// حذرة للمهلة/الفاصل إن غابت (900/5 كما توثق الخدمتان).
+pub fn parse_device_code(root: &Json) -> Option<DeviceCode> {
+    Some(DeviceCode {
+        device_code: Secret::new(&json_str(root.get("device_code"))?),
+        user_code: json_str(root.get("user_code"))?,
+        verification_url: json_str(root.get("verification_url"))
+            .or_else(|| json_str(root.get("verification_uri")))?,
+        verification_url_complete: json_str(root.get("verification_uri_complete")),
+        expires_in_secs: json_i64(root.get("expires_in"))
+            .filter(|s| *s > 0)
+            .unwrap_or(900),
+        interval_secs: json_i64(root.get("interval"))
+            .filter(|s| *s > 0)
+            .unwrap_or(5),
+    })
+}
+
 // ---------------------------------------------------------------- TMDB
 
 pub mod tmdb {
@@ -966,6 +1054,109 @@ pub mod trakt {
             ..MediaIds::default()
         }
     }
+
+    // --- OAuth جهاز (وثائق Trakt العامة، تحقق 2026-12-18) ---
+    // كل مسارات OAuth على auth.trakt.tv لا api.trakt.tv.
+    // client_secret مهمل رسمياً لتسجيل دخول المستخدم واختياري
+    // في الأجسام؛ يُرسل فقط إن أدخله المستخدم وحفظه (تسجيلات
+    // قديمة قد تتوقعه)، ولا يُدمج في الكود أبداً.
+
+    pub const AUTH_BASE: &str = "https://auth.trakt.tv";
+    /// redirect_uri التقليدي لتطبيقات الجهاز؛ يُرسل مع التجديد
+    /// كما في وثائق/عملاء Trakt التاريخيين (قد يلزم أن يطابق
+    /// تسجيل تطبيق المستخدم؛ غير مؤكد للمسار الجديد).
+    pub const DEVICE_REDIRECT_URI: &str = "urn:ietf:wg:oauth:2.0:oob";
+
+    fn oauth_post(path: &str, body: String, client_id: &Secret) -> RequestSpec {
+        RequestSpec {
+            method: HttpMethod::Post,
+            url: format!("{AUTH_BASE}{path}"),
+            headers: headers(client_id, None),
+            body: Some(body),
+        }
+    }
+
+    fn secret_field(name: &str, secret: Option<&Secret>) -> String {
+        match secret.filter(|s| !s.is_empty()) {
+            Some(secret) => format!(",\"{name}\":\"{}\"", json_escape(secret.expose())),
+            None => String::new(),
+        }
+    }
+
+    /// بدء تدفق الجهاز: يعيد device/user code ورابط التحقق.
+    pub fn device_code_request(client_id: &Secret) -> RequestSpec {
+        oauth_post(
+            "/oauth/device/code",
+            format!(
+                "{{\"client_id\":\"{}\"}}",
+                json_escape(client_id.expose())
+            ),
+            client_id,
+        )
+    }
+
+    /// استطلاع رمز الجهاز؛ النجاح 200 برموز، والانتظار 400.
+    pub fn device_token_request(
+        device_code: &Secret,
+        client_id: &Secret,
+        client_secret: Option<&Secret>,
+    ) -> RequestSpec {
+        oauth_post(
+            "/oauth/device/token",
+            format!(
+                "{{\"code\":\"{}\",\"client_id\":\"{}\"{}}}",
+                json_escape(device_code.expose()),
+                json_escape(client_id.expose()),
+                secret_field("client_secret", client_secret)
+            ),
+            client_id,
+        )
+    }
+
+    /// تجديد رمز الوصول؛ refresh أحادي الاستعمال عند Trakt:
+    /// الرد يحمل refresh جديداً يجب أن يحل محل المحفوظ فوراً.
+    pub fn refresh_request(
+        refresh_token: &Secret,
+        client_id: &Secret,
+        client_secret: Option<&Secret>,
+    ) -> RequestSpec {
+        oauth_post(
+            "/oauth/token",
+            format!(
+                "{{\"refresh_token\":\"{}\",\"client_id\":\"{}\",\
+                 \"grant_type\":\"refresh_token\",\
+                 \"redirect_uri\":\"{DEVICE_REDIRECT_URI}\"{}}}",
+                json_escape(refresh_token.expose()),
+                json_escape(client_id.expose()),
+                secret_field("client_secret", client_secret)
+            ),
+            client_id,
+        )
+    }
+
+    /// تصنيف رمز HTTP لاستطلاع الجهاز كما توثقه Trakt.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum DevicePollStatus {
+        Pending,
+        SlowDown,
+        Expired,
+        Denied,
+        AlreadyUsed,
+        InvalidCode,
+        Other(u16),
+    }
+
+    pub fn classify_device_poll_status(code: u16) -> DevicePollStatus {
+        match code {
+            400 => DevicePollStatus::Pending,
+            429 => DevicePollStatus::SlowDown,
+            410 => DevicePollStatus::Expired,
+            418 => DevicePollStatus::Denied,
+            409 => DevicePollStatus::AlreadyUsed,
+            404 => DevicePollStatus::InvalidCode,
+            other => DevicePollStatus::Other(other),
+        }
+    }
 }
 
 // --------------------------------------------------------------- Simkl
@@ -1173,6 +1364,108 @@ pub mod simkl {
             mal: json_i64(ids.get("mal")),
             ..MediaIds::default()
         }
+    }
+
+    // --- OAuth جهاز (وثائق Simkl العامة، تحقق 2026-12-18) ---
+    // تسجيل المستخدم إما AUTH V2 (RFC 8628، refresh منزلق
+    // 180 يوماً، وصول 7 أيام) أو V1 PIN (بلا refresh، رمز
+    // طويل العمر ~5 سنوات، إيقاف V1 متوقع ~أبريل 2027)؛
+    // التسجيل الواحد لا يعمل على المسارين، فالطبقة الأعلى
+    // تجرّب V2 ثم تتراجع إلى PIN عند رفض التسجيل. لا سر
+    // مدمجاً: client_secret اختياري لتسجيلات الخادم فقط
+    // ويُرسل إن أدخله المستخدم. نطاق الكتابة إلزامي صراحة
+    // وإلا جاء الرمز قراءة فقط وفشل scrobble لاحقاً.
+    pub const OAUTH_SCOPE: &str = "media:read media:write";
+
+    fn secret_field(name: &str, secret: Option<&Secret>) -> String {
+        match secret.filter(|s| !s.is_empty()) {
+            Some(secret) => format!(",\"{name}\":\"{}\"", json_escape(secret.expose())),
+            None => String::new(),
+        }
+    }
+
+    /// بدء جهاز V2: POST /oauth2/device (JSON مقبول كما في
+    /// /oauth2/token الموثق؛ افتراض موثّق لنهاية الجهاز).
+    pub fn device_code_request(client_id: &Secret) -> RequestSpec {
+        post_json(
+            format!("{API_BASE}/oauth2/device"),
+            format!(
+                "{{\"client_id\":\"{}\",\"scope\":\"{OAUTH_SCOPE}\"}}",
+                json_escape(client_id.expose())
+            ),
+        )
+    }
+
+    /// استطلاع جهاز V2 عند /oauth2/token بمنحة device_code؛
+    /// الانتظار/الإبطاء/الانتهاء كلها 400 بجسم error لا يصلنا
+    /// عبر core-net (رمز HTTP فقط)، فالمهلة هي الحكم.
+    pub fn device_token_request(
+        device_code: &Secret,
+        client_id: &Secret,
+        client_secret: Option<&Secret>,
+    ) -> RequestSpec {
+        post_json(
+            format!("{API_BASE}/oauth2/token"),
+            format!(
+                "{{\"grant_type\":\"urn:ietf:params:oauth:grant-type:device_code\",\
+                 \"device_code\":\"{}\",\"client_id\":\"{}\"{}}}",
+                json_escape(device_code.expose()),
+                json_escape(client_id.expose()),
+                secret_field("client_secret", client_secret)
+            ),
+        )
+    }
+
+    /// تجديد V2؛ refresh نفسه يُعاد بنافذة منزلقة، ورمز
+    /// الوصول السابق يبطل فور نجاح التجديد.
+    pub fn refresh_request(
+        refresh_token: &Secret,
+        client_id: &Secret,
+        client_secret: Option<&Secret>,
+    ) -> RequestSpec {
+        post_json(
+            format!("{API_BASE}/oauth2/token"),
+            format!(
+                "{{\"grant_type\":\"refresh_token\",\"refresh_token\":\"{}\",\
+                 \"client_id\":\"{}\"{}}}",
+                json_escape(refresh_token.expose()),
+                json_escape(client_id.expose()),
+                secret_field("client_secret", client_secret)
+            ),
+        )
+    }
+
+    /// بدء PIN لـV1: GET /oauth/pin?client_id=… (بلا سر).
+    pub fn pin_code_request(client_id: &Secret) -> RequestSpec {
+        get(with_client("/oauth/pin", client_id))
+    }
+
+    /// استطلاع PIN لـV1 برمز المستخدم نفسه.
+    pub fn pin_poll_request(user_code: &str, client_id: &Secret) -> RequestSpec {
+        get(with_client(
+            &format!("/oauth/pin/{}", percent_encode(user_code)),
+            client_id,
+        ))
+    }
+
+    /// نتيجة استطلاع PIN دفاعية الصيغة: رمز وصول = نجاح؛
+    /// رد يحمل device_code = الرمز الأصلي ذهب (انتهى/استُهلك،
+    /// كما تحذّر الوثائق)؛ غير ذلك انتظار.
+    #[derive(Debug, Clone, PartialEq)]
+    pub enum PinPoll {
+        Authorized(OAuthTokens),
+        Pending,
+        Gone,
+    }
+
+    pub fn parse_pin_poll(root: &Json) -> PinPoll {
+        if let Some(tokens) = parse_oauth_tokens(root) {
+            return PinPoll::Authorized(tokens);
+        }
+        if root.get("device_code").is_some() && root.get("user_code").is_some() {
+            return PinPoll::Gone;
+        }
+        PinPoll::Pending
     }
 }
 
@@ -1476,5 +1769,117 @@ mod tests {
         );
         let item = Json::parse(r#"{"ids":{"simkl":7,"mal":9}}"#).expect("JSON صالح");
         assert_eq!(simkl::parse_ids(&item).mal, Some(9));
+    }
+
+    #[test]
+    fn oauth_device_and_token_parsing() {
+        let root = Json::parse(
+            r#"{"device_code":"dc-secret","user_code":"ABCD1234",
+            "verification_url":"https://auth.trakt.tv/activate",
+            "expires_in":600,"interval":5}"#,
+        )
+        .expect("JSON صالح");
+        let code = parse_device_code(&root).expect("رمز جهاز");
+        assert_eq!(code.user_code, "ABCD1234");
+        assert_eq!(code.interval_secs, 5);
+        assert!(!format!("{code:?}").contains("dc-secret"));
+        // Simkl V2: verification_uri + complete.
+        let root = Json::parse(
+            r#"{"device_code":"dc","user_code":"BDWP-HQPK",
+            "verification_uri":"https://simkl.com/pin",
+            "verification_uri_complete":"https://simkl.com/pin?user_code=BDWP-HQPK",
+            "expires_in":900,"interval":5}"#,
+        )
+        .expect("JSON صالح");
+        let code = parse_device_code(&root).expect("رمز جهاز");
+        assert_eq!(code.verification_url, "https://simkl.com/pin");
+        assert!(code.verification_url_complete.is_some());
+        let root = Json::parse(
+            r#"{"access_token":"at-secret","refresh_token":"rt-secret",
+            "expires_in":604800,"scope":"media:read media:write"}"#,
+        )
+        .expect("JSON صالح");
+        let tokens = parse_oauth_tokens(&root).expect("رموز");
+        assert_eq!(tokens.expires_in_secs, Some(604800));
+        assert!(!format!("{tokens:?}").contains("at-secret"));
+        assert!(parse_oauth_tokens(&Json::parse("{}").unwrap()).is_none());
+    }
+
+    #[test]
+    fn oauth_request_bodies_carry_user_secrets_only() {
+        let client = Secret::new("user-client-id");
+        let spec = trakt::device_code_request(&client);
+        assert_eq!(spec.url, "https://auth.trakt.tv/oauth/device/code");
+        let body = Json::parse(spec.body.as_deref().unwrap()).unwrap();
+        assert_eq!(
+            body.get("client_id").and_then(Json::as_str),
+            Some("user-client-id")
+        );
+        // بلا سر محفوظ: لا حقل client_secret أصلاً.
+        let device = Secret::new("dc");
+        let spec = trakt::device_token_request(&device, &client, None);
+        assert!(!spec.body.as_deref().unwrap().contains("client_secret"));
+        let user_secret = Secret::new("user-secret");
+        let spec = trakt::refresh_request(
+            &Secret::new("rt"),
+            &client,
+            Some(&user_secret),
+        );
+        let body = Json::parse(spec.body.as_deref().unwrap()).unwrap();
+        assert_eq!(
+            body.get("grant_type").and_then(Json::as_str),
+            Some("refresh_token")
+        );
+        assert_eq!(
+            body.get("client_secret").and_then(Json::as_str),
+            Some("user-secret")
+        );
+        assert_eq!(
+            trakt::classify_device_poll_status(418),
+            trakt::DevicePollStatus::Denied
+        );
+        assert_eq!(
+            trakt::classify_device_poll_status(400),
+            trakt::DevicePollStatus::Pending
+        );
+        let spec = simkl::device_code_request(&client);
+        assert_eq!(spec.url, "https://api.simkl.com/oauth2/device");
+        let body = Json::parse(spec.body.as_deref().unwrap()).unwrap();
+        assert_eq!(
+            body.get("scope").and_then(Json::as_str),
+            Some("media:read media:write")
+        );
+        let spec = simkl::device_token_request(&device, &client, None);
+        let body = Json::parse(spec.body.as_deref().unwrap()).unwrap();
+        assert_eq!(
+            body.get("grant_type").and_then(Json::as_str),
+            Some("urn:ietf:params:oauth:grant-type:device_code")
+        );
+        assert!(simkl::pin_code_request(&client)
+            .url
+            .contains("/oauth/pin?client_id=user-client-id"));
+        assert!(simkl::pin_poll_request("ABCDE", &client)
+            .url
+            .contains("/oauth/pin/ABCDE?client_id="));
+    }
+
+    #[test]
+    fn simkl_pin_poll_shapes() {
+        let pending = Json::parse(r#"{"result":"KO"}"#).unwrap();
+        assert_eq!(simkl::parse_pin_poll(&pending), simkl::PinPoll::Pending);
+        let gone = Json::parse(
+            r#"{"device_code":"DEVICE_CODE","user_code":"FGHIJ",
+            "verification_uri":"https://simkl.com/pin","expires_in":900,"interval":5}"#,
+        )
+        .unwrap();
+        assert_eq!(simkl::parse_pin_poll(&gone), simkl::PinPoll::Gone);
+        let ok = Json::parse(r#"{"result":"OK","access_token":"at"}"#).unwrap();
+        match simkl::parse_pin_poll(&ok) {
+            simkl::PinPoll::Authorized(tokens) => {
+                assert_eq!(tokens.access_token.expose(), "at");
+                assert!(tokens.refresh_token.is_none());
+            }
+            other => panic!("متوقع نجاح: {other:?}"),
+        }
     }
 }
