@@ -23,6 +23,8 @@ SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
 yes | "$SDKMANAGER" --licenses >/dev/null || true
 "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "platforms;android-${SDK_PLATFORM}" "platforms;android-35" "build-tools;${BUILD_TOOLS_VERSION}" "ndk;${NDK_VERSION}"
 ls "$ANDROID_HOME/platforms"
+export ANDROID_JAR="$ANDROID_HOME/platforms/android-${SDK_PLATFORM}/android.jar"
+ls -l "$ANDROID_JAR"
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/${NDK_VERSION}"
 export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
 echo "::endgroup::"
