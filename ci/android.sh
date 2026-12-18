@@ -78,7 +78,7 @@ export MAWJRUST_KEYSTORE_PASSWORD=${SIGNING_STORE_PASSWORD}
 export MAWJRUST_KEY_ALIAS=${SIGNING_KEY_ALIAS}
 export MAWJRUST_KEY_PASSWORD=${SIGNING_STORE_PASSWORD}
 if ! "$GRADLE" :android:app:assembleRelease --no-daemon > /tmp/gradle.log 2>&1; then
-  grep -E "^(e:|error:|FAILURE|\* What went wrong|Could not|Execution failed|> |Caused by)" -A 12 /tmp/gradle.log | head -n 80 | while IFS= read -r line; do echo "::error::${line}"; done
+  sed -n '/What went wrong/,/^\* Try/p' /tmp/gradle.log | head -n 40 | while IFS= read -r line; do echo "::error::${line}"; done
   tail -n 40 /tmp/gradle.log
   exit 1
 fi
