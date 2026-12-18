@@ -13,7 +13,7 @@ use core_addons::{
     parse_catalog_response, parse_meta_response, parse_stream_response,
     AddonEndpoint, InstalledAddon, Manifest, Resource,
 };
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::images::{load_images, ImageRequest, PixelBuffer};
 use crate::{
@@ -70,6 +70,11 @@ struct Store {
     library: Vec<(String, String, String)>,
     /// قنوات البث: id المعروض -> رابط القناة.
     channel_urls: std::collections::HashMap<String, String>,
+    /// إثراء الخدمات لصفحة العمل المفتوحة (صور/طاقم/مشابهة).
+    details_enrich: Option<DetailsEnrich>,
+    /// سياق المصادر الحالي (النوع، id العمل/الحلقة، العنوان)
+    /// لربط scrobble بالحلقة لا بالعمل وحده.
+    stream_context: Option<(String, String, String)>,
 }
 
 impl Store {
@@ -311,6 +316,26 @@ fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) 
             });
         }
     }
+    // صفا TMDB الرائج بمفتاح المستخدم إن وُجد (كاش قرص؛ بلا
+    // مفتاح لا صفوف ولا طلبات). بعد صفوف الإضافات.
+    for (row_id, label, items) in crate::services_ui::fetch_trending_rows(&dir) {
+        rows.push(HomeRowData {
+            id: row_id,
+            title: label,
+            items: items
+                .into_iter()
+                .map(|item| HomeItemData {
+                    id: item.id,
+                    type_: item.type_,
+                    title: item.title,
+                    rating: item.rating,
+                    year: item.year,
+                    poster_url: item.poster_url,
+                    backdrop_url: item.backdrop_url,
+                })
+                .collect(),
+        });
+    }
     // Hero: حتى 8 عناصر من صفوف الكتالوج بلا تكرار (كما كان).
     let mut seen: Vec<String> = Vec::new();
     let mut hero: Vec<HeroData> = Vec::new();
@@ -368,8 +393,400 @@ fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) 
     request_images(dir, shared, weak, requests, refresh_home_ui);
 }
 
+/// بيانات إثراء صفحة العمل وصورها؛ تُحفظ في Store حتى تعيد
+/// دفعات الصور بناء النماذج من كاش الذاكرة (كما الرئيسية).
+#[derive(Default)]
+struct DetailsEnrich {
+    work_id: String,
+    backdrop_url: Option<String>,
+    logo_url: Option<String>,
+    /// (الاسم، الدور، رابط الصورة)
+    cast: Vec<(String, String, Option<String>)>,
+    /// (id، الاسم، رابط الشعار)
+    channels: Vec<(String, String, Option<String>)>,
+    production: Vec<(String, String, Option<String>)>,
+    similar: Vec<HomeItemData>,
+}
+
+/// إعادة بناء صور/نماذج الإثراء من كاش الذاكرة؛ تُستدعى عند
+/// تطبيق الإثراء ومرة لكل دفعة صور تصل.
+fn apply_details_images(ui: &MainWindow, store: &Store) {
+    let Some(enrich) = &store.details_enrich else {
+        return;
+    };
+    let d = ui.global::<DetailsState>();
+    if d.get_work_id().as_str() != enrich.work_id {
+        return;
+    }
+    if let Some(url) = &enrich.backdrop_url {
+        d.set_backdrop(store.image(&ImageRequest::backdrop(url.clone())));
+    }
+    if let Some(url) = &enrich.logo_url {
+        let request = ImageRequest::logo(url.clone());
+        if store.images.contains_key(&request.key()) {
+            d.set_logo(store.image(&request));
+            d.set_has_logo(true);
+        }
+    }
+    if !enrich.cast.is_empty() {
+        let cast: Vec<CastItem> = enrich
+            .cast
+            .iter()
+            .map(|(name, role, avatar_url)| {
+                let request = avatar_url.clone().map(ImageRequest::poster);
+                let has_avatar = request
+                    .as_ref()
+                    .is_some_and(|r| store.images.contains_key(&r.key()));
+                CastItem {
+                    id: name.clone().into(),
+                    name: name.clone().into(),
+                    role: role.clone().into(),
+                    avatar: request
+                        .as_ref()
+                        .map(|r| store.image(r))
+                        .unwrap_or_default(),
+                    has_avatar,
+                    initial: name.chars().next().unwrap_or('؟').to_string().into(),
+                }
+            })
+            .collect();
+        d.set_show_cast(true);
+        d.set_cast(ModelRc::new(VecModel::from(cast)));
+    }
+    let companies = |items: &Vec<(String, String, Option<String>)>, kind: &str| {
+        items
+            .iter()
+            .map(|(id, name, logo_url)| {
+                let request = logo_url.clone().map(ImageRequest::logo);
+                let has_logo = request
+                    .as_ref()
+                    .is_some_and(|r| store.images.contains_key(&r.key()));
+                crate::CompanyItem {
+                    id: id.clone().into(),
+                    name: name.clone().into(),
+                    kind_text: kind.into(),
+                    logo: request
+                        .as_ref()
+                        .map(|r| store.image(r))
+                        .unwrap_or_default(),
+                    has_logo,
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    if !enrich.channels.is_empty() {
+        d.set_show_companies(true);
+        d.set_channels(ModelRc::new(VecModel::from(companies(
+            &enrich.channels,
+            "قناة / منصة",
+        ))));
+    }
+    if !enrich.production.is_empty() {
+        d.set_show_companies(true);
+        d.set_production(ModelRc::new(VecModel::from(companies(
+            &enrich.production,
+            "شركة إنتاج",
+        ))));
+    }
+    if !enrich.similar.is_empty() {
+        let similar: Vec<PosterItem> = enrich
+            .similar
+            .iter()
+            .map(|item| PosterItem {
+                id: item.id.clone().into(),
+                title: item.title.clone().into(),
+                poster: item
+                    .poster_url
+                    .clone()
+                    .map(|url| store.image(&ImageRequest::poster(url)))
+                    .unwrap_or_default(),
+                rating_text: item.rating.clone().into(),
+                year_text: item.year.clone().into(),
+                rank: 0,
+            })
+            .collect();
+        d.set_show_similar(true);
+        d.set_similar(ModelRc::new(VecModel::from(similar)));
+    }
+}
+
+fn details_image_requests(enrich: &DetailsEnrich) -> Vec<ImageRequest> {
+    let mut requests = Vec::new();
+    if let Some(url) = &enrich.backdrop_url {
+        requests.push(ImageRequest::backdrop(url.clone()));
+    }
+    if let Some(url) = &enrich.logo_url {
+        requests.push(ImageRequest::logo(url.clone()));
+    }
+    for (_, _, avatar) in &enrich.cast {
+        if let Some(url) = avatar {
+            requests.push(ImageRequest::poster(url.clone()));
+        }
+    }
+    for (_, _, logo) in enrich.channels.iter().chain(enrich.production.iter()) {
+        if let Some(url) = logo {
+            requests.push(ImageRequest::logo(url.clone()));
+        }
+    }
+    for item in &enrich.similar {
+        if let Some(url) = &item.poster_url {
+            requests.push(ImageRequest::poster(url.clone()));
+        }
+    }
+    requests
+}
+
+/// إثراء صفحة العمل بالخدمات (خيط خلفي): TMDB تفاصيل/خلفية/
+/// شعار/طاقم/شركات/مشابهة، MDBList تقييمات، AniList للأنمي.
+/// بلا مفاتيح لا يتغير شيء؛ والفشل صامت. يُطبَّق فقط إن بقي
+/// العمل نفسه مفتوحاً.
+fn enrich_work(
+    dir: PathBuf,
+    shared: Shared,
+    weak: slint::Weak<MainWindow>,
+    type_: String,
+    id: String,
+    title: String,
+) -> bool {
+    let work = crate::services_ui::parse_work_ref(&type_, &id);
+    let tmdb_details = crate::services_ui::fetch_tmdb_details(&dir, &work, &title);
+    let tmdb_id = tmdb_details.as_ref().map(|d| d.tmdb_id);
+    let mut work_with_imdb = work.clone();
+    if work_with_imdb.ids.imdb.is_none() {
+        if let Some(details) = &tmdb_details {
+            work_with_imdb.ids.imdb = details.imdb_id.clone();
+        }
+    }
+    let ratings = crate::services_ui::fetch_mdblist_ratings(&dir, &work_with_imdb, tmdb_id);
+    let anilist = if work.kind == core_services::MediaKind::Anime
+        || work.ids.anilist.is_some()
+    {
+        crate::services_ui::fetch_anilist_details(&dir, &work, &title)
+    } else {
+        None
+    };
+    if tmdb_details.is_none() && ratings.is_none() && anilist.is_none() {
+        return false;
+    }
+    // بناء بيانات الإثراء والصور المطلوبة.
+    let mut enrich = DetailsEnrich {
+        work_id: id.clone(),
+        ..DetailsEnrich::default()
+    };
+    let mut overview_fill = String::new();
+    let mut meta_suffix = String::new();
+    let mut extra_append: Vec<(String, String)> = Vec::new();
+    if let Some(details) = &tmdb_details {
+        enrich.backdrop_url = details
+            .backdrop_path
+            .clone()
+            .map(|p| core_services::tmdb::image_url(&p, "w1280"));
+        enrich.logo_url = details
+            .logo_path
+            .clone()
+            .map(|p| core_services::tmdb::image_url(&p, "w500"));
+        enrich.cast = details
+            .cast
+            .iter()
+            .take(30)
+            .map(|member| {
+                (
+                    member.name.clone(),
+                    member.character.clone().unwrap_or_default(),
+                    member
+                        .profile_path
+                        .clone()
+                        .map(|p| core_services::tmdb::image_url(&p, "w185")),
+                )
+            })
+            .collect();
+        enrich.channels = details
+            .networks
+            .iter()
+            .take(12)
+            .map(|company| {
+                (
+                    company.tmdb_id.to_string(),
+                    company.name.clone(),
+                    company
+                        .logo_path
+                        .clone()
+                        .map(|p| core_services::tmdb::image_url(&p, "w185")),
+                )
+            })
+            .collect();
+        enrich.production = details
+            .companies
+            .iter()
+            .take(12)
+            .map(|company| {
+                (
+                    company.tmdb_id.to_string(),
+                    company.name.clone(),
+                    company
+                        .logo_path
+                        .clone()
+                        .map(|p| core_services::tmdb::image_url(&p, "w185")),
+                )
+            })
+            .collect();
+        enrich.similar = details
+            .similar
+            .iter()
+            .take(20)
+            .filter(|t| !t.title.is_empty())
+            .map(|t| HomeItemData {
+                id: format!(
+                    "tmdb:{}:{}",
+                    if work.kind == core_services::MediaKind::Movie {
+                        "movie"
+                    } else {
+                        "tv"
+                    },
+                    t.tmdb_id
+                ),
+                type_: if work.kind == core_services::MediaKind::Movie {
+                    "movie".to_owned()
+                } else {
+                    "series".to_owned()
+                },
+                title: t.title.clone(),
+                rating: t
+                    .vote_average
+                    .filter(|v| *v > 0.0)
+                    .map(|v| format!("{v:.1}"))
+                    .unwrap_or_default(),
+                year: t.year.map(|y| y.to_string()).unwrap_or_default(),
+                poster_url: t
+                    .poster_path
+                    .clone()
+                    .map(|p| core_services::tmdb::image_url(&p, "w500")),
+                backdrop_url: t
+                    .backdrop_path
+                    .clone()
+                    .map(|p| core_services::tmdb::image_url(&p, "w1280")),
+            })
+            .collect();
+        if let Some(overview) = &details.overview {
+            overview_fill = overview.clone();
+        }
+        if let Some(vote) = details.vote_average.filter(|v| *v > 0.0) {
+            meta_suffix = format!("TMDB {vote:.1}");
+        }
+        if !details.genres.is_empty() {
+            extra_append.push(("التصنيفات".to_owned(), details.genres.join(" · ")));
+        }
+        if let Some(runtime) = details.runtime_minutes {
+            extra_append.push(("المدة".to_owned(), format!("{runtime} دقيقة")));
+        }
+        if !details.directors.is_empty() {
+            extra_append.push(("الإخراج".to_owned(), details.directors.join("، ")));
+        }
+        if !details.writers.is_empty() {
+            extra_append.push(("الكتابة".to_owned(), details.writers.join("، ")));
+        }
+    }
+    if let Some(ratings) = &ratings {
+        extra_append.extend(crate::services_ui::mdblist_lines(ratings));
+    }
+    if let Some(anime) = &anilist {
+        if enrich.backdrop_url.is_none() {
+            enrich.backdrop_url = anime.banner_url.clone().or_else(|| anime.cover_url.clone());
+        }
+        if overview_fill.is_empty() {
+            if let Some(description) = &anime.description {
+                overview_fill = crate::services_ui::strip_html(description);
+            }
+        }
+        if let Some(score) = anime.average_score.filter(|s| *s > 0) {
+            extra_append.push((
+                "تقييم AniList".to_owned(),
+                format!("{:.1}", score as f64 / 10.0),
+            ));
+        }
+        if !anime.genres.is_empty()
+            && !extra_append.iter().any(|(label, _)| label == "التصنيفات")
+        {
+            extra_append.push(("التصنيفات".to_owned(), anime.genres.join(" · ")));
+        }
+        if let Some(episodes) = anime.episodes.filter(|e| *e > 0) {
+            extra_append.push(("عدد الحلقات".to_owned(), episodes.to_string()));
+        }
+    }
+    let requests = details_image_requests(&enrich);
+    {
+        let mut store = shared.lock().unwrap();
+        // العمل تغيّر أثناء الجلب: لا نلوّث صفحة عمل آخر.
+        if store.current_work.as_ref().map(|c| c.1.as_str()) != Some(id.as_str()) {
+            return false;
+        }
+        for item in &enrich.similar {
+            store
+                .work_types
+                .insert(item.id.clone(), (item.type_.clone(), item.title.clone()));
+        }
+        // خلفية/شعار meta إن سبقا ولم يعطِ الإثراء بديلاً.
+        if let Some(previous) = &store.details_enrich {
+            if previous.work_id == id {
+                if enrich.backdrop_url.is_none() {
+                    enrich.backdrop_url = previous.backdrop_url.clone();
+                }
+                if enrich.logo_url.is_none() {
+                    enrich.logo_url = previous.logo_url.clone();
+                }
+            }
+        }
+        store.details_enrich = Some(enrich);
+    }
+    let weak2 = weak.clone();
+    let shared2 = shared.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ui) = weak2.upgrade() {
+            let d = ui.global::<DetailsState>();
+            if d.get_work_id().as_str() != id.as_str() {
+                return;
+            }
+            if d.get_overview().is_empty() && !overview_fill.is_empty() {
+                d.set_overview(overview_fill.into());
+            }
+            if !meta_suffix.is_empty() && !d.get_meta_text().contains("TMDB") {
+                let current = d.get_meta_text().to_string();
+                d.set_meta_text(
+                    if current.is_empty() {
+                        meta_suffix
+                    } else {
+                        format!("{current} · {meta_suffix}")
+                    }
+                    .into(),
+                );
+            }
+            if !extra_append.is_empty() {
+                let model = d.get_extra_rows();
+                let mut rows: Vec<ExtraRow> = (0..model.row_count())
+                    .filter_map(|i| model.row_data(i))
+                    .collect();
+                for (label, value) in extra_append {
+                    if !rows.iter().any(|row| row.label.as_str() == label.as_str()) {
+                        rows.push(ExtraRow {
+                            label: label.into(),
+                            value: value.into(),
+                        });
+                    }
+                }
+                d.set_show_extra(!rows.is_empty());
+                d.set_extra_rows(ModelRc::new(VecModel::from(rows)));
+            }
+            let store = shared2.lock().unwrap();
+            apply_details_images(&ui, &store);
+        }
+    });
+    request_images(dir, shared, weak, requests, apply_details_images);
+    true
+}
+
 /// فتح صفحة العمل: جلب meta حي من أول إضافة مفعّلة تدعم meta،
-/// كاش أولاً، ثم ملء المسرح والحلقات والطاقم.
+/// كاش أولاً، ثم ملء المسرح والحلقات والطاقم، ثم إثراء
+/// الخدمات بالخلفية على الخيط نفسه (meta يُعرض أولاً).
 fn open_work(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, id: String) {
     let (type_, title, addons) = {
         let mut store = shared.lock().unwrap();
@@ -379,6 +796,7 @@ fn open_work(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, id: St
             .cloned()
             .unwrap_or_else(|| ("movie".into(), String::new()));
         store.current_work = Some((type_.clone(), id.clone(), title.clone()));
+        store.details_enrich = None;
         let addons: Vec<InstalledAddon> = store
             .addons
             .iter()
@@ -390,9 +808,22 @@ fn open_work(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, id: St
     if let Some(ui) = weak.upgrade() {
         let d = ui.global::<DetailsState>();
         d.set_work_id(id.clone().into());
-        d.set_title(title.into());
+        d.set_title(title.clone().into());
         d.set_loading(true);
         d.set_state_text("".into());
+        // تصفير حقول العمل السابق حتى لا تتسرب لعمل جديد.
+        d.set_overview("".into());
+        d.set_meta_text("".into());
+        d.set_kicker_text("".into());
+        d.set_backdrop(Default::default());
+        d.set_logo(Default::default());
+        d.set_has_logo(false);
+        d.set_episodes(ModelRc::new(VecModel::from(Vec::<EpisodeItem>::new())));
+        d.set_cast(ModelRc::new(VecModel::from(Vec::<CastItem>::new())));
+        d.set_extra_rows(ModelRc::new(VecModel::from(Vec::<ExtraRow>::new())));
+        d.set_similar(ModelRc::new(VecModel::from(Vec::<PosterItem>::new())));
+        d.set_channels(ModelRc::new(VecModel::from(Vec::<crate::CompanyItem>::new())));
+        d.set_production(ModelRc::new(VecModel::from(Vec::<crate::CompanyItem>::new())));
         ui.global::<Phase1Nav>().set_screen(Phase1Screen::Details);
     }
     std::thread::spawn(move || {
@@ -406,15 +837,56 @@ fn open_work(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, id: St
                 }
             }
         }
+        let meta_found = found.is_some();
+        let meta_title = found
+            .as_ref()
+            .map(|meta| meta.preview.name.clone())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| title.clone());
+        // خلفية/شعار meta نفسهما (قبل أي إثراء خدمة).
+        if let Some(meta) = &found {
+            let backdrop = meta.preview.background.clone().or_else(|| meta.preview.poster.clone());
+            let logo = meta.preview.logo.clone();
+            if backdrop.is_some() || logo.is_some() {
+                let enrich = DetailsEnrich {
+                    work_id: id.clone(),
+                    backdrop_url: backdrop,
+                    logo_url: logo,
+                    ..DetailsEnrich::default()
+                };
+                let requests = details_image_requests(&enrich);
+                {
+                    let mut store = shared.lock().unwrap();
+                    if store.current_work.as_ref().map(|c| c.1.as_str()) == Some(id.as_str()) {
+                        store.details_enrich = Some(enrich);
+                    }
+                }
+                request_images(
+                    dir.clone(),
+                    shared.clone(),
+                    weak.clone(),
+                    requests,
+                    apply_details_images,
+                );
+            }
+        }
+        let weak_meta = weak.clone();
+        let shared_meta = shared.clone();
+        let id_meta = id.clone();
         let _ = slint::invoke_from_event_loop(move || {
-            if let Some(ui) = weak.upgrade() {
+            if let Some(ui) = weak_meta.upgrade() {
                 let d = ui.global::<DetailsState>();
+                if d.get_work_id().as_str() != id_meta.as_str() {
+                    return;
+                }
                 d.set_loading(false);
                 match found {
                     Some(meta) => {
                         let p = &meta.preview;
                         d.set_title(p.name.clone().into());
-                        d.set_overview(p.description.clone().unwrap_or_default().into());
+                        if d.get_overview().is_empty() {
+                            d.set_overview(p.description.clone().unwrap_or_default().into());
+                        }
                         let mut meta_text = String::new();
                         if let Some(r) = p.imdb_rating {
                             meta_text.push_str(&format!("IMDb {r:.1}"));
@@ -423,7 +895,9 @@ fn open_work(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, id: St
                             if !meta_text.is_empty() { meta_text.push_str(" · "); }
                             meta_text.push_str(&p.genres.join(" · "));
                         }
-                        d.set_meta_text(meta_text.into());
+                        if !meta_text.is_empty() {
+                            d.set_meta_text(meta_text.into());
+                        }
                         d.set_kicker_text(
                             p.release_info.clone().unwrap_or_default().into(),
                         );
@@ -457,21 +931,31 @@ fn open_work(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, id: St
                             .collect();
                         d.set_show_episodes(!episodes.is_empty());
                         d.set_episodes(ModelRc::new(VecModel::from(episodes)));
-                        let cast: Vec<CastItem> = meta
-                            .cast
-                            .iter()
-                            .take(30)
-                            .map(|name| CastItem {
-                                id: name.clone().into(),
-                                name: name.clone().into(),
-                                role: "".into(),
-                                avatar: Default::default(),
-                                has_avatar: false,
-                                initial: name.chars().next().unwrap_or('؟').to_string().into(),
-                            })
-                            .collect();
-                        d.set_show_cast(!cast.is_empty());
-                        d.set_cast(ModelRc::new(VecModel::from(cast)));
+                        // طاقم TMDB بأدواره وصوره يسبق أسماء meta
+                        // إن وصل الإثراء قبل meta (كاش سريع).
+                        let has_enrich_cast = shared_meta
+                            .lock()
+                            .unwrap()
+                            .details_enrich
+                            .as_ref()
+                            .is_some_and(|e| e.work_id == id_meta && !e.cast.is_empty());
+                        if !has_enrich_cast {
+                            let cast: Vec<CastItem> = meta
+                                .cast
+                                .iter()
+                                .take(30)
+                                .map(|name| CastItem {
+                                    id: name.clone().into(),
+                                    name: name.clone().into(),
+                                    role: "".into(),
+                                    avatar: Default::default(),
+                                    has_avatar: false,
+                                    initial: name.chars().next().unwrap_or('؟').to_string().into(),
+                                })
+                                .collect();
+                            d.set_show_cast(!cast.is_empty());
+                            d.set_cast(ModelRc::new(VecModel::from(cast)));
+                        }
                         let mut extra = Vec::new();
                         if !meta.director.is_empty() {
                             extra.push(ExtraRow {
@@ -491,15 +975,44 @@ fn open_work(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, id: St
                                 value: runtime.clone().into(),
                             });
                         }
-                        d.set_show_extra(!extra.is_empty());
-                        d.set_extra_rows(ModelRc::new(VecModel::from(extra)));
+                        // إثراء سبق meta: لا نمسح أسطره، نضيف الناقص.
+                        let model = d.get_extra_rows();
+                        let mut rows: Vec<ExtraRow> = (0..model.row_count())
+                            .filter_map(|i| model.row_data(i))
+                            .collect();
+                        for row in extra {
+                            if !rows.iter().any(|r| r.label == row.label) {
+                                rows.push(row);
+                            }
+                        }
+                        d.set_show_extra(!rows.is_empty());
+                        d.set_extra_rows(ModelRc::new(VecModel::from(rows)));
                     }
-                    None => d.set_state_text(
-                        "تعذّر تحميل بيانات العمل من الإضافات المفعّلة.".into(),
-                    ),
+                    None => {
+                        // بلا meta قد يملأ الإثراء الصفحة؛ لا خطأ
+                        // إلا إن بقيت فارغة فعلاً بعد الإثراء،
+                        // فيُترك النص فارغاً هنا ويُحسم لاحقاً.
+                        d.set_state_text("".into());
+                    }
                 }
             }
         });
+        let enriched = enrich_work(dir, shared, weak.clone(), type_, id.clone(), meta_title);
+        if !enriched && !meta_found {
+            // لا meta ولا إثراء: رسالة الخطأ كما كانت قبل الربط.
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = weak.upgrade() {
+                    let d = ui.global::<DetailsState>();
+                    if d.get_work_id().as_str() == id.as_str()
+                        && d.get_overview().is_empty()
+                    {
+                        d.set_state_text(
+                            "تعذّر تحميل بيانات العمل من الإضافات المفعّلة.".into(),
+                        );
+                    }
+                }
+            });
+        }
     });
 }
 
@@ -514,7 +1027,8 @@ fn open_streams(
     title: String,
 ) {
     let addons: Vec<InstalledAddon> = {
-        let store = shared.lock().unwrap();
+        let mut store = shared.lock().unwrap();
+        store.stream_context = Some((type_.clone(), id.clone(), title.clone()));
         store
             .addons
             .iter()
@@ -662,6 +1176,12 @@ fn run_search(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, query
         s.set_state_text("".into());
     }
     std::thread::spawn(move || {
+        // AniList بالتوازي مع بحث الإضافات (GraphQL عام، كاش).
+        let anilist_dir = dir.clone();
+        let anilist_query = query.clone();
+        let anilist_handle = std::thread::spawn(move || {
+            crate::services_ui::anilist_search(&anilist_dir, &anilist_query)
+        });
         let mut rows: Vec<(String, String, Vec<(String, String, String, String)>)> = Vec::new();
         let mut types: Vec<(String, String, String)> = Vec::new();
         for addon in &addons {
@@ -687,6 +1207,30 @@ fn run_search(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, query
                     format!("{} - {}", addon.manifest.name, catalog.name),
                     items,
                 ));
+            }
+        }
+        // صف AniList أنمي إن وُجدت نتائج؛ فشله لا يمس بقية البحث.
+        if let Ok(anime) = anilist_handle.join() {
+            if !anime.is_empty() {
+                let items: Vec<(String, String, String, String)> = anime
+                    .iter()
+                    .take(24)
+                    .map(|item| {
+                        let id = format!("anilist:{}", item.anilist_id);
+                        let title = item.display_title().to_owned();
+                        types.push((id.clone(), "anime".to_owned(), title.clone()));
+                        (
+                            id,
+                            title,
+                            item.average_score
+                                .filter(|score| *score > 0)
+                                .map(|score| format!("{:.1}", score as f64 / 10.0))
+                                .unwrap_or_default(),
+                            item.year.map(|y| y.to_string()).unwrap_or_default(),
+                        )
+                    })
+                    .collect();
+                rows.push(("anilist-search".to_owned(), "AniList — أنمي".to_owned(), items));
             }
         }
         {
@@ -1268,6 +1812,93 @@ fn test_secret_value(name: &str, value: &str) -> String {
                 Err(_) => "تعذّر التحقق من المفتاح.".to_owned(),
             }
         }
+        "mdblist.api_key" => {
+            let key = core_services::Secret::new(value);
+            // عمل معروف ثابت لاختبار التقييمات فقط.
+            let spec = core_services::mdblist::ratings_by_imdb("tt0133093", &key);
+            match core_net::send_text(false, &spec.url, None, &[], 8) {
+                Ok(body) => {
+                    let ok = core_addons::json::Json::parse(&body)
+                        .map(|root| {
+                            !core_services::mdblist::parse_ratings(&root)
+                                .ratings
+                                .is_empty()
+                        })
+                        .unwrap_or(false);
+                    if ok {
+                        "يعمل المفتاح.".to_owned()
+                    } else {
+                        "تعذّر التحقق من المفتاح.".to_owned()
+                    }
+                }
+                Err(_) => "تعذّر التحقق من المفتاح.".to_owned(),
+            }
+        }
+        "trakt.access_token" => {
+            let Some(client) = crate::secrets::service_secret(
+                crate::secrets::names::TRAKT_CLIENT_ID,
+            ) else {
+                return "يُحفظ معرّف عميل Trakt أولاً ثم يُختبر الرمز.".to_owned();
+            };
+            let token = core_services::Secret::new(value);
+            let spec = core_services::trakt::sync_watchlist(
+                core_services::MediaKind::Movie,
+                &client,
+                &token,
+            );
+            let headers: Vec<(&str, &str)> = spec
+                .headers
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect();
+            match core_net::send_text(false, &spec.url, None, &headers, 8) {
+                Ok(_) => "يعمل الرمز.".to_owned(),
+                Err(_) => "تعذّر التحقق من الرمز.".to_owned(),
+            }
+        }
+        "simkl.access_token" => {
+            let Some(client) = crate::secrets::service_secret(
+                crate::secrets::names::SIMKL_CLIENT_ID,
+            ) else {
+                return "يُحفظ معرّف عميل Simkl أولاً ثم يُختبر الرمز.".to_owned();
+            };
+            let token = core_services::Secret::new(value);
+            let spec = core_services::simkl::sync_all_items(&client, &token);
+            let headers: Vec<(&str, &str)> = spec
+                .headers
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect();
+            match core_net::send_text(false, &spec.url, None, &headers, 8) {
+                Ok(_) => "يعمل الرمز.".to_owned(),
+                Err(_) => "تعذّر التحقق من الرمز.".to_owned(),
+            }
+        }
+        "anilist.access_token" => {
+            let token = core_services::Secret::new(value);
+            let spec = core_services::anilist::media_with_token(1, Some(&token));
+            let headers: Vec<(&str, &str)> = spec
+                .headers
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect();
+            let body = spec.body.clone().unwrap_or_default();
+            match core_net::send_text(true, &spec.url, Some(&body), &headers, 8) {
+                Ok(text) => {
+                    let ok = core_addons::json::Json::parse(&text)
+                        .map(|root| {
+                            core_services::anilist::parse_media_root(&root).is_some()
+                        })
+                        .unwrap_or(false);
+                    if ok {
+                        "يعمل الرمز.".to_owned()
+                    } else {
+                        "تعذّر التحقق من الرمز.".to_owned()
+                    }
+                }
+                Err(_) => "تعذّر التحقق من الرمز.".to_owned(),
+            }
+        }
         "livetv.url" => {
             if !valid_http_url(value) {
                 return "يُدخل رابط يبدأ بـ http:// أو https://.".to_owned();
@@ -1291,6 +1922,8 @@ fn test_secret_value(name: &str, value: &str) -> String {
 /// تقدم محلي: سطور `type\tid\ttitle\tposition_s\tduration_s`.
 static PROGRESS_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 static PLAYING: Mutex<Option<(String, String, String)>> = Mutex::new(None);
+/// id الحلقة/العمل كما فُتحت مصادره (tt…:موسم:حلقة) للـscrobble.
+static PLAYING_EPISODE: Mutex<Option<String>> = Mutex::new(None);
 
 fn progress_path(dir: &PathBuf) -> PathBuf { dir.join("progress.txt") }
 
@@ -1324,6 +1957,45 @@ pub fn playing_work() -> Option<(String, String, String)> {
     PLAYING.lock().unwrap().clone()
 }
 
+/// scrobble إيقاف مؤقت/استئناف من زر المشغّل؛ صامت بلا مفاتيح.
+pub fn scrobble_pause_resume(was_paused: bool, position: f64, duration: f64) {
+    let Some((type_, id, _)) = PLAYING.lock().unwrap().clone() else {
+        return;
+    };
+    let episode = PLAYING_EPISODE.lock().unwrap().clone();
+    let progress = if duration > 0.0 {
+        position / duration * 100.0
+    } else {
+        0.0
+    };
+    crate::services_ui::scrobble_async(
+        if was_paused {
+            crate::services_ui::ScrobbleAction::Start
+        } else {
+            crate::services_ui::ScrobbleAction::Pause
+        },
+        &type_,
+        &id,
+        episode.as_deref(),
+        progress,
+    );
+}
+
+/// scrobble إيقاف عند زر الإيقاف أو انتهاء طبيعي (نسبة صريحة).
+pub fn scrobble_stop(progress_percent: f64) {
+    let Some((type_, id, _)) = PLAYING.lock().unwrap().clone() else {
+        return;
+    };
+    let episode = PLAYING_EPISODE.lock().unwrap().clone();
+    crate::services_ui::scrobble_async(
+        crate::services_ui::ScrobbleAction::Stop,
+        &type_,
+        &id,
+        episode.as_deref(),
+        progress_percent,
+    );
+}
+
 /// يُستدعى عند إغلاق المشغّل: حفظ التقدم محلياً ودفعه مزامنةً.
 pub fn save_progress() {
     let (Some(dir), Some((type_, id, title))) = (
@@ -1331,6 +2003,11 @@ pub fn save_progress() {
         PLAYING.lock().unwrap().clone(),
     ) else { return };
     let Some(state) = crate::jni_player::last_state() else { return };
+    if state.duration > 0.0 {
+        // إغلاق المشغّل = scrobble stop إلى Trakt/Simkl إن
+        // وُجدت مفاتيح؛ فشله صامت ولا يؤخر الإغلاق.
+        scrobble_stop(state.position / state.duration * 100.0);
+    }
     if state.duration <= 0.0 || state.position < 10.0 {
         return;
     }
@@ -1393,6 +2070,14 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
         ui.global::<HomeState>().on_hero_opened(open2);
     }
     {
+        let shared2 = shared.clone();
+        let dir2 = data_dir.clone();
+        let weak2 = ui.as_weak();
+        ui.global::<DetailsState>().on_poster_opened(move |id: SharedString| {
+            open_work(dir2.clone(), shared2.clone(), weak2.clone(), id.to_string());
+        });
+    }
+    {
         let weak2 = ui.as_weak();
         ui.global::<DetailsState>().on_back(move || {
             if let Some(ui) = weak2.upgrade() {
@@ -1443,8 +2128,38 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
         ui.global::<StreamsState>().on_source_opened(move |id: SharedString| {
             let url = shared2.lock().unwrap().stream_urls.get(id.as_str()).cloned();
             if let Some(url) = url {
-                *PLAYING.lock().unwrap() =
-                    shared2.lock().unwrap().current_work.clone();
+                let (current, context) = {
+                    let store = shared2.lock().unwrap();
+                    (store.current_work.clone(), store.stream_context.clone())
+                };
+                *PLAYING.lock().unwrap() = current.clone();
+                *PLAYING_EPISODE.lock().unwrap() =
+                    context.as_ref().map(|c| c.1.clone());
+                // بدء التشغيل = scrobble start (بالتقدم المحفوظ
+                // إن وُجد) إلى Trakt/Simkl؛ صامت بلا مفاتيح.
+                if let Some((type_, work_id, _)) = &current {
+                    let episode_id = context.as_ref().map(|c| c.1.as_str());
+                    let progress = PROGRESS_DIR
+                        .lock()
+                        .unwrap()
+                        .clone()
+                        .and_then(|dir| {
+                            load_progress(&dir).into_iter().find(|(_, i, _, _, _)| {
+                                Some(i.as_str()) == episode_id || i == work_id
+                            })
+                        })
+                        .map(|(_, _, _, pos, dur)| {
+                            if dur > 0.0 { pos / dur * 100.0 } else { 0.0 }
+                        })
+                        .unwrap_or(0.0);
+                    crate::services_ui::scrobble_async(
+                        crate::services_ui::ScrobbleAction::Start,
+                        type_,
+                        work_id,
+                        episode_id,
+                        progress,
+                    );
+                }
                 crate::jni_player::set_video_visible(true);
                 crate::jni_player::play_source(
                     &url,
@@ -1613,7 +2328,15 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                 core_settings::SettingKind::TextInput => {
                     // كل إدخال نصي يُحفظ مشفّراً: مفاتيح وروابط
                     // قد تحمل اعتماداً في الاستعلام.
-                    let can_test = matches!(row.id, "tmdb.api_key" | "gemini.api_key");
+                    let can_test = matches!(
+                        row.id,
+                        "tmdb.api_key"
+                            | "gemini.api_key"
+                            | "mdblist.api_key"
+                            | "trakt.access_token"
+                            | "simkl.access_token"
+                            | "anilist.access_token"
+                    );
                     open_secret_dialog(
                         &ui,
                         row.id,
@@ -1744,6 +2467,15 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                                     shared2.clone(),
                                     weak2.clone(),
                                 );
+                            }
+                            if name == crate::secrets::names::TMDB_API_KEY {
+                                // صف الرائج يظهر فور حفظ المفتاح.
+                                let dir3 = dir2.clone();
+                                let shared3 = shared2.clone();
+                                let weak3 = weak2.clone();
+                                std::thread::spawn(move || {
+                                    fetch_home_rows(dir3, shared3, weak3)
+                                });
                             }
                         }
                         Err(message) => state.set_status_text(message.into()),
@@ -1977,6 +2709,41 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                         refresh_continue_ui(&ui, &dir3);
                     }
                 });
+            }
+            // تقدم Trakt/Simkl المحفوظ يندمج مع المحلي (لا
+            // يستبدله)؛ بلا مفاتيح لا طلبات.
+            let remote_playback = crate::services_ui::pull_playback_progress(&dir2);
+            if !remote_playback.is_empty() {
+                let mut entries = load_progress(&dir2);
+                let mut changed = false;
+                for (type_, id, title, pos, dur) in remote_playback {
+                    if !entries.iter().any(|(_, i, _, _, _)| i == &id) {
+                        shared2
+                            .lock()
+                            .unwrap()
+                            .work_types
+                            .insert(id.clone(), (type_.clone(), title.clone()));
+                        entries.push((type_, id, title, pos, dur));
+                        changed = true;
+                    }
+                }
+                if changed {
+                    entries.truncate(50);
+                    let text: String = entries
+                        .iter()
+                        .map(|(t, i, title, pos, dur)| {
+                            format!("{t}\t{i}\t{title}\t{pos}\t{dur}\n")
+                        })
+                        .collect();
+                    let _ = std::fs::write(progress_path(&dir2), text);
+                    let weak3 = weak2.clone();
+                    let dir3 = dir2.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = weak3.upgrade() {
+                            refresh_continue_ui(&ui, &dir3);
+                        }
+                    });
+                }
             }
         });
     }

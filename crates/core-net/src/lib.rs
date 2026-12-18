@@ -28,11 +28,45 @@ impl std::fmt::Display for NetError {
 }
 
 fn agent() -> ureq::Agent {
+    agent_with(10, 30)
+}
+
+/// وكيل بمهلات صريحة؛ خدمات الإثراء/التتبع تستخدم مهلات قصيرة
+/// حتى لا تعلّق خيطاً خلفياً ولا تؤخر إغلاق المشغّل.
+fn agent_with(connect_secs: u64, read_secs: u64) -> ureq::Agent {
     ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(10))
-        .timeout_read(Duration::from_secs(30))
+        .timeout_connect(Duration::from_secs(connect_secs.max(1)))
+        .timeout_read(Duration::from_secs(read_secs.max(1)))
+        .timeout_write(Duration::from_secs(read_secs.max(1)))
         .user_agent(USER_AGENT)
         .build()
+}
+
+/// تنفيذ طلب نصي (GET/POST) بمهلة كلية تقريبية وترويسات؛
+/// الخطأ رمز HTTP فقط — جسم خطأ الخدمة لا يُعاد ولا يُسجَّل
+/// (قد يعكس مدخلات تحمل سراً).
+pub fn send_text(
+    is_post: bool,
+    url: &str,
+    body: Option<&str>,
+    headers: &[(&str, &str)],
+    timeout_secs: u64,
+) -> Result<String, NetError> {
+    let agent = agent_with(timeout_secs.min(10), timeout_secs);
+    let mut req = if is_post { agent.post(url) } else { agent.get(url) };
+    for (k, v) in headers {
+        req = req.set(k, v);
+    }
+    let result = match (is_post, body) {
+        (true, Some(text)) => req.send_string(text),
+        (true, None) => req.send_string(""),
+        _ => req.call(),
+    };
+    match result {
+        Ok(resp) => read_limited(resp, 4 * 1024 * 1024),
+        Err(ureq::Error::Status(code, _)) => Err(NetError::Http(code)),
+        Err(_) => Err(NetError::Transport("transport".to_owned())),
+    }
 }
 
 /// GET نصي بحد حجم؛ للمانيفستات والكتالوجات والترجمات.
@@ -158,6 +192,71 @@ pub fn get_cached(dir: &Path, url: &str, max_age_secs: u64) -> Result<(String, b
     }
 }
 
+// ---------- كاش بمعرّف صريح (خدمات بمفاتيح) ----------
+//
+// طلبات الخدمات تحمل المفتاح في الرابط/الترويسة؛ مفتاح الكاش
+// هنا معرّف دلالي بلا سر (مثل tmdb-details-tv-123-ar) يُهشَّم
+// كالعادة، فلا يرتبط الكاش بالمفتاح ولا يبطله تدويره.
+
+pub fn cache_read_id(dir: &Path, cache_id: &str, max_age_secs: u64) -> Option<String> {
+    cache_read(dir, cache_id, max_age_secs)
+}
+
+pub fn cache_write_id(dir: &Path, cache_id: &str, body: &str) {
+    cache_write(dir, cache_id, body)
+}
+
+/// GET بمهلة مع كاش قرص بمعرّف صريح: طازج يُعاد بلا شبكة،
+/// وفشل الجلب يعيد كاشاً قديماً إن وُجد.
+pub fn get_cached_id(
+    dir: &Path,
+    cache_id: &str,
+    url: &str,
+    headers: &[(&str, &str)],
+    max_age_secs: u64,
+    timeout_secs: u64,
+) -> Result<(String, bool), NetError> {
+    if let Some(body) = cache_read_id(dir, cache_id, max_age_secs) {
+        return Ok((body, true));
+    }
+    match send_text(false, url, None, headers, timeout_secs) {
+        Ok(body) => {
+            cache_write_id(dir, cache_id, &body);
+            Ok((body, false))
+        }
+        Err(e) => match cache_read_id(dir, cache_id, u64::MAX) {
+            Some(body) => Ok((body, true)),
+            None => Err(e),
+        },
+    }
+}
+
+/// POST بمهلة مع كاش قرص بمعرّف صريح (GraphQL AniList مثلاً:
+/// الجسم يحمل الاستعلام، والمعرّف الدلالي يلخّصه بلا سر).
+pub fn post_cached_id(
+    dir: &Path,
+    cache_id: &str,
+    url: &str,
+    body: &str,
+    headers: &[(&str, &str)],
+    max_age_secs: u64,
+    timeout_secs: u64,
+) -> Result<(String, bool), NetError> {
+    if let Some(cached) = cache_read_id(dir, cache_id, max_age_secs) {
+        return Ok((cached, true));
+    }
+    match send_text(true, url, Some(body), headers, timeout_secs) {
+        Ok(text) => {
+            cache_write_id(dir, cache_id, &text);
+            Ok((text, false))
+        }
+        Err(e) => match cache_read_id(dir, cache_id, u64::MAX) {
+            Some(cached) => Ok((cached, true)),
+            None => Err(e),
+        },
+    }
+}
+
 // ---------- كاش بايتات (صور): ملفات منفصلة عن كاش النص ----------
 
 fn bytes_cache_path(dir: &Path, url: &str) -> PathBuf {
@@ -255,6 +354,20 @@ mod tests {
         assert_eq!(cache_read(&dir, url, 60).as_deref(), Some("{\"id\":\"x\"}"));
         // مفتاح الملف لا يكشف الرابط ولا السر.
         assert!(!cache_key(url).contains("secret"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cache_by_id_roundtrip() {
+        let dir = test_dir("by-id");
+        cache_write_id(&dir, "tmdb-details-tv-123-ar", "{\"id\":123}");
+        assert_eq!(
+            cache_read_id(&dir, "tmdb-details-tv-123-ar", 60).as_deref(),
+            Some("{\"id\":123}")
+        );
+        assert_eq!(cache_read_id(&dir, "tmdb-details-tv-999-ar", 60), None);
+        // اسم الملف مهشوم: لا يحمل المعرّف نفسه.
+        assert!(!cache_key("tmdb-details-tv-123-ar").contains("tmdb"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

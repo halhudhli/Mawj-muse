@@ -63,6 +63,10 @@ fn apply(ui: &MainWindow, event: PlayerEvent) {
                 )
                 .into(),
             );
+            if reason == 0 {
+                // انتهاء طبيعي: scrobble stop بنسبة كاملة.
+                crate::data_ui::scrobble_stop(100.0);
+            }
             if reason == 4 {
                 // MPV_END_FILE_REASON_ERROR
                 state.set_error_text(
@@ -133,6 +137,14 @@ pub fn bind(ui: &MainWindow) {
         // يتجاهل بلا جلسة، ويحترم قصر التحكم على المضيف).
         let before = jni_player::last_state();
         jni_player::toggle_pause();
+        if let Some(before) = &before {
+            // Trakt/Simkl: إيقاف مؤقت أو استئناف؛ صامت بلا مفاتيح.
+            crate::data_ui::scrobble_pause_resume(
+                before.paused,
+                before.position,
+                before.duration,
+            );
+        }
         if let Some(before) = before {
             crate::party_ui::on_local_control(
                 if before.paused { "resume" } else { "pause" },
@@ -177,6 +189,13 @@ pub fn bind(ui: &MainWindow) {
         }
     });
     state.on_stop(|| {
+        if let Some(state) = jni_player::last_state() {
+            if state.duration > 0.0 {
+                crate::data_ui::scrobble_stop(
+                    state.position / state.duration * 100.0,
+                );
+            }
+        }
         jni_player::stop();
         jni_player::stop_exo();
     });

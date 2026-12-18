@@ -8,6 +8,7 @@ mod jni_player;
 mod party_ui;
 mod player_ui;
 mod secrets;
+mod services_ui;
 
 slint::include_modules!();
 

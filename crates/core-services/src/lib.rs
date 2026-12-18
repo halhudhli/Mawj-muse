@@ -1,9 +1,10 @@
 //! واجهات الخدمات الخارجية: TMDB وMDBList وAniList وTrakt وSimkl
-//! كنواع وبناة روابط وطلبات فقط — بلا مفاتيح وبلا جلب شبكي.
+//! كنواع وبناة روابط وطلبات ومحللات ردود — بلا مفاتيح محفوظة هنا.
 //!
 //! كل دالة تعيد `RequestSpec` (طريقة ورابط وترويسات وجسم) تنفّذه
-//! الطبقة الأعلى، والمفاتيح/الرموز تُمرَّر من الخارج ولا تُحفظ هنا
-//! ولا تظهر في Debug. تحليل الردود دفاعي بمحلّل JSON من core-addons.
+//! الطبقة الأعلى (services_ui في app: خيوط خلفية وكاش ومهلات)،
+//! والمفاتيح/الرموز تُمرَّر من الخارج ولا تُحفظ هنا ولا تظهر في
+//! Debug. تحليل الردود دفاعي بمحلّل JSON من core-addons.
 //!
 //! TODO(تحقق): أي الخدمات يستخدمها موج فعلياً وبأي مفاتيح (مدمجة أم
 //! يدخلها المستخدم)، وتدفقات OAuth لـTrakt/Simkl/AniList، وحدود
@@ -199,8 +200,9 @@ pub mod tmdb {
             MediaKind::Series | MediaKind::Anime => "tv",
         };
         let mut spec = with_key(&format!("/{segment}/{tmdb_id}"), api_key, language);
-        spec.url
-            .push_str("&append_to_response=credits,videos,external_ids,images");
+        spec.url.push_str(
+            "&append_to_response=credits,videos,external_ids,images,similar",
+        );
         spec
     }
 
@@ -308,6 +310,182 @@ pub mod tmdb {
             .iter()
             .filter_map(parse_title)
             .collect()
+    }
+
+    /// نتائج /find بمعرّف خارجي: أفلام أو مسلسلات أيّهما وُجد.
+    pub fn parse_find_results(root: &Json) -> Vec<Title> {
+        for key in ["movie_results", "tv_results"] {
+            let titles: Vec<Title> = root
+                .get(key)
+                .and_then(Json::as_array)
+                .unwrap_or(&[])
+                .iter()
+                .filter_map(parse_title)
+                .collect();
+            if !titles.is_empty() {
+                return titles;
+            }
+        }
+        Vec::new()
+    }
+
+    #[derive(Debug, Clone, Default, PartialEq)]
+    pub struct CastMember {
+        pub tmdb_id: i64,
+        pub name: String,
+        pub character: Option<String>,
+        pub profile_path: Option<String>,
+    }
+
+    #[derive(Debug, Clone, Default, PartialEq)]
+    pub struct Company {
+        pub tmdb_id: i64,
+        pub name: String,
+        pub logo_path: Option<String>,
+    }
+
+    /// تفاصيل عمل كاملة للإثراء (رد details مع append).
+    #[derive(Debug, Clone, Default, PartialEq)]
+    pub struct Details {
+        pub tmdb_id: i64,
+        pub title: String,
+        pub overview: Option<String>,
+        pub poster_path: Option<String>,
+        pub backdrop_path: Option<String>,
+        /// شعار من images.logos: عربي ثم إنجليزي ثم أيّاً كان.
+        pub logo_path: Option<String>,
+        pub year: Option<i64>,
+        pub vote_average: Option<f64>,
+        pub vote_count: Option<i64>,
+        pub genres: Vec<String>,
+        /// مدة الفيلم أو متوسط الحلقة بالدقائق.
+        pub runtime_minutes: Option<i64>,
+        pub status: Option<String>,
+        pub imdb_id: Option<String>,
+        pub cast: Vec<CastMember>,
+        pub directors: Vec<String>,
+        pub writers: Vec<String>,
+        /// قنوات المسلسل (networks) وشركات الإنتاج.
+        pub networks: Vec<Company>,
+        pub companies: Vec<Company>,
+        pub similar: Vec<Title>,
+    }
+
+    fn parse_companies(value: Option<&Json>) -> Vec<Company> {
+        value
+            .and_then(Json::as_array)
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|item| {
+                Some(Company {
+                    tmdb_id: json_i64(item.get("id")).unwrap_or(0),
+                    name: json_str(item.get("name"))?,
+                    logo_path: json_str(item.get("logo_path")),
+                })
+            })
+            .collect()
+    }
+
+    fn pick_logo(root: &Json) -> Option<String> {
+        let logos = root
+            .get("images")
+            .and_then(|i| i.get("logos"))
+            .and_then(Json::as_array)
+            .unwrap_or(&[]);
+        for lang in ["ar", "en"] {
+            if let Some(path) = logos
+                .iter()
+                .find(|l| json_str(l.get("iso_639_1")).as_deref() == Some(lang))
+                .and_then(|l| json_str(l.get("file_path")))
+            {
+                return Some(path);
+            }
+        }
+        logos.first().and_then(|l| json_str(l.get("file_path")))
+    }
+
+    pub fn parse_details(root: &Json) -> Option<Details> {
+        let credits = root.get("credits");
+        let cast = credits
+            .and_then(|c| c.get("cast"))
+            .and_then(Json::as_array)
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|item| {
+                Some(CastMember {
+                    tmdb_id: json_i64(item.get("id")).unwrap_or(0),
+                    name: json_str(item.get("name"))?,
+                    character: json_str(item.get("character")),
+                    profile_path: json_str(item.get("profile_path")),
+                })
+            })
+            .collect();
+        let crew = credits
+            .and_then(|c| c.get("crew"))
+            .and_then(Json::as_array)
+            .unwrap_or(&[]);
+        let crew_names = |jobs: &[&str]| -> Vec<String> {
+            let mut names: Vec<String> = Vec::new();
+            for item in crew {
+                let job = json_str(item.get("job")).unwrap_or_default();
+                if jobs.contains(&job.as_str()) {
+                    if let Some(name) = json_str(item.get("name")) {
+                        if !names.contains(&name) {
+                            names.push(name);
+                        }
+                    }
+                }
+            }
+            names
+        };
+        let runtime = json_i64(root.get("runtime")).filter(|r| *r > 0).or_else(|| {
+            root.get("episode_run_time")
+                .and_then(Json::as_array)
+                .and_then(|a| a.first())
+                .and_then(Json::as_i64)
+                .filter(|r| *r > 0)
+        });
+        Some(Details {
+            tmdb_id: json_i64(root.get("id"))?,
+            title: json_str(root.get("title"))
+                .or_else(|| json_str(root.get("name")))
+                .unwrap_or_default(),
+            overview: json_str(root.get("overview")),
+            poster_path: json_str(root.get("poster_path")),
+            backdrop_path: json_str(root.get("backdrop_path")),
+            logo_path: pick_logo(root),
+            year: year_of(
+                json_str(root.get("release_date"))
+                    .or_else(|| json_str(root.get("first_air_date")))
+                    .as_deref(),
+            ),
+            vote_average: root.get("vote_average").and_then(Json::as_f64),
+            vote_count: json_i64(root.get("vote_count")),
+            genres: root
+                .get("genres")
+                .and_then(Json::as_array)
+                .unwrap_or(&[])
+                .iter()
+                .filter_map(|g| json_str(g.get("name")))
+                .collect(),
+            runtime_minutes: runtime,
+            status: json_str(root.get("status")),
+            imdb_id: json_str(root.get("imdb_id")).or_else(|| {
+                json_str(
+                    root.get("external_ids")
+                        .and_then(|e| e.get("imdb_id")),
+                )
+            }),
+            cast,
+            directors: crew_names(&["Director"]),
+            writers: crew_names(&["Writer", "Screenplay", "Creator"]),
+            networks: parse_companies(root.get("networks")),
+            companies: parse_companies(root.get("production_companies")),
+            similar: root
+                .get("similar")
+                .map(parse_results)
+                .unwrap_or_default(),
+        })
     }
 }
 
@@ -420,15 +598,35 @@ pub mod anilist {
     }
 
     pub fn search(query: &str, page: u32) -> RequestSpec {
+        search_with_token(query, page, None)
+    }
+
+    /// بحث برمز مستخدم اختياري؛ بلا رمز يعمل GraphQL العام.
+    pub fn search_with_token(
+        query: &str,
+        page: u32,
+        access_token: Option<&Secret>,
+    ) -> RequestSpec {
         graphql(
             SEARCH_QUERY,
             &format!("{{\"search\":\"{}\",\"page\":{page}}}", json_escape(query)),
-            None,
+            access_token,
         )
     }
 
     pub fn media(anilist_id: i64) -> RequestSpec {
-        graphql(MEDIA_QUERY, &format!("{{\"id\":{anilist_id}}}"), None)
+        media_with_token(anilist_id, None)
+    }
+
+    pub fn media_with_token(
+        anilist_id: i64,
+        access_token: Option<&Secret>,
+    ) -> RequestSpec {
+        graphql(
+            MEDIA_QUERY,
+            &format!("{{\"id\":{anilist_id}}}"),
+            access_token,
+        )
     }
 
     #[derive(Debug, Clone, Default, PartialEq)]
@@ -486,6 +684,11 @@ pub mod anilist {
             status: json_str(item.get("status")),
             description: json_str(item.get("description")),
         })
+    }
+
+    /// عمل واحد من غلاف GraphQL (`data.Media`).
+    pub fn parse_media_root(root: &Json) -> Option<AnimeTitle> {
+        parse_media(root.get("data")?.get("Media")?)
     }
 
     /// نتائج بحث من غلاف GraphQL (`data.Page.media`).
@@ -628,6 +831,130 @@ pub mod trakt {
         format!("{{{}}}", parts.join(","))
     }
 
+    /// فعل scrobble: بدء/استئناف، إيقاف مؤقت، إيقاف/انتهاء.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum ScrobbleAction {
+        Start,
+        Pause,
+        Stop,
+    }
+
+    impl ScrobbleAction {
+        pub fn segment(self) -> &'static str {
+            match self {
+                ScrobbleAction::Start => "start",
+                ScrobbleAction::Pause => "pause",
+                ScrobbleAction::Stop => "stop",
+            }
+        }
+    }
+
+    /// جسم scrobble كامل: فيلم بمعرّفاته، أو مسلسل/أنمي
+    /// بمعرّفات العرض + موسم/رقم الحلقة إن عُرفا (بدونهما
+    /// يرفض Trakt حلقة مجهولة؛ يُرسل العرض وحده محاولة أخيرة).
+    pub fn scrobble_body_full(
+        kind: MediaKind,
+        ids: &MediaIds,
+        season_episode: Option<(i64, i64)>,
+        progress_percent: f64,
+    ) -> String {
+        let progress = progress_percent.clamp(0.0, 100.0);
+        match (kind, season_episode) {
+            (MediaKind::Movie, _) => format!(
+                "{{\"movie\":{{\"ids\":{}}},\"progress\":{progress:.2}}}",
+                ids_json(ids)
+            ),
+            (_, Some((season, number))) => format!(
+                "{{\"show\":{{\"ids\":{}}},\"episode\":{{\"season\":{season},\"number\":{number}}},\"progress\":{progress:.2}}}",
+                ids_json(ids)
+            ),
+            (_, None) => format!(
+                "{{\"show\":{{\"ids\":{}}},\"progress\":{progress:.2}}}",
+                ids_json(ids)
+            ),
+        }
+    }
+
+    pub fn scrobble(
+        action: ScrobbleAction,
+        kind: MediaKind,
+        ids: &MediaIds,
+        season_episode: Option<(i64, i64)>,
+        progress_percent: f64,
+        client_id: &Secret,
+        token: &Secret,
+    ) -> RequestSpec {
+        request(
+            HttpMethod::Post,
+            &format!("/scrobble/{}", action.segment()),
+            client_id,
+            Some(token),
+            Some(scrobble_body_full(kind, ids, season_episode, progress_percent)),
+        )
+    }
+
+    /// جلسات تقدم محفوظة (استئناف عبر الأجهزة).
+    pub fn sync_playback(kind: MediaKind, client_id: &Secret, token: &Secret) -> RequestSpec {
+        let segment = match kind {
+            MediaKind::Movie => "movies",
+            MediaKind::Series | MediaKind::Anime => "episodes",
+        };
+        request(
+            HttpMethod::Get,
+            &format!("/sync/playback/{segment}"),
+            client_id,
+            Some(token),
+            None,
+        )
+    }
+
+    /// عنصر تقدم مقروء من sync/playback.
+    #[derive(Debug, Clone, Default, PartialEq)]
+    pub struct PlaybackItem {
+        pub kind: Option<MediaKind>,
+        pub title: String,
+        pub ids: MediaIds,
+        pub season_episode: Option<(i64, i64)>,
+        /// نسبة 0..100 كما أرسلها Trakt.
+        pub progress_percent: f64,
+        /// مدة بالدقائق إن وُجدت في الرد (extended)؛ غالباً غائبة.
+        pub runtime_minutes: Option<i64>,
+    }
+
+    pub fn parse_playback(root: &Json) -> Vec<PlaybackItem> {
+        root.as_array()
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|item| {
+                let progress = item.get("progress").and_then(Json::as_f64)?;
+                if let Some(movie) = item.get("movie") {
+                    return Some(PlaybackItem {
+                        kind: Some(MediaKind::Movie),
+                        title: json_str(movie.get("title")).unwrap_or_default(),
+                        ids: parse_ids(movie),
+                        season_episode: None,
+                        progress_percent: progress,
+                        runtime_minutes: json_i64(movie.get("runtime")),
+                    });
+                }
+                let show = item.get("show")?;
+                let episode = item.get("episode");
+                Some(PlaybackItem {
+                    kind: Some(MediaKind::Series),
+                    title: json_str(show.get("title")).unwrap_or_default(),
+                    ids: parse_ids(show),
+                    season_episode: episode.and_then(|e| {
+                        Some((json_i64(e.get("season"))?, json_i64(e.get("number"))?))
+                    }),
+                    progress_percent: progress,
+                    runtime_minutes: episode
+                        .and_then(|e| json_i64(e.get("runtime")))
+                        .or_else(|| json_i64(show.get("runtime"))),
+                })
+            })
+            .collect()
+    }
+
     /// معرّفات من كائن `ids` في ردود Trakt.
     pub fn parse_ids(item: &Json) -> MediaIds {
         let ids = item.get("ids").unwrap_or(item);
@@ -709,7 +1036,7 @@ pub mod simkl {
         token: &Secret,
     ) -> RequestSpec {
         let mut spec = post_json(
-            with_client("/checkin", client_id),
+            with_client("/scrobble/checkin", client_id),
             checkin_body(kind, ids),
         );
         spec.headers.push((
@@ -717,6 +1044,121 @@ pub mod simkl {
             format!("Bearer {}", token.expose()),
         ));
         spec
+    }
+
+    /// جسم scrobble: فيلم، أو عرض/أنمي + حلقة (موسم/رقم).
+    /// الأنمي عند Simkl مفتاحه `anime` لا `show`.
+    pub fn scrobble_body(
+        kind: MediaKind,
+        ids: &MediaIds,
+        season_episode: Option<(i64, i64)>,
+        progress_percent: f64,
+    ) -> String {
+        let segment = match kind {
+            MediaKind::Movie => "movie",
+            MediaKind::Series => "show",
+            MediaKind::Anime => "anime",
+        };
+        let mut parts = Vec::new();
+        if let Some(simkl) = ids.simkl {
+            parts.push(format!("\"simkl\":{simkl}"));
+        }
+        if let Some(tmdb) = ids.tmdb {
+            parts.push(format!("\"tmdb\":{tmdb}"));
+        }
+        if let Some(imdb) = &ids.imdb {
+            parts.push(format!("\"imdb\":\"{}\"", json_escape(imdb)));
+        }
+        if let Some(anilist) = ids.anilist {
+            parts.push(format!("\"anilist\":{anilist}"));
+        }
+        if let Some(mal) = ids.mal {
+            parts.push(format!("\"mal\":{mal}"));
+        }
+        let episode = match (kind, season_episode) {
+            (MediaKind::Movie, _) | (_, None) => String::new(),
+            (_, Some((season, number))) => {
+                format!(",\"episode\":{{\"season\":{season},\"number\":{number}}}")
+            }
+        };
+        format!(
+            "{{\"{segment}\":{{\"ids\":{{{}}}}}{episode},\"progress\":{:.2}}}",
+            parts.join(","),
+            progress_percent.clamp(0.0, 100.0)
+        )
+    }
+
+    /// scrobble بفعل start/pause/stop (نفس مقاطع Trakt).
+    pub fn scrobble(
+        action: super::trakt::ScrobbleAction,
+        kind: MediaKind,
+        ids: &MediaIds,
+        season_episode: Option<(i64, i64)>,
+        progress_percent: f64,
+        client_id: &Secret,
+        token: &Secret,
+    ) -> RequestSpec {
+        let mut spec = post_json(
+            with_client(&format!("/scrobble/{}", action.segment()), client_id),
+            scrobble_body(kind, ids, season_episode, progress_percent),
+        );
+        spec.headers.push((
+            "Authorization".to_owned(),
+            format!("Bearer {}", token.expose()),
+        ));
+        spec
+    }
+
+    /// جلسات تقدم محفوظة؛ النوع movies/shows/anime.
+    pub fn sync_playback(kind: MediaKind, client_id: &Secret, token: &Secret) -> RequestSpec {
+        let segment = match kind {
+            MediaKind::Movie => "movies",
+            MediaKind::Series => "shows",
+            MediaKind::Anime => "anime",
+        };
+        let mut spec = get(with_client(&format!("/sync/playback/{segment}"), client_id));
+        spec.headers.push((
+            "Authorization".to_owned(),
+            format!("Bearer {}", token.expose()),
+        ));
+        spec
+    }
+
+    /// قراءة دفاعية لرد sync/playback في Simkl: عناصر تحمل
+    /// progress وكائن movie/show/anime بمعرّفاته وحلقة اختيارية.
+    pub fn parse_playback(
+        root: &Json,
+        kind: MediaKind,
+    ) -> Vec<super::trakt::PlaybackItem> {
+        let segment = match kind {
+            MediaKind::Movie => "movie",
+            MediaKind::Series => "show",
+            MediaKind::Anime => "anime",
+        };
+        root.as_array()
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|item| {
+                let progress = item.get("progress").and_then(Json::as_f64)?;
+                let media = item.get(segment).or_else(|| item.get("show"))?;
+                let episode = item.get("episode");
+                Some(super::trakt::PlaybackItem {
+                    kind: Some(kind),
+                    title: json_str(media.get("title")).unwrap_or_default(),
+                    ids: parse_ids(media),
+                    season_episode: episode.and_then(|e| {
+                        Some((
+                            json_i64(e.get("season")).unwrap_or(1),
+                            json_i64(e.get("number"))
+                                .or_else(|| json_i64(e.get("episode")))?,
+                        ))
+                    }),
+                    progress_percent: progress,
+                    runtime_minutes: json_i64(media.get("runtime"))
+                        .or_else(|| json_i64(item.get("runtime"))),
+                })
+            })
+            .collect()
     }
 
     /// معرّفات من كائن `ids` في ردود Simkl.
@@ -920,6 +1362,95 @@ mod tests {
         let item = Json::parse(r#"{"ids":{"trakt":5,"tmdb":6,"imdb":"tt1"}}"#)
             .expect("JSON صالح");
         assert_eq!(trakt::parse_ids(&item).tmdb, Some(6));
+    }
+
+    #[test]
+    fn tmdb_details_parse_full() {
+        let root = Json::parse(
+            r#"{"id":61462,"name":"المعالج","overview":"قصة","poster_path":"/p.jpg",
+            "backdrop_path":"/b.jpg","first_air_date":"2014-12-08","vote_average":8.6,
+            "vote_count":500,"episode_run_time":[60],"status":"Ended",
+            "genres":[{"name":"دراما"}],
+            "external_ids":{"imdb_id":"tt4008858"},
+            "images":{"logos":[{"iso_639_1":"en","file_path":"/en.png"},
+            {"iso_639_1":"ar","file_path":"/ar.png"}]},
+            "credits":{"cast":[{"id":1,"name":"ممثل","character":"دور","profile_path":"/a.jpg"}],
+            "crew":[{"name":"مخرج","job":"Director"},{"name":"كاتب","job":"Writer"}]},
+            "networks":[{"id":2,"name":"KBS2","logo_path":"/n.png"}],
+            "production_companies":[{"id":3,"name":"شركة"}],
+            "similar":{"results":[{"id":9,"name":"مشابه","poster_path":"/s.jpg"}]}}"#,
+        )
+        .expect("JSON صالح");
+        let d = tmdb::parse_details(&root).expect("تفاصيل");
+        assert_eq!(d.imdb_id.as_deref(), Some("tt4008858"));
+        assert_eq!(d.logo_path.as_deref(), Some("/ar.png"));
+        assert_eq!(d.runtime_minutes, Some(60));
+        assert_eq!(d.cast[0].character.as_deref(), Some("دور"));
+        assert_eq!(d.directors, vec!["مخرج".to_owned()]);
+        assert_eq!(d.networks[0].name, "KBS2");
+        assert_eq!(d.similar[0].tmdb_id, 9);
+        let find = Json::parse(
+            r#"{"movie_results":[],"tv_results":[{"id":61462,"name":"المعالج"}]}"#,
+        )
+        .expect("JSON صالح");
+        assert_eq!(tmdb::parse_find_results(&find)[0].tmdb_id, 61462);
+    }
+
+    #[test]
+    fn scrobble_bodies_and_playback_parse() {
+        let ids = MediaIds {
+            imdb: Some("tt4008858".to_owned()),
+            tmdb: Some(61462),
+            anilist: Some(77),
+            ..MediaIds::default()
+        };
+        let body = trakt::scrobble_body_full(
+            MediaKind::Series,
+            &ids,
+            Some((1, 3)),
+            42.5,
+        );
+        let parsed = Json::parse(&body).expect("جسم JSON صالح");
+        assert_eq!(
+            parsed
+                .get("episode")
+                .and_then(|e| e.get("number"))
+                .and_then(Json::as_i64),
+            Some(3)
+        );
+        let body = simkl::scrobble_body(MediaKind::Anime, &ids, Some((1, 3)), 42.5);
+        let parsed = Json::parse(&body).expect("جسم JSON صالح");
+        assert_eq!(
+            parsed
+                .get("anime")
+                .and_then(|a| a.get("ids"))
+                .and_then(|i| i.get("anilist"))
+                .and_then(Json::as_i64),
+            Some(77)
+        );
+        let client = Secret::new("cid");
+        let token = Secret::new("tok");
+        let spec = simkl::scrobble(
+            trakt::ScrobbleAction::Pause,
+            MediaKind::Series,
+            &ids,
+            Some((1, 3)),
+            10.0,
+            &client,
+            &token,
+        );
+        assert!(spec.url.contains("/scrobble/pause?client_id=cid"));
+        assert!(!format!("{spec:?}").contains("tok"));
+        let root = Json::parse(
+            r#"[{"progress":42.5,"show":{"title":"المعالج","ids":{"imdb":"tt4008858","tmdb":61462}},
+            "episode":{"season":1,"number":3,"runtime":60}}]"#,
+        )
+        .expect("JSON صالح");
+        let items = trakt::parse_playback(&root);
+        assert_eq!(items[0].season_episode, Some((1, 3)));
+        assert_eq!(items[0].runtime_minutes, Some(60));
+        let items = simkl::parse_playback(&root, MediaKind::Series);
+        assert_eq!(items[0].ids.imdb.as_deref(), Some("tt4008858"));
     }
 
     #[test]
