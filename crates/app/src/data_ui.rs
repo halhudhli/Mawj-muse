@@ -15,9 +15,11 @@ use core_addons::{
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{
-    AddonItem, AddonsState, AuthState, CatalogRow, CastItem, DetailsState,
-    EpisodeItem, ExtraRow, HomeState, MainWindow, Phase1Nav, Phase1Screen,
-    PosterItem, SourceGroup, SourceItem, StreamsState,
+    AddonItem, AddonsState, AuthState, CatalogRow, CastItem, ChannelItem,
+    DetailsState, EpisodeItem, ExtraRow, HomeState, HubEntryItem,
+    LibraryState, LiveTvState, MainWindow, ModeItem, Phase1Nav, Phase1Screen,
+    PosterItem, SearchState, SettingsState, SourceGroup, SourceItem,
+    StreamsState, SwitchItem,
 };
 
 #[derive(Default)]
@@ -29,6 +31,10 @@ struct Store {
     current_work: Option<(String, String, String)>,
     /// مصادر قابلة للتشغيل: id المعروض -> رابط مباشر.
     stream_urls: std::collections::HashMap<String, String>,
+    /// المكتبة المحلية: (النوع، id، العنوان) بترتيب الإضافة.
+    library: Vec<(String, String, String)>,
+    /// قنوات البث: id المعروض -> رابط القناة.
+    channel_urls: std::collections::HashMap<String, String>,
 }
 
 type Shared = Arc<Mutex<Store>>;
@@ -337,7 +343,7 @@ fn open_streams(
         ui.global::<Phase1Nav>().set_screen(Phase1Screen::Streams);
     }
     std::thread::spawn(move || {
-        let mut groups: Vec<SourceGroup> = Vec::new();
+        let mut groups: Vec<(String, String, Vec<(String, String, Vec<String>, bool)>)> = Vec::new();
         let mut urls: Vec<(String, String)> = Vec::new();
         for addon in &addons {
             let url = addon.endpoint.stream_url(&type_, &id);
@@ -345,7 +351,7 @@ fn open_streams(
                 .ok()
                 .and_then(|body| parse_stream_response(&body).ok())
                 .unwrap_or_default();
-            let mut source_items = Vec::new();
+            let mut source_items: Vec<(String, String, Vec<String>, bool)> = Vec::new();
             for (i, stream) in items.iter().enumerate() {
                 let item_id = format!("{}:{i}", addon.manifest.id);
                 if let Some(direct) = &stream.url {
@@ -357,24 +363,19 @@ fn open_streams(
                     .or_else(|| stream.description.clone())
                     .or_else(|| stream.name.clone())
                     .unwrap_or_default();
-                source_items.push(SourceItem {
-                    id: item_id.into(),
-                    badge_text: stream.name.clone().unwrap_or_default().into(),
-                    resolution_text: "".into(),
-                    lines: ModelRc::new(VecModel::from(
-                        text.lines().take(4).map(SharedString::from).collect::<Vec<_>>(),
-                    )),
-                    ready: stream.url.is_some(),
-                });
+                source_items.push((
+                    item_id,
+                    stream.name.clone().unwrap_or_default(),
+                    text.lines().take(4).map(str::to_owned).collect(),
+                    stream.url.is_some(),
+                ));
             }
             if !source_items.is_empty() {
-                groups.push(SourceGroup {
-                    id: addon.manifest.id.clone().into(),
-                    title: addon.manifest.name.clone().into(),
-                    loading: false,
-                    state_text: "".into(),
-                    items: ModelRc::new(VecModel::from(source_items)),
-                });
+                groups.push((
+                    addon.manifest.id.clone(),
+                    addon.manifest.name.clone(),
+                    source_items,
+                ));
             }
         }
         {
@@ -389,11 +390,244 @@ fn open_streams(
                 if empty {
                     s.set_state_text("لا توجد مصادر متاحة من الإضافات المفعّلة.".into());
                 }
+                let groups: Vec<SourceGroup> = groups.into_iter().map(|(id, title, items)| {
+                    SourceGroup {
+                        id: id.into(), title: title.into(), loading: false,
+                        state_text: "".into(),
+                        items: ModelRc::new(VecModel::from(items.into_iter()
+                            .map(|(id, badge, lines, ready)| SourceItem {
+                                id: id.into(), badge_text: badge.into(),
+                                resolution_text: "".into(),
+                                lines: ModelRc::new(VecModel::from(
+                                    lines.into_iter().map(SharedString::from)
+                                        .collect::<Vec<_>>())),
+                                ready,
+                            }).collect::<Vec<_>>())),
+                    }
+                }).collect();
                 s.set_groups(ModelRc::new(VecModel::from(groups)));
             }
         });
     });
 }
+
+fn library_path(dir: &PathBuf) -> PathBuf { dir.join("library.txt") }
+
+fn save_library(dir: &PathBuf, store: &Store) {
+    let text: String = store.library.iter()
+        .map(|(t, id, title)| format!("{t}\t{id}\t{title}\n")).collect();
+    let _ = std::fs::create_dir_all(dir);
+    let _ = std::fs::write(library_path(dir), text);
+}
+
+fn load_library(dir: &PathBuf) -> Vec<(String, String, String)> {
+    std::fs::read_to_string(library_path(dir)).map(|text| {
+        text.lines().filter_map(|line| {
+            let mut parts = line.splitn(3, '\t');
+            Some((parts.next()?.to_owned(), parts.next()?.to_owned(),
+                  parts.next().unwrap_or_default().to_owned()))
+        }).collect()
+    }).unwrap_or_default()
+}
+
+fn refresh_library_ui(ui: &MainWindow, store: &Store) {
+    let state = ui.global::<LibraryState>();
+    state.set_title("المكتبة".into());
+    state.set_empty(store.library.is_empty());
+    state.set_in_library_text(store.library.len().to_string().into());
+    let mut shelves: Vec<CatalogRow> = Vec::new();
+    for (type_, label) in [("series", "مسلسلات"), ("movie", "أفلام")] {
+        let items: Vec<PosterItem> = store.library.iter()
+            .filter(|(t, _, _)| t == type_)
+            .map(|(_, id, title)| PosterItem {
+                id: id.clone().into(), title: title.clone().into(),
+                poster: Default::default(), rating_text: "".into(),
+                year_text: "".into(), rank: 0,
+            }).collect();
+        if !items.is_empty() {
+            shelves.push(CatalogRow {
+                id: type_.into(),
+                title: format!("{label} · {}", items.len()).into(),
+                show_view_all: false,
+                items: ModelRc::new(VecModel::from(items)),
+            });
+        }
+    }
+    let grid: Vec<PosterItem> = store.library.iter().map(|(_, id, title)| PosterItem {
+        id: id.clone().into(), title: title.clone().into(),
+        poster: Default::default(), rating_text: "".into(),
+        year_text: "".into(), rank: 0,
+    }).collect();
+    state.set_grid_items(ModelRc::new(VecModel::from(grid)));
+    state.set_shelves(ModelRc::new(VecModel::from(shelves)));
+}
+
+/// بحث حي: كتالوجات الإضافات ذات extra بحث، صف لكل كتالوج.
+fn run_search(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, query: String) {
+    let addons: Vec<InstalledAddon> = {
+        let store = shared.lock().unwrap();
+        store.addons.iter().filter(|a| a.enabled).cloned().collect()
+    };
+    if let Some(ui) = weak.upgrade() {
+        let s = ui.global::<SearchState>();
+        s.set_loading(true);
+        s.set_state_text("".into());
+    }
+    std::thread::spawn(move || {
+        let mut rows: Vec<CatalogRow> = Vec::new();
+        let mut types: Vec<(String, String, String)> = Vec::new();
+        for addon in &addons {
+            for catalog in addon.manifest.catalogs.iter()
+                .filter(|c| c.extra_named("search").is_some()).take(4) {
+                let url = addon.endpoint.catalog_url(
+                    &catalog.type_, &catalog.id,
+                    &[("search".to_owned(), query.clone())]);
+                let Ok(body) = core_net::get_text(&url) else { continue };
+                let Ok(metas) = parse_catalog_response(&body) else { continue };
+                if metas.is_empty() { continue; }
+                let items: Vec<PosterItem> = metas.iter().take(24).map(|m| {
+                    types.push((m.id.clone(),
+                        if m.type_.is_empty() { catalog.type_.clone() } else { m.type_.clone() },
+                        m.name.clone()));
+                    PosterItem {
+                        id: m.id.clone().into(), title: m.name.clone().into(),
+                        poster: Default::default(),
+                        rating_text: m.imdb_rating.map(|r| format!("{r:.1}"))
+                            .unwrap_or_default().into(),
+                        year_text: m.year.map(|y| y.to_string())
+                            .unwrap_or_default().into(),
+                        rank: 0,
+                    }
+                }).collect();
+                rows.push(CatalogRow {
+                    id: format!("{}:{}:{}", addon.manifest.id, catalog.type_, catalog.id).into(),
+                    title: format!("{} - {}", addon.manifest.name, catalog.name).into(),
+                    show_view_all: false,
+                    items: ModelRc::new(VecModel::from(items)),
+                });
+            }
+        }
+        {
+            let mut store = shared.lock().unwrap();
+            for (id, type_, title) in types {
+                store.work_types.insert(id, (type_, title));
+            }
+            // سجل البحث محلياً.
+            let path = dir.join("recent-search.txt");
+            let mut recent: Vec<String> = std::fs::read_to_string(&path)
+                .map(|t| t.lines().map(str::to_owned).collect()).unwrap_or_default();
+            recent.retain(|q| q != &query);
+            recent.insert(0, query.clone());
+            recent.truncate(10);
+            let _ = std::fs::write(&path, recent.join("\n"));
+        }
+        let empty = rows.is_empty();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak.upgrade() {
+                let s = ui.global::<SearchState>();
+                s.set_loading(false);
+                if empty {
+                    s.set_state_text("لا توجد نتائج من الإضافات المفعّلة.".into());
+                }
+                s.set_result_rows(ModelRc::new(VecModel::from(rows)));
+            }
+        });
+    });
+}
+
+/// بث مباشر: قائمة M3U من رابط محفوظ محلياً (livetv-url.txt)
+/// إن وُجد؛ القنوات تُفتح بالمشغّل نفسه.
+fn load_livetv(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
+    std::thread::spawn(move || {
+        let url = std::fs::read_to_string(dir.join("livetv-url.txt"))
+            .map(|t| t.trim().to_owned()).unwrap_or_default();
+        let mut channels: Vec<ChannelItem> = Vec::new();
+        let mut urls: Vec<(String, String)> = Vec::new();
+        let mut state_text = String::new();
+        if url.is_empty() {
+            state_text = "لا توجد قائمة بث محفوظة بعد.".into();
+        } else {
+            match core_net::get_cached(&dir, &url, 3600) {
+                Ok((body, _)) => {
+                    let playlist = core_livetv::parse_m3u(&body);
+                    for (i, ch) in playlist.channels.iter().take(500).enumerate() {
+                        let id = format!("ch{i}");
+                        urls.push((id.clone(), ch.url.clone()));
+                        channels.push(ChannelItem {
+                            id: id.into(),
+                            name: ch.name.clone().into(),
+                            category: ch.group.clone().unwrap_or_default().into(),
+                            logo: Default::default(),
+                            has_logo: false,
+                            logo_text: ch.name.chars().take(4).collect::<String>().into(),
+                            now_text: "".into(), now_time_text: "".into(),
+                            next_text: "".into(), next_time_text: "".into(),
+                            progress: 0.0, favorite: false,
+                        });
+                    }
+                    if channels.is_empty() {
+                        state_text = "القائمة فارغة أو غير صالحة.".into();
+                    }
+                }
+                Err(_) => state_text = "تعذّر تحميل قائمة البث.".into(),
+            }
+        }
+        {
+            let mut store = shared.lock().unwrap();
+            store.channel_urls = urls.into_iter().collect();
+        }
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak.upgrade() {
+                let s = ui.global::<LiveTvState>();
+                s.set_loading(false);
+                s.set_has_playlist(!channels.is_empty());
+                s.set_state_text(state_text.into());
+                s.set_channels(ModelRc::new(VecModel::from(channels)));
+            }
+        });
+    });
+}
+
+/// ملء مدخل الإعدادات ومفاتيح موج من core-settings، والحفظ
+/// المحلي في settings.json.
+fn refresh_settings_ui(ui: &MainWindow, dir: &PathBuf) {
+    let store = core_settings::SettingsStore::load_from(&dir.join("settings.json"))
+        .unwrap_or_default();
+    let state = ui.global::<SettingsState>();
+    let hub = |layer: core_settings::Layer, n: i32| -> Vec<HubEntryItem> {
+        core_settings::hub_entries(layer).into_iter().map(|e| HubEntryItem {
+            title: e.title.into(), subtitle: e.subtitle.into(),
+            target: format!("{:?}", e.target).into(), layer: n,
+        }).collect()
+    };
+    state.set_hub_surface(ModelRc::new(VecModel::from(
+        hub(core_settings::Layer::Surface, 0))));
+    state.set_hub_depth(ModelRc::new(VecModel::from(
+        hub(core_settings::Layer::Depth, 1))));
+    state.set_hub_bottom(ModelRc::new(VecModel::from(
+        hub(core_settings::Layer::Bottom, 2))));
+    state.set_modes(ModelRc::new(VecModel::from(
+        core_settings::MODES.iter().map(|m| ModeItem {
+            id: m.id.into(), title: m.title.into(),
+            subtitle: m.subtitle.into(), active: false,
+        }).collect::<Vec<_>>())));
+    state.set_poster_sizes(ModelRc::new(VecModel::from(
+        core_settings::POSTER_SIZES.iter()
+            .map(|s| SharedString::from(*s)).collect::<Vec<_>>())));
+    state.set_tools(ModelRc::new(VecModel::from(
+        core_settings::TOOLS.iter()
+            .map(|s| SharedString::from(*s)).collect::<Vec<_>>())));
+    state.set_switches(ModelRc::new(VecModel::from(
+        core_settings::SWITCHES.iter().map(|def| {
+            let on = store.effective_switch(def);
+            SwitchItem {
+                id: def.id.into(), name: def.name.into(),
+                description: def.description.into(),
+                on: on.unwrap_or(false), known: on.is_some(),
+            }
+        }).collect::<Vec<_>>())));
+}
+
 
 pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
     let shared: Shared = Arc::new(Mutex::new(Store::default()));
@@ -498,6 +732,115 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
             }
         });
     }
+
+
+    // المكتبة والبحث والبث والإعدادات.
+    {
+        let shared2 = shared.clone();
+        let dir2 = data_dir.clone();
+        let weak2 = ui.as_weak();
+        ui.global::<DetailsState>().on_toggle_library(move || {
+            let mut store = shared2.lock().unwrap();
+            if let Some((type_, id, title)) = store.current_work.clone() {
+                if store.library.iter().any(|(_, i, _)| i == &id) {
+                    store.library.retain(|(_, i, _)| i != &id);
+                } else {
+                    store.library.push((type_, id, title));
+                }
+                save_library(&dir2, &store);
+                if let Some(ui) = weak2.upgrade() {
+                    refresh_library_ui(&ui, &store);
+                    let in_lib = store.library.iter()
+                        .any(|(_, i, _)| Some(i) == store.current_work.as_ref().map(|c| &c.1));
+                    ui.global::<DetailsState>().set_in_library(in_lib);
+                }
+            }
+        });
+    }
+    {
+        let shared2 = shared.clone();
+        let dir2 = data_dir.clone();
+        let weak2 = ui.as_weak();
+        ui.global::<LibraryState>().on_poster_opened(move |id: SharedString| {
+            open_work(dir2.clone(), shared2.clone(), weak2.clone(), id.to_string());
+        });
+    }
+    {
+        let shared2 = shared.clone();
+        let dir2 = data_dir.clone();
+        let weak2 = ui.as_weak();
+        ui.global::<LibraryState>().on_remove_confirmed(move |id: SharedString| {
+            let mut store = shared2.lock().unwrap();
+            store.library.retain(|(_, i, _)| i != id.as_str());
+            save_library(&dir2, &store);
+            if let Some(ui) = weak2.upgrade() {
+                refresh_library_ui(&ui, &store);
+            }
+        });
+    }
+    {
+        let shared2 = shared.clone();
+        let dir2 = data_dir.clone();
+        let weak2 = ui.as_weak();
+        ui.global::<SearchState>().on_query_accepted(move |q: SharedString| {
+            let q = q.trim().to_owned();
+            if !q.is_empty() {
+                run_search(dir2.clone(), shared2.clone(), weak2.clone(), q);
+            }
+        });
+    }
+    {
+        let shared2 = shared.clone();
+        let dir2 = data_dir.clone();
+        let weak2 = ui.as_weak();
+        ui.global::<SearchState>().on_poster_opened(move |id: SharedString| {
+            open_work(dir2.clone(), shared2.clone(), weak2.clone(), id.to_string());
+        });
+    }
+    {
+        let shared2 = shared.clone();
+        let weak2 = ui.as_weak();
+        ui.global::<LiveTvState>().on_channel_opened(move |id: SharedString| {
+            let url = shared2.lock().unwrap().channel_urls.get(id.as_str()).cloned();
+            if let Some(url) = url {
+                crate::jni_player::set_video_visible(true);
+                crate::jni_player::play_source(
+                    &url, 0.0,
+                    feat_player::EngineSetting::Auto,
+                    feat_player::ImageEnhancements::default(),
+                );
+                if let Some(ui) = weak2.upgrade() {
+                    ui.set_show_player(true);
+                }
+            }
+        });
+    }
+    {
+        let dir2 = data_dir.clone();
+        let weak2 = ui.as_weak();
+        ui.global::<SettingsState>().on_switch_toggled(move |id: SharedString| {
+            let path = dir2.join("settings.json");
+            let mut store = core_settings::SettingsStore::load_from(&path)
+                .unwrap_or_default();
+            if let Some(def) = core_settings::switch_by_id(id.as_str()) {
+                store.toggle_switch(def);
+                let _ = store.save_to(&path);
+            }
+            if let Some(ui) = weak2.upgrade() {
+                refresh_settings_ui(&ui, &dir2);
+            }
+        });
+    }
+    refresh_settings_ui(ui, &data_dir);
+    {
+        let mut store = shared.lock().unwrap();
+        store.library = load_library(&data_dir);
+        for (type_, id, title) in store.library.clone() {
+            store.work_types.insert(id, (type_, title));
+        }
+        refresh_library_ui(ui, &store);
+    }
+    load_livetv(data_dir.clone(), shared.clone(), ui.as_weak());
 
     // تثبيت إضافة: جلب مانيفست حي ثم حفظ وتحديث رئيسية.
     {

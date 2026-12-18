@@ -15,6 +15,8 @@ feat-player = { path = "../feat-player" }
 core-addons = { path = "../core-addons" }
 core-net = { path = "../core-net" }
 core-services = { path = "../core-services" }
+core-settings = { path = "../core-settings" }
+core-livetv = { path = "../core-livetv" }
 # ربط JNI لطبقة PlayerBridge الرقيقة فقط؛ FFI إلى libmpv نفسه بلا تبعيات.
 jni = "0.21"
 slint = { version = "1.19.0", features = ["backend-android-activity-06"] }
