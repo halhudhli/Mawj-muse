@@ -39,6 +39,7 @@ public class MainActivity extends NativeActivity {
                 new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         PlayerBridge.attachVideoView(videoSurface);
         FilePicker.attach(this);
+        ExoBridge.attach(this, videoSurface);
 
         makeSlintSurfaceTransparent();
         // سطح NativeActivity قد يُضاف بعد onCreate؛ إعادة المحاولة

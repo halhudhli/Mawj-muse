@@ -76,3 +76,9 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 }
+
+dependencies {
+    implementation "androidx.media3:media3-exoplayer:${versions.MEDIA3_VERSION}"
+    implementation "androidx.media3:media3-exoplayer-hls:${versions.MEDIA3_VERSION}"
+    implementation "androidx.media3:media3-exoplayer-dash:${versions.MEDIA3_VERSION}"
+}

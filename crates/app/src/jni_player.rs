@@ -92,6 +92,40 @@ pub fn set_speed(speed: f64) {
     }
 }
 
+/// تشغيل عبر ExoPlayer/Media3 (Java رقيقة على السطح نفسه).
+pub fn play_exo(url_or_path: &str, start_seconds: f64) {
+    let vm = VM.lock().unwrap().clone();
+    let Some(vm) = vm else { return };
+    if let Ok(mut env) = vm.attach_current_thread_as_daemon() {
+        if let Ok(jurl) = env.new_string(url_or_path) {
+            let _ = env.call_static_method(
+                "com/luxo/stream/rust/ExoBridge",
+                "play",
+                "(Ljava/lang/String;D)V",
+                &[
+                    JValue::Object(&JObject::from(jurl)),
+                    JValue::Double(start_seconds),
+                ],
+            );
+            let _ = env.exception_clear();
+        }
+    }
+}
+
+pub fn stop_exo() {
+    let vm = VM.lock().unwrap().clone();
+    let Some(vm) = vm else { return };
+    if let Ok(mut env) = vm.attach_current_thread_as_daemon() {
+        let _ = env.call_static_method(
+            "com/luxo/stream/rust/ExoBridge",
+            "stop",
+            "()V",
+            &[],
+        );
+        let _ = env.exception_clear();
+    }
+}
+
 pub fn enter_pip() {
     call_bridge_static("enterPip", "()V", &[]);
 }

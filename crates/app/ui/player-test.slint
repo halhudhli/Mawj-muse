@@ -26,6 +26,8 @@ export global PlayerState {
     callback next-chapter();
     callback cycle-speed();
     callback enter-pip();
+    callback toggle-engine();
+    in-out property <string> engine-text: "mpv";
     callback toggle-pause();
     callback seek-by(float);
     callback stop();
@@ -206,6 +208,10 @@ export component PlayerTestPage inherits Rectangle {
                 ControlButton {
                     label: "صورة داخل صورة";
                     clicked => { PlayerState.enter-pip(); }
+                }
+                ControlButton {
+                    label: "المحرّك: " + PlayerState.engine-text;
+                    clicked => { PlayerState.toggle-engine(); }
                 }
                 ControlButton {
                     label: "إيقاف";

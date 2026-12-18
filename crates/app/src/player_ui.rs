@@ -90,6 +90,9 @@ fn apply(ui: &MainWindow, event: PlayerEvent) {
     }
 }
 
+static USE_EXO: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 pub fn bind(ui: &MainWindow) {
     let weak = ui.as_weak();
     jni_player::set_event_sink(Arc::new(move |event| {
@@ -109,7 +112,9 @@ pub fn bind(ui: &MainWindow) {
         // الدمج أو تُوضع يدوياً للتجربة؛ انظر README الدمج).
         jni_player::set_video_visible(true);
         let path = format!("{}/sample.mp4", jni_player::files_dir());
-        if !jni_player::load(&path, 0.0) {
+        if USE_EXO.load(std::sync::atomic::Ordering::Relaxed) {
+            jni_player::play_exo(&path, 0.0);
+        } else if !jni_player::load(&path, 0.0) {
             if let Some(ui) = weak.upgrade() {
                 ui.global::<PlayerState>().set_error_text(
                     "المشغّل غير مهيأ بعد (libmpv unavailable)".into(),
@@ -131,7 +136,19 @@ pub fn bind(ui: &MainWindow) {
         let i = IDX.fetch_add(1, Ordering::Relaxed) % speeds.len();
         jni_player::set_speed(speeds[i]);
     });
-    state.on_stop(|| jni_player::stop());
+    let weak = ui.as_weak();
+    state.on_toggle_engine(move || {
+        let exo = !USE_EXO.load(std::sync::atomic::Ordering::Relaxed);
+        USE_EXO.store(exo, std::sync::atomic::Ordering::Relaxed);
+        if let Some(ui) = weak.upgrade() {
+            ui.global::<PlayerState>()
+                .set_engine_text(if exo { "ExoPlayer" } else { "mpv" }.into());
+        }
+    });
+    state.on_stop(|| {
+        jni_player::stop();
+        jni_player::stop_exo();
+    });
     state.on_close_player(|| {
         jni_player::stop();
         jni_player::set_video_visible(false);
