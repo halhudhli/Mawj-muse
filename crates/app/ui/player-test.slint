@@ -1,0 +1,194 @@
+import { Theme } from "theme.slint";
+
+// حالة شاشة تجربة المشغّل (المرحلة 0) كـglobal حتى لا تمر
+// الخصائص والردود عبر MainWindow بنداً بنداً. Rust يربطها في
+// player_ui.rs. الخلفية شفافة عمداً: صورة الفيديو على سطح
+// مستقل خلف سطح Slint، وهنا الترجمة والتحكّم والتشخيص فقط.
+export global PlayerState {
+    in-out property <string> position-text: "0:00";
+    in-out property <string> duration-text: "0:00";
+    in-out property <bool> paused: false;
+    in-out property <bool> loading: false;
+    in-out property <string> current-vo: "";
+    in-out property <string> hwdec-current: "";
+    in-out property <int> sync-file-count: 0;
+    in-out property <int> sync-file-max: 0;
+    in-out property <int> rss-mb: 0;
+    in-out property <string> subtitle-text: "";
+    in-out property <string> error-text: "";
+    in-out property <string> status-text: "";
+    in-out property <string> log-tail: "";
+
+    callback play-sample();
+    callback toggle-pause();
+    callback seek-by(float);
+    callback stop();
+    callback close-player();
+}
+
+component ControlButton inherits Rectangle {
+    in property <string> label;
+    callback clicked;
+    background: Theme.sea-raised.with-alpha(0.88);
+    border-color: Theme.gold.with-alpha(0.35);
+    border-width: 1px;
+    border-radius: 12px;
+    min-width: 92px;
+    height: 52px;
+    Text {
+        text: root.label;
+        color: Theme.ink;
+        font-size: 16px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component PlayerTestPage inherits Rectangle {
+    background: transparent;
+    callback close();
+
+    // HUD التشخيص أعلى الشاشة: المسار الفعلي وعدّاد sync_file.
+    Rectangle {
+        x: 24px;
+        y: 20px;
+        width: min(560px, parent.width - 48px);
+        height: 118px;
+        background: Theme.sea.with-alpha(0.72);
+        border-color: Theme.gold.with-alpha(0.25);
+        border-width: 1px;
+        border-radius: 14px;
+        VerticalLayout {
+            padding: 14px;
+            spacing: 4px;
+            Text {
+                text: "vo: " + PlayerState.current-vo + " · hwdec: " + PlayerState.hwdec-current;
+                color: Theme.gold-light;
+                font-size: 16px;
+                horizontal-alignment: right;
+            }
+            Text {
+                text: "sync_file: " + PlayerState.sync-file-count
+                    + " (الأقصى " + PlayerState.sync-file-max + ")"
+                    + " · RSS: " + PlayerState.rss-mb + "MB";
+                color: Theme.ink;
+                font-size: 16px;
+                horizontal-alignment: right;
+            }
+            Text {
+                text: PlayerState.status-text;
+                color: Theme.muted;
+                font-size: 14px;
+                horizontal-alignment: right;
+                wrap: word-wrap;
+            }
+            Text {
+                text: PlayerState.log-tail;
+                color: Theme.faint;
+                font-size: 12px;
+                horizontal-alignment: right;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    // خطأ واضح بدل شاشة سوداء صامتة.
+    if PlayerState.error-text != "": Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height * 0.32;
+        width: min(720px, parent.width - 96px);
+        height: 96px;
+        background: Theme.sea-raised.with-alpha(0.94);
+        border-color: Theme.gold;
+        border-width: 1px;
+        border-radius: 16px;
+        Text {
+            text: PlayerState.error-text;
+            color: Theme.gold-light;
+            font-size: 18px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+
+    if PlayerState.loading: Text {
+        text: "جارٍ التحميل…";
+        color: Theme.ink;
+        font-size: 22px;
+        horizontal-alignment: center;
+        width: parent.width;
+        y: parent.height * 0.45;
+    }
+
+    // الترجمة تُرسم هنا في Slint لأن مسار الفيديو لا يرسمها.
+    if PlayerState.subtitle-text != "": Rectangle {
+        x: 0;
+        y: parent.height - 196px;
+        width: parent.width;
+        height: 72px;
+        background: Theme.sea.with-alpha(0.45);
+        Text {
+            text: PlayerState.subtitle-text;
+            color: Theme.ink-strong;
+            font-size: 34px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+
+    // شريط التحكّم السفلي.
+    Rectangle {
+        x: 0;
+        y: parent.height - 112px;
+        width: parent.width;
+        height: 112px;
+        background: Theme.sea.with-alpha(0.72);
+        VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+            Text {
+                text: PlayerState.position-text + " / " + PlayerState.duration-text;
+                color: Theme.ink;
+                font-size: 16px;
+                horizontal-alignment: center;
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 12px;
+                ControlButton {
+                    label: "تشغيل العيّنة";
+                    clicked => { PlayerState.play-sample(); }
+                }
+                ControlButton {
+                    label: PlayerState.paused ? "استئناف" : "إيقاف مؤقت";
+                    clicked => { PlayerState.toggle-pause(); }
+                }
+                ControlButton {
+                    label: "-10";
+                    clicked => { PlayerState.seek-by(-10); }
+                }
+                ControlButton {
+                    label: "+10";
+                    clicked => { PlayerState.seek-by(10); }
+                }
+                ControlButton {
+                    label: "إيقاف";
+                    clicked => { PlayerState.stop(); }
+                }
+                ControlButton {
+                    label: "إغلاق";
+                    clicked => {
+                        PlayerState.close-player();
+                        root.close();
+                    }
+                }
+            }
+        }
+    }
+}
