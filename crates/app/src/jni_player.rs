@@ -80,7 +80,7 @@ pub fn set_video_visible(visible: bool) {
 fn call_bridge_static(name: &str, sig: &str, args: &[JValue]) {
     let vm = VM.lock().unwrap().clone();
     let Some(vm) = vm else { return };
-    match vm.attach_current_thread() {
+    match vm.attach_current_thread_as_daemon() {
         Ok(mut env) => {
             let _ = env.call_static_method(
                 "com/luxo/stream/rust/PlayerBridge",
