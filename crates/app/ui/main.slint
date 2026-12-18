@@ -1,5 +1,7 @@
 import { Theme } from "theme.slint";
 import { Strings } from "strings.slint";
+import { PlayerTestPage } from "player-test.slint";
+export { PlayerState } from "player-test.slint";
 
 // طبقة موج واحدة من البحر: خط ذهبي رفيع على القمة وتعبئة تتعمق نحو الأسفل.
 // الشكل موجة جيبية مرسومة بمسار ثابت، والحركة إزاحة أفقية فقط.
@@ -72,19 +74,21 @@ component MawjMark inherits Rectangle {
 
 export component MainWindow inherits Window {
     title: "موج";
-    background: Theme.sea;
+    // شفافة أثناء المشغّل حتى تظهر صورة الفيديو من السطح خلفها.
+    background: root.show-player ? transparent : Theme.sea;
     in property <string> build-info: "";
     in property <string> exit-summary: "";
     property <bool> show-splash: true;
+    property <bool> show-player: false;
 
     // البحر: خمس طبقات تنجرف ببطء وتزداد عمقاً نحو الأسفل.
-    WaveLayer { y: parent.height * 0.52; height: parent.height * 0.48; fill: #1B3348; crest-opacity: 0.12; drift: 24s; }
-    WaveLayer { y: parent.height * 0.62; height: parent.height * 0.38; fill: #16293A; crest-opacity: 0.20; drift: 21s; }
-    WaveLayer { y: parent.height * 0.72; height: parent.height * 0.28; fill: #12222F; crest-opacity: 0.30; drift: 18s; }
-    WaveLayer { y: parent.height * 0.82; height: parent.height * 0.18; fill: #0D1A26; crest-opacity: 0.42; drift: 15s; }
-    WaveLayer { y: parent.height * 0.90; height: parent.height * 0.10; fill: #0A141F; crest-opacity: 0.52; drift: 14s; }
+    WaveLayer { visible: !root.show-player; y: parent.height * 0.52; height: parent.height * 0.48; fill: #1B3348; crest-opacity: 0.12; drift: 24s; }
+    WaveLayer { visible: !root.show-player; y: parent.height * 0.62; height: parent.height * 0.38; fill: #16293A; crest-opacity: 0.20; drift: 21s; }
+    WaveLayer { visible: !root.show-player; y: parent.height * 0.72; height: parent.height * 0.28; fill: #12222F; crest-opacity: 0.30; drift: 18s; }
+    WaveLayer { visible: !root.show-player; y: parent.height * 0.82; height: parent.height * 0.18; fill: #0D1A26; crest-opacity: 0.42; drift: 15s; }
+    WaveLayer { visible: !root.show-player; y: parent.height * 0.90; height: parent.height * 0.10; fill: #0A141F; crest-opacity: 0.52; drift: 14s; }
 
-    VerticalLayout {
+    if !root.show-player: VerticalLayout {
         alignment: center;
         spacing: 22px;
         padding: 48px;
@@ -146,9 +150,30 @@ export component MainWindow inherits Window {
                         horizontal-alignment: right;
                         wrap: word-wrap;
                     }
+                    Rectangle {
+                        height: 48px;
+                        background: Theme.sea-card;
+                        border-color: Theme.gold.with-alpha(0.35);
+                        border-width: 1px;
+                        border-radius: 12px;
+                        Text {
+                            text: "تجربة المشغّل";
+                            color: Theme.gold-light;
+                            font-size: 16px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            clicked => { root.show-player = true; }
+                        }
+                    }
                 }
             }
         }
+    }
+
+    if root.show-player: PlayerTestPage {
+        close => { root.show-player = false; }
     }
 
     // افتتاحية «طلوع القمر» 5 ثوانٍ، تُتخطى باللمس (بطاقة splash).
