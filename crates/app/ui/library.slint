@@ -5,7 +5,7 @@
 import { Theme } from "theme.slint";
 import { StringsPhase23 } from "strings-phase23.slint";
 import {
-    PosterItem, CatalogRow, SeaBackground, SectionHeader, Chip,
+    PosterItem, CatalogRow, SeaBackground, Chip,
     GhostButton, GoldButton, RtlRow, PosterCard
 } from "common.slint";
 
@@ -82,19 +82,47 @@ component WeekStat inherits VerticalLayout {
     in property <string> label;
     in property <string> value;
     in property <bool> gold: false;
-    spacing: 4px;
-    Text {
-        text: root.value;
-        color: root.gold ? Theme.gold : Theme.ink-strong;
-        font-size: 36px;
-        font-weight: 800;
-        horizontal-alignment: center;
-    }
+    spacing: 0px;
     Text {
         text: root.label;
-        color: Theme.muted;
-        font-size: 15px;
-        horizontal-alignment: center;
+        color: Theme.faint;
+        font-size: 12px;
+        horizontal-alignment: right;
+    }
+    Text {
+        text: root.value;
+        color: root.gold ? Theme.gold-light : Theme.ink-strong;
+        font-size: 26px;
+        horizontal-alignment: right;
+    }
+}
+
+// عنوان رف بمقاس المرجع (20، «عرض الكل» 13 ذهبي).
+component ShelfHeader inherits Rectangle {
+    in property <string> title;
+    in property <string> action-label: "";
+    callback action-clicked;
+    height: 30px;
+    if root.action-label != "": Text {
+        x: 0;
+        width: 140px;
+        text: root.action-label;
+        color: Theme.gold;
+        font-size: 13px;
+        horizontal-alignment: left;
+        vertical-alignment: center;
+        TouchArea { clicked => { root.action-clicked(); } }
+    }
+    Text {
+        x: 140px;
+        width: parent.width - 140px;
+        text: root.title;
+        color: Theme.ink;
+        font-size: 20px;
+        font-weight: 700;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        overflow: elide;
     }
 }
 
@@ -103,14 +131,17 @@ export component PosterGrid inherits Rectangle {
     in property <int> columns: 7;
     callback opened(string);
     callback long-pressed(string);
-    property <length> cell-w: 140px;
-    property <length> cell-h: 140px * 1.5 + 44px;
     property <length> gap: 16px;
+    property <length> cell-w: root.columns > 0
+        ? max(100px, (root.width - (root.columns - 1) * root.gap) / root.columns)
+        : 140px;
+    property <length> cell-h: root.cell-w * 1.5 + 44px;
     property <int> rows: root.items.length == 0 ? 0
         : (root.items.length + root.columns - 1) / root.columns;
     height: root.rows * (root.cell-h + root.gap) - root.gap;
     for item[i] in root.items: PosterCard {
         item: item;
+        card-width: root.cell-w;
         // RTL: أول عنصر أقصى اليمين في كل صف.
         x: parent.width - (mod(i, root.columns) + 1) * root.cell-w
             - mod(i, root.columns) * root.gap;
@@ -129,28 +160,33 @@ export component LibraryPage inherits Rectangle {
         content-height: content.preferred-height;
         content := VerticalLayout {
             width: root.width;
-            padding: 32px;
-            padding-right: 40px;
-            spacing: 22px;
+            padding-left: 40px;
+            padding-right: 24px;
+            padding-top: 50px;
+            padding-bottom: 40px;
+            spacing: 16px;
 
             Text {
                 text: LibraryState.title;
                 color: Theme.ink-strong;
-                font-size: 40px;
-                font-weight: 800;
+                font-size: 38px;
+                font-weight: 700;
                 horizontal-alignment: right;
             }
 
             // بطاقة الأسبوع «الخزانة»: الأول ذهبي (HTML 2.4).
             Rectangle {
-                height: 128px;
-                border-radius: 20px;
-                background: Theme.sea-raised.with-alpha(0.92);
-                border-color: Theme.gold.with-alpha(0.22);
+                height: 89px;
+                border-radius: 22px;
+                background: Theme.sea-raised;
+                border-color: Theme.gold.with-alpha(0.16);
                 border-width: 1px;
                 HorizontalLayout {
-                    padding: 20px;
-                    spacing: 16px;
+                    padding-left: 22px;
+                    padding-right: 22px;
+                    padding-top: 16px;
+                    padding-bottom: 16px;
+                    spacing: 18px;
                     // RTL: «هذا الأسبوع» أقصى اليمين؛ يُعكس الترتيب.
                     WeekStat { label: StringsPhase23.library-in-library; value: LibraryState.in-library-text; }
                     WeekStat { label: StringsPhase23.library-watching; value: LibraryState.watching-text; }
@@ -160,62 +196,115 @@ export component LibraryPage inherits Rectangle {
             }
 
             HorizontalLayout {
-                spacing: 12px;
-                alignment: end;
+                spacing: 6px;
                 GhostButton {
                     label: StringsPhase23.library-calendar;
-                    width: 150px;
+                    width: 110px;
+                    height: 46px;
+                    border-radius: 12px;
+                    background: LibraryState.calendar-open
+                        ? Theme.gold.with-alpha(0.16) : transparent;
+                    border-color: transparent;
                     selected: LibraryState.calendar-open;
                     clicked => { LibraryState.calendar-toggled(); }
                 }
                 GhostButton {
                     label: StringsPhase23.library-toggle-view;
-                    width: 170px;
+                    width: 140px;
+                    height: 46px;
+                    border-radius: 12px;
+                    background: LibraryState.grid-view
+                        ? Theme.gold.with-alpha(0.16) : transparent;
+                    border-color: transparent;
                     selected: LibraryState.grid-view;
                     clicked => { LibraryState.toggle-view(); }
                 }
                 GhostButton {
                     label: StringsPhase23.library-manage-lists;
-                    width: 190px;
+                    width: 150px;
+                    height: 46px;
+                    border-radius: 12px;
+                    background: transparent;
+                    border-color: transparent;
                     clicked => { LibraryState.manage-lists(); }
                 }
-                Rectangle { width: 24px; }
-                if LibraryState.show-servers: Chip {
-                    label: StringsPhase23.library-servers;
-                    width: 150px;
-                    selected: LibraryState.source-index == 2;
-                    clicked => { LibraryState.source-selected(2); }
-                }
-                Chip {
-                    label: StringsPhase23.library-cloud;
-                    width: 150px;
-                    selected: LibraryState.source-index == 1;
-                    clicked => { LibraryState.source-selected(1); }
-                }
-                Chip {
-                    label: StringsPhase23.library-saved;
-                    width: 150px;
-                    selected: LibraryState.source-index == 0;
-                    clicked => { LibraryState.source-selected(0); }
+                Rectangle { }
+                // مبدّل مصدر مقسّم: حاوية 999 حشو4، مقطع حشو8/22.
+                Rectangle {
+                    width: LibraryState.show-servers ? 344px : 232px;
+                    height: 41px;
+                    border-radius: 21px;
+                    background: Theme.sea-raised;
+                    border-color: Theme.muted.with-alpha(0.14);
+                    border-width: 1px;
+                    HorizontalLayout {
+                        padding: 4px;
+                        spacing: 0px;
+                        if LibraryState.show-servers: Chip {
+                            label: StringsPhase23.library-servers;
+                            width: 112px;
+                            height: 33px;
+                            border-radius: 17px;
+                            background: LibraryState.source-index == 2
+                                ? Theme.gold : transparent;
+                            border-color: transparent;
+                            selected: LibraryState.source-index == 2;
+                            clicked => { LibraryState.source-selected(2); }
+                        }
+                        Chip {
+                            label: StringsPhase23.library-cloud;
+                            width: 112px;
+                            height: 33px;
+                            border-radius: 17px;
+                            background: LibraryState.source-index == 1
+                                ? Theme.gold : transparent;
+                            border-color: transparent;
+                            selected: LibraryState.source-index == 1;
+                            clicked => { LibraryState.source-selected(1); }
+                        }
+                        Chip {
+                            label: StringsPhase23.library-saved;
+                            width: 112px;
+                            height: 33px;
+                            border-radius: 17px;
+                            background: LibraryState.source-index == 0
+                                ? Theme.gold : transparent;
+                            border-color: transparent;
+                            selected: LibraryState.source-index == 0;
+                            clicked => { LibraryState.source-selected(0); }
+                        }
+                    }
                 }
             }
 
             HorizontalLayout {
-                spacing: 12px;
+                spacing: 10px;
                 alignment: end;
-                GhostButton {
+                Chip {
                     label: LibraryState.list-label;
-                    width: 220px;
+                    width: 160px;
+                    height: 37px;
+                    border-radius: 19px;
+                    background: Theme.sea-raised.with-alpha(0.55);
+                    border-color: Theme.muted.with-alpha(0.28);
                     clicked => { LibraryState.list-filter(); }
                 }
-                GhostButton {
+                Chip {
                     label: LibraryState.sort-label;
-                    width: 220px;
+                    width: 170px;
+                    height: 37px;
+                    border-radius: 19px;
+                    background: Theme.sea-raised.with-alpha(0.55);
+                    border-color: Theme.muted.with-alpha(0.28);
                     clicked => { LibraryState.sort-filter(); }
                 }
-                GhostButton {
+                Chip {
                     label: LibraryState.type-filter-label;
-                    width: 220px;
+                    width: 160px;
+                    height: 37px;
+                    border-radius: 19px;
+                    background: Theme.sea-raised.with-alpha(0.55);
+                    border-color: Theme.muted.with-alpha(0.28);
                     clicked => { LibraryState.type-filter(); }
                 }
             }
@@ -231,7 +320,7 @@ export component LibraryPage inherits Rectangle {
                     width: parent.width - 48px;
                     text: LibraryState.state-text;
                     color: Theme.ink;
-                    font-size: 17px;
+                    font-size: 15px;
                     horizontal-alignment: right;
                     vertical-alignment: center;
                     wrap: word-wrap;
@@ -239,40 +328,61 @@ export component LibraryPage inherits Rectangle {
             }
 
             if LibraryState.empty: VerticalLayout {
-                spacing: 10px;
-                padding-top: 60px;
+                spacing: 0px;
+                padding-top: 70px;
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 84px;
+                        height: 84px;
+                        border-radius: 24px;
+                        background: Theme.sea-raised;
+                        border-color: Theme.muted.with-alpha(0.14);
+                        border-width: 1px;
+                        Text {
+                            text: "▤";
+                            color: Theme.gold;
+                            font-size: 36px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                Rectangle { height: 18px; }
                 Text {
                     text: StringsPhase23.library-empty-title;
                     color: Theme.ink-strong;
-                    font-size: 30px;
-                    font-weight: 800;
+                    font-size: 28px;
+                    font-weight: 700;
                     horizontal-alignment: center;
                 }
+                Rectangle { height: 8px; }
                 Text {
                     text: StringsPhase23.library-empty-message;
-                    color: Theme.muted;
-                    font-size: 17px;
+                    color: Theme.faint;
+                    font-size: 15px;
                     horizontal-alignment: center;
                     wrap: word-wrap;
                 }
             }
 
             if !LibraryState.empty && !LibraryState.grid-view: VerticalLayout {
-                spacing: 26px;
+                spacing: 28px;
                 for shelf in LibraryState.shelves: VerticalLayout {
-                    spacing: 10px;
-                    SectionHeader {
+                    spacing: 12px;
+                    ShelfHeader {
                         title: shelf.title;
                         action-label: shelf.show-view-all
                             ? StringsPhase23.library-view-all : "";
                         action-clicked => { LibraryState.shelf-view-all(shelf.id); }
                     }
                     RtlRow {
-                        height: 140px * 1.5 + 44px;
-                        row-content-width: shelf.items.length * 156px - 16px;
+                        height: 170px * 1.5 + 44px;
+                        row-content-width: shelf.items.length * 186px - 16px;
                         for item[i] in shelf.items: PosterCard {
                             item: item;
-                            x: parent.content-width - (i + 1) * 140px - i * 16px;
+                            card-width: 170px;
+                            x: parent.content-width - (i + 1) * 170px - i * 16px;
                             clicked(id) => { LibraryState.poster-opened(id); }
                         }
                     }
@@ -289,57 +399,95 @@ export component LibraryPage inherits Rectangle {
 
     // ---- جدول المدّ (لوحة فوق المكتبة) ----
     if LibraryState.calendar-open: Rectangle {
-        background: Theme.sea.with-alpha(0.72);
+        background: #000000.with-alpha(0.55);
         TouchArea { clicked => { LibraryState.calendar-toggled(); } }
         Rectangle {
-            x: 40px;
+            x: (parent.width - min(980px, parent.width - 80px)) / 2;
             y: 90px;
-            width: parent.width - 80px;
-            height: parent.height - 150px;
-            border-radius: 24px;
+            width: min(980px, parent.width - 80px);
+            height: LibraryState.calendar-month
+                ? parent.height - 150px : min(470px, parent.height - 150px);
+            border-radius: 28px;
             background: Theme.sea-raised;
-            border-color: Theme.gold.with-alpha(0.3);
+            border-color: Theme.muted.with-alpha(0.14);
             border-width: 1px;
             VerticalLayout {
-                padding: 26px;
-                spacing: 18px;
+                padding: 22px;
+                spacing: 16px;
                 HorizontalLayout {
-                    spacing: 12px;
-                    GhostButton {
+                    spacing: 8px;
+                    // إغلاق دائري 46 يساراً (نفس callback اللوحة).
+                    Rectangle {
+                        width: 46px;
+                        height: 46px;
+                        border-radius: 23px;
+                        background: Theme.sea-card.with-alpha(0.9);
+                        border-color: Theme.muted.with-alpha(0.14);
+                        border-width: 1px;
+                        Text {
+                            text: "✕";
+                            color: Theme.ink;
+                            font-size: 18px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            clicked => { LibraryState.calendar-toggled(); }
+                        }
+                    }
+                    Chip {
                         label: StringsPhase23.tide-month;
-                        width: 170px;
+                        width: 120px;
+                        height: 37px;
+                        border-radius: 19px;
+                        background: LibraryState.calendar-month
+                            ? Theme.gold : Theme.sea-raised.with-alpha(0.55);
+                        border-color: Theme.muted.with-alpha(0.28);
                         selected: LibraryState.calendar-month;
                         clicked => { LibraryState.tide-month-toggled(); }
                     }
-                    Rectangle { }
-                    GhostButton {
+                    Chip {
                         label: StringsPhase23.tide-next-week;
-                        width: 190px;
+                        width: 150px;
+                        height: 37px;
+                        border-radius: 19px;
+                        background: Theme.sea-raised.with-alpha(0.55);
+                        border-color: Theme.muted.with-alpha(0.28);
                         clicked => { LibraryState.tide-next-week(); }
                     }
-                    GhostButton {
+                    Chip {
                         label: StringsPhase23.tide-this-week;
-                        width: 170px;
+                        width: 130px;
+                        height: 37px;
+                        border-radius: 19px;
+                        background: Theme.gold;
+                        border-color: Theme.gold;
+                        selected: true;
                         clicked => { LibraryState.tide-this-week(); }
                     }
-                    GhostButton {
+                    Chip {
                         label: StringsPhase23.tide-prev-week;
-                        width: 190px;
+                        width: 150px;
+                        height: 37px;
+                        border-radius: 19px;
+                        background: Theme.sea-raised.with-alpha(0.55);
+                        border-color: Theme.muted.with-alpha(0.28);
                         clicked => { LibraryState.tide-prev-week(); }
                     }
+                    Rectangle { }
                     Text {
                         text: StringsPhase23.tide-title;
                         color: Theme.ink-strong;
                         font-size: 30px;
-                        font-weight: 800;
+                        font-weight: 700;
                         horizontal-alignment: right;
                         vertical-alignment: center;
                     }
                 }
                 if LibraryState.tide-state-text != "": Text {
                     text: LibraryState.tide-state-text;
-                    color: Theme.muted;
-                    font-size: 15px;
+                    color: Theme.faint;
+                    font-size: 13px;
                     horizontal-alignment: right;
                     wrap: word-wrap;
                 }
@@ -348,7 +496,7 @@ export component LibraryPage inherits Rectangle {
                     property <int> cols: 7;
                     property <int> rows: LibraryState.tide-days.length == 0 ? 0
                         : (LibraryState.tide-days.length + 6) / 7;
-                    property <length> gap: 12px;
+                    property <length> gap: 10px;
                     property <length> cell-w: (self.width - 6 * self.gap) / 7;
                     property <length> cell-h: rows == 0 ? 0px
                         : (self.height - (rows - 1) * self.gap) / rows;
@@ -359,57 +507,59 @@ export component LibraryPage inherits Rectangle {
                         width: parent.cell-w;
                         height: parent.cell-h;
                         border-radius: 16px;
-                        background: Theme.sea-card.with-alpha(day.in-period ? 0.95 : 0.45);
-                        border-color: Theme.gold.with-alpha(day.is-today ? 0.95 : 0.14);
-                        border-width: day.is-today ? 2px : 1px;
+                        background: day.is-today
+                            ? Theme.gold.with-alpha(0.12)
+                            : Theme.sea-card.with-alpha(day.in-period ? 0.95 : 0.45);
+                        border-color: day.is-today
+                            ? Theme.gold-deep : Theme.muted.with-alpha(0.14);
+                        border-width: 1px;
                         VerticalLayout {
-                            padding: 12px;
-                            spacing: 6px;
+                            padding: 10px;
+                            spacing: 0px;
                             alignment: start;
-                            HorizontalLayout {
-                                spacing: 8px;
-                                Text {
-                                    text: day.date-text;
-                                    color: day.is-today ? Theme.gold : Theme.faint;
-                                    font-size: 20px;
-                                    font-weight: 800;
-                                    horizontal-alignment: left;
-                                }
-                                Text {
-                                    text: day.day-name;
-                                    color: Theme.ink;
-                                    font-size: 16px;
-                                    font-weight: 700;
-                                    horizontal-alignment: right;
-                                }
+                            Text {
+                                text: day.day-name;
+                                color: day.is-today ? Theme.gold-light : Theme.muted;
+                                font-size: 13px;
+                                horizontal-alignment: right;
+                            }
+                            Text {
+                                text: day.date-text;
+                                color: Theme.ink-strong;
+                                font-size: 24px;
+                                horizontal-alignment: right;
                             }
                             for entry in day.entries: Rectangle {
-                                height: 52px;
-                                border-radius: 10px;
-                                background: Theme.gold.with-alpha(0.14);
-                                VerticalLayout {
-                                    padding-left: 10px;
-                                    padding-right: 10px;
-                                    spacing: 0px;
-                                    alignment: center;
-                                    Text {
-                                        text: entry.title;
-                                        color: Theme.ink-strong;
-                                        font-size: 15px;
-                                        font-weight: 700;
-                                        horizontal-alignment: right;
-                                        overflow: elide;
-                                    }
-                                    Text {
-                                        text: entry.episode-text;
-                                        color: Theme.gold-light;
-                                        font-size: 13px;
-                                        horizontal-alignment: right;
-                                    }
+                              height: 121px;
+                              VerticalLayout {
+                                spacing: 0px;
+                                Rectangle { height: 10px; }
+                                // صورة خلفية 70 في المرجع؛ لا صورة في
+                                // TideEntry فتدرّج بحري مكانها.
+                                Rectangle {
+                                    height: 70px;
+                                    border-radius: 10px;
+                                    background: @linear-gradient(135deg,
+                                        Theme.sea-crest 0%, Theme.sea-card 100%);
                                 }
-                                TouchArea {
-                                    clicked => { LibraryState.tide-entry-opened(entry.id); }
+                                Rectangle { height: 6px; }
+                                Text {
+                                    text: entry.title;
+                                    color: Theme.ink;
+                                    font-size: 12px;
+                                    horizontal-alignment: right;
+                                    overflow: elide;
                                 }
+                                Text {
+                                    text: entry.episode-text;
+                                    color: Theme.faint;
+                                    font-size: 11px;
+                                    horizontal-alignment: right;
+                                }
+                              }
+                              TouchArea {
+                                  clicked => { LibraryState.tide-entry-opened(entry.id); }
+                              }
                             }
                         }
                     }
@@ -426,12 +576,12 @@ export component LibraryPage inherits Rectangle {
             y: (parent.height - 300px) / 2;
             width: 520px;
             height: 300px;
-            border-radius: 24px;
+            border-radius: 28px;
             background: Theme.sea-raised;
-            border-color: Theme.gold.with-alpha(0.3);
+            border-color: Theme.muted.with-alpha(0.14);
             border-width: 1px;
             VerticalLayout {
-                padding: 30px;
+                padding: 26px;
                 spacing: 16px;
                 alignment: center;
                 Text {

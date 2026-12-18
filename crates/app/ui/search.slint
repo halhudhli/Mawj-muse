@@ -5,8 +5,8 @@
 import { Theme } from "theme.slint";
 import { StringsPhase23 } from "strings-phase23.slint";
 import {
-    PosterItem, CatalogRow, SeaBackground, SectionHeader, Chip,
-    GhostButton, GoldButton, RtlRow, PosterCard
+    PosterItem, CatalogRow, SeaBackground, Chip,
+    GoldButton, RtlRow
 } from "common.slint";
 import { PosterGrid } from "library.slint";
 
@@ -60,8 +60,79 @@ export global SearchState {
 }
 
 component MethodChip inherits Chip {
-    height: 52px;
-    width: 250px;
+    height: 37px;
+    width: 168px;
+    border-radius: 19px;
+    background: Theme.sea-raised.with-alpha(0.85);
+    border-color: Theme.muted.with-alpha(0.28);
+}
+
+// عنوان قسم بمقاس المرجع (h-sec 18–22، «عرض الكل» 13 ذهبي)؛
+// SectionHeader المشترك 24/44 لا يطابق هذه الشاشات.
+component SearchSectionHeader inherits Rectangle {
+    in property <string> title;
+    in property <length> title-size: 22px;
+    in property <string> action-label: "";
+    callback action-clicked;
+    height: root.title-size * 1.5;
+    if root.action-label != "": Text {
+        x: 0;
+        width: 140px;
+        text: root.action-label;
+        color: Theme.gold;
+        font-size: 13px;
+        horizontal-alignment: left;
+        vertical-alignment: center;
+        TouchArea { clicked => { root.action-clicked(); } }
+    }
+    Text {
+        x: 140px;
+        width: parent.width - 140px;
+        text: root.title;
+        color: Theme.ink;
+        font-size: root.title-size;
+        font-weight: 700;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// بوستر نتائج/وصف بلا عنوان سنة: 160×230 نتائج، 120×174 وصف
+// (PosterCard المشترك يضيف عنواناً وسنة دائماً).
+component BarePoster inherits Rectangle {
+    in property <PosterItem> item;
+    in property <length> poster-width: 160px;
+    in property <length> poster-height: 230px;
+    callback clicked(string);
+    width: root.poster-width;
+    height: root.poster-height;
+    border-radius: 16px;
+    clip: true;
+    background: Theme.sea-card;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.item.poster;
+        image-fit: cover;
+    }
+    if root.item.rating-text != "": Rectangle {
+        x: parent.width - self.width - 10px;
+        y: 10px;
+        width: rating-text.preferred-width + 14px;
+        height: 24px;
+        border-radius: 7px;
+        background: Theme.sea.with-alpha(0.75);
+        rating-text := Text {
+            text: "★ " + root.item.rating-text;
+            color: Theme.ink;
+            font-size: 12px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea { clicked => { root.clicked(root.item.id); } }
 }
 
 export component SearchPage inherits Rectangle {
@@ -75,14 +146,18 @@ export component SearchPage inherits Rectangle {
         content-height: content.preferred-height;
         content := VerticalLayout {
             width: root.width;
-            padding: 36px;
-            spacing: 22px;
+            padding-left: 40px;
+            padding-right: 24px;
+            padding-top: 58px;
+            padding-bottom: 40px;
+            spacing: 14px;
 
+            VerticalLayout {
+                spacing: 0px;
             Text {
                 text: StringsPhase23.search-beacon;
                 color: Theme.gold;
-                font-size: 22px;
-                font-weight: 800;
+                font-size: 13px;
                 horizontal-alignment: center;
             }
             Text {
@@ -90,38 +165,39 @@ export component SearchPage inherits Rectangle {
                     ? StringsPhase23.search-title
                     : StringsPhase23.search-question;
                 color: Theme.ink-strong;
-                font-size: 44px;
-                font-weight: 800;
+                font-size: 46px;
+                font-weight: 700;
                 horizontal-alignment: center;
+            }
             }
 
             // حقل المنارة: عرض أقصى 920، زوايا 32، إطار ذهبي شفاف.
             HorizontalLayout {
                 alignment: center;
                 Rectangle {
-                    width: min(920px, root.width - 72px);
-                    height: 72px;
+                    width: min(920px, root.width - 64px);
+                    height: 58px;
                     border-radius: 32px;
-                    background: Theme.sea-card.with-alpha(0.92);
+                    background: Theme.sea-raised;
                     border-color: field-input.has-focus
                         ? Theme.gold : Theme.gold.with-alpha(0.45);
                     border-width: 1px;
                     if SearchState.query == "": Text {
-                        x: 28px;
-                        width: parent.width - 56px;
+                        x: 22px;
+                        width: parent.width - 44px;
                         text: StringsPhase23.search-placeholder;
                         color: Theme.faint;
-                        font-size: 19px;
+                        font-size: 16px;
                         horizontal-alignment: right;
                         vertical-alignment: center;
                     }
                     field-input := TextInput {
-                        x: 28px;
-                        width: parent.width - 56px;
+                        x: 22px;
+                        width: parent.width - 44px;
                         height: parent.height;
                         text <=> SearchState.query;
                         color: Theme.ink;
-                        font-size: 20px;
+                        font-size: 16px;
                         horizontal-alignment: right;
                         vertical-alignment: center;
                         edited => { SearchState.query-edited(SearchState.query); }
@@ -131,7 +207,7 @@ export component SearchPage inherits Rectangle {
             }
 
             HorizontalLayout {
-                spacing: 14px;
+                spacing: 10px;
                 alignment: center;
                 // RTL: الوصف أقصى اليمين؛ يُعكس الترتيب يدوياً.
                 MethodChip {
@@ -151,7 +227,7 @@ export component SearchPage inherits Rectangle {
             if SearchState.state-text != "": Text {
                 text: SearchState.state-text;
                 color: Theme.muted;
-                font-size: 17px;
+                font-size: 15px;
                 horizontal-alignment: center;
                 wrap: word-wrap;
             }
@@ -159,21 +235,29 @@ export component SearchPage inherits Rectangle {
             // ---- قبل الكتابة ----
             if !root.searching && SearchState.show-recent
                 && SearchState.recent.length > 0: VerticalLayout {
-                spacing: 8px;
-                SectionHeader { title: StringsPhase23.search-recent; }
+                spacing: 0px;
+                Rectangle { height: 17px; }
+                SearchSectionHeader {
+                    title: StringsPhase23.search-recent;
+                    title-size: 18px;
+                }
+                Rectangle { height: 8px; }
                 for entry in SearchState.recent: Rectangle {
-                    height: 56px;
-                    border-radius: 14px;
-                    background: Theme.sea-card.with-alpha(0.85);
+                    height: 45px;
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        background: Theme.muted.with-alpha(0.14);
+                    }
                     HorizontalLayout {
-                        padding-left: 18px;
-                        padding-right: 18px;
-                        spacing: 14px;
+                        padding-left: 4px;
+                        padding-right: 4px;
+                        spacing: 12px;
                         Text {
-                            width: 44px;
+                            width: 32px;
                             text: "✕";
                             color: Theme.faint;
-                            font-size: 18px;
+                            font-size: 16px;
                             horizontal-alignment: center;
                             vertical-alignment: center;
                             TouchArea {
@@ -183,7 +267,7 @@ export component SearchPage inherits Rectangle {
                         Text {
                             text: entry;
                             color: Theme.ink;
-                            font-size: 17px;
+                            font-size: 15px;
                             horizontal-alignment: right;
                             vertical-alignment: center;
                             overflow: elide;
@@ -197,23 +281,35 @@ export component SearchPage inherits Rectangle {
 
             if !root.searching: VerticalLayout {
                 spacing: 14px;
-                SectionHeader { title: StringsPhase23.search-discover; }
+                SearchSectionHeader { title: StringsPhase23.search-discover; }
                 HorizontalLayout {
-                    spacing: 12px;
+                    spacing: 10px;
                     alignment: end;
-                    GhostButton {
+                    Chip {
                         label: SearchState.discover-genre-label;
-                        width: 240px;
+                        width: 170px;
+                        height: 37px;
+                        border-radius: 19px;
+                        background: Theme.sea-raised.with-alpha(0.55);
+                        border-color: Theme.muted.with-alpha(0.28);
                         clicked => { SearchState.discover-genre(); }
                     }
-                    GhostButton {
+                    Chip {
                         label: SearchState.discover-catalog-label;
-                        width: 360px;
+                        width: 270px;
+                        height: 37px;
+                        border-radius: 19px;
+                        background: Theme.sea-raised.with-alpha(0.55);
+                        border-color: Theme.muted.with-alpha(0.28);
                         clicked => { SearchState.discover-catalog(); }
                     }
-                    GhostButton {
+                    Chip {
                         label: SearchState.discover-type-label;
-                        width: 240px;
+                        width: 170px;
+                        height: 37px;
+                        border-radius: 19px;
+                        background: Theme.sea-raised.with-alpha(0.55);
+                        border-color: Theme.muted.with-alpha(0.28);
                         clicked => { SearchState.discover-type(); }
                     }
                 }
@@ -226,21 +322,23 @@ export component SearchPage inherits Rectangle {
 
             // ---- النتائج: صفوف كتالوج ----
             if root.searching: VerticalLayout {
-                spacing: 26px;
+                padding-top: 17px;
+                spacing: 30px;
                 for row in SearchState.result-rows: VerticalLayout {
-                    spacing: 10px;
-                    SectionHeader {
+                    spacing: 12px;
+                    SearchSectionHeader {
                         title: row.title;
+                        title-size: 19px;
                         action-label: row.show-view-all
                             ? StringsPhase23.search-view-all : "";
                         action-clicked => { SearchState.row-view-all(row.id); }
                     }
                     RtlRow {
-                        height: 140px * 1.5 + 44px;
-                        row-content-width: row.items.length * 156px - 16px;
-                        for item[i] in row.items: PosterCard {
+                        height: 230px;
+                        row-content-width: row.items.length * 176px - 16px;
+                        for item[i] in row.items: BarePoster {
                             item: item;
-                            x: parent.content-width - (i + 1) * 140px - i * 16px;
+                            x: parent.content-width - (i + 1) * 160px - i * 16px;
                             clicked(id) => { SearchState.poster-opened(id); }
                         }
                     }
@@ -251,16 +349,16 @@ export component SearchPage inherits Rectangle {
 
     // ---- نافذة البحث بالوصف ----
     if SearchState.describe-open: Rectangle {
-        background: Theme.sea.with-alpha(0.72);
+        background: #000000.with-alpha(0.55);
         TouchArea { clicked => { SearchState.describe-closed(); } }
         Rectangle {
-            x: (parent.width - min(980px, parent.width - 80px)) / 2;
-            y: 70px;
-            width: min(980px, parent.width - 80px);
-            height: parent.height - 140px;
-            border-radius: 24px;
+            x: (parent.width - min(700px, parent.width - 80px)) / 2;
+            y: 110px;
+            width: min(700px, parent.width - 80px);
+            height: min(620px, parent.height - 140px);
+            border-radius: 28px;
             background: Theme.sea-raised;
-            border-color: Theme.gold.with-alpha(0.35);
+            border-color: Theme.muted.with-alpha(0.14);
             border-width: 1px;
             Flickable {
                 width: parent.width;
@@ -269,84 +367,109 @@ export component SearchPage inherits Rectangle {
                 content-height: describe-content.preferred-height;
                 describe-content := VerticalLayout {
                     width: parent.width;
-                    padding: 30px;
-                    spacing: 16px;
+                    padding: 26px;
+                    spacing: 0px;
                     Text {
                         text: StringsPhase23.search-describe;
                         color: Theme.ink-strong;
-                        font-size: 30px;
-                        font-weight: 800;
+                        font-size: 28px;
+                        font-weight: 700;
                         horizontal-alignment: right;
                     }
+                    Rectangle { height: 6px; }
                     Text {
                         text: StringsPhase23.describe-hint;
-                        color: Theme.muted;
-                        font-size: 16px;
+                        color: Theme.faint;
+                        font-size: 13px;
                         horizontal-alignment: right;
                         wrap: word-wrap;
                     }
+                    Rectangle { height: 16px; }
                     Rectangle {
-                        height: 110px;
+                        height: 120px;
                         border-radius: 18px;
                         background: Theme.sea-card;
                         border-color: describe-input.has-focus
                             ? Theme.gold : Theme.gold.with-alpha(0.45);
                         border-width: 1px;
                         describe-input := TextInput {
-                            x: 20px;
+                            x: 18px;
                             y: 14px;
-                            width: parent.width - 40px;
+                            width: parent.width - 36px;
                             height: parent.height - 28px;
                             text <=> SearchState.describe-text;
                             color: Theme.ink;
-                            font-size: 18px;
+                            font-size: 15px;
                             horizontal-alignment: right;
                             wrap: word-wrap;
                         }
                     }
+                    Rectangle { height: 16px; }
                     HorizontalLayout {
                         spacing: 14px;
-                        alignment: end;
-                        GhostButton {
-                            label: StringsPhase23.describe-voice;
-                            width: 190px;
-                            clicked => { SearchState.describe-voice(); }
-                        }
                         GoldButton {
                             label: StringsPhase23.describe-submit;
-                            width: 200px;
+                            width: 110px;
+                            height: 42px;
+                            border-radius: 21px;
                             busy: SearchState.describe-busy;
                             clicked => {
                                 SearchState.describe-submitted(SearchState.describe-text);
                             }
                         }
+                        Rectangle { }
+                        Chip {
+                            label: StringsPhase23.describe-voice;
+                            width: 130px;
+                            height: 37px;
+                            border-radius: 19px;
+                            background: Theme.sea-raised.with-alpha(0.55);
+                            border-color: Theme.muted.with-alpha(0.28);
+                            clicked => { SearchState.describe-voice(); }
+                        }
                     }
+                    Rectangle { height: 16px; }
                     if SearchState.describe-state-text != "": Text {
                         text: SearchState.describe-state-text;
                         color: Theme.gold-light;
-                        font-size: 16px;
+                        font-size: 15px;
                         horizontal-alignment: right;
                         wrap: word-wrap;
                     }
                     if SearchState.describe-results.length > 0: VerticalLayout {
-                        spacing: 12px;
-                        SectionHeader { title: StringsPhase23.describe-nearest; }
+                        spacing: 0px;
+                        Text {
+                            text: StringsPhase23.describe-nearest;
+                            color: Theme.faint;
+                            font-size: 13px;
+                            horizontal-alignment: right;
+                        }
+                        Rectangle { height: 10px; }
                         RtlRow {
-                            height: 140px * 1.5 + 84px;
-                            row-content-width: SearchState.describe-results.length * 156px - 16px;
+                            height: 174px + 44px;
+                            row-content-width: SearchState.describe-results.length * 134px - 14px;
                             for result[i] in SearchState.describe-results: VerticalLayout {
-                                width: 140px;
-                                x: parent.content-width - (i + 1) * 140px - i * 16px;
-                                spacing: 4px;
-                                PosterCard {
+                                width: 120px;
+                                x: parent.content-width - (i + 1) * 120px - i * 14px;
+                                spacing: 0px;
+                                BarePoster {
                                     item: result.item;
+                                    poster-width: 120px;
+                                    poster-height: 174px;
                                     clicked(id) => { SearchState.poster-opened(id); }
+                                }
+                                Rectangle { height: 6px; }
+                                Text {
+                                    text: result.item.title;
+                                    color: Theme.ink;
+                                    font-size: 13px;
+                                    horizontal-alignment: right;
+                                    overflow: elide;
                                 }
                                 Text {
                                     text: result.match-text;
-                                    color: Theme.gold;
-                                    font-size: 15px;
-                                    font-weight: 700;
+                                    color: Theme.faint;
+                                    font-size: 11px;
                                     horizontal-alignment: right;
                                 }
                             }

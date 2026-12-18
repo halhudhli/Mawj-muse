@@ -4,7 +4,7 @@
 import { Theme } from "theme.slint";
 import { StringsPhase23 } from "strings-phase23.slint";
 import {
-    SeaBackground, SectionHeader, Chip, GhostButton, GoldButton,
+    SeaBackground, Chip, GhostButton, GoldButton,
     SeaTextField
 } from "common.slint";
 
@@ -87,8 +87,8 @@ component ChannelLogo inherits Rectangle {
     height: root.size;
     border-radius: 14px;
     clip: true;
-    background: Theme.sea-raised;
-    border-color: Theme.gold.with-alpha(0.2);
+    background: Theme.ink;
+    border-color: Theme.muted.with-alpha(0.14);
     border-width: 1px;
     if root.channel.has-logo: Image {
         width: parent.width;
@@ -98,9 +98,9 @@ component ChannelLogo inherits Rectangle {
     }
     if !root.channel.has-logo: Text {
         text: root.channel.logo-text;
-        color: Theme.gold-light;
-        font-size: 17px;
-        font-weight: 800;
+        color: Theme.sea-crest;
+        font-size: root.size * 0.28;
+        font-weight: 700;
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;
@@ -109,133 +109,125 @@ component ChannelLogo inherits Rectangle {
 
 component NowNext inherits VerticalLayout {
     in property <ChannelItem> channel;
-    spacing: 3px;
+    spacing: 0px;
     alignment: center;
-    HorizontalLayout {
-        spacing: 10px;
-        Text {
-            text: root.channel.now-time-text;
-            color: Theme.faint;
-            font-size: 14px;
-            vertical-alignment: center;
-        }
-        Text {
-            text: root.channel.now-text;
-            color: Theme.ink;
-            font-size: 16px;
-            font-weight: 600;
-            horizontal-alignment: right;
-            overflow: elide;
-        }
+    Text {
+        text: root.channel.now-text
+            + (root.channel.now-time-text != ""
+                ? "  " + root.channel.now-time-text : "");
+        color: Theme.ink;
+        font-size: 13px;
+        horizontal-alignment: right;
+        overflow: elide;
     }
-    // خط تقدّم البرنامج الحالي يمتلئ من اليمين (RTL).
-    Rectangle {
-        height: 4px;
-        border-radius: 2px;
-        background: Theme.sea.with-alpha(0.6);
+    Rectangle { height: 5px; }
+    // خط تقدّم 300×3 يمتلئ من اليسار (direction:ltr في المرجع).
+    HorizontalLayout {
+        alignment: end;
         Rectangle {
-            x: parent.width - self.width;
-            width: parent.width * clamp(root.channel.progress, 0, 1);
-            height: parent.height;
+            width: 300px;
+            height: 3px;
             border-radius: 2px;
-            background: Theme.gold;
+            background: Theme.sea-card;
+            Rectangle {
+                x: 0;
+                width: parent.width * clamp(root.channel.progress, 0, 1);
+                height: parent.height;
+                border-radius: 2px;
+                background: Theme.gold;
+            }
         }
     }
-    HorizontalLayout {
-        spacing: 10px;
-        Text {
-            text: root.channel.next-time-text;
-            color: Theme.faint;
-            font-size: 14px;
-            vertical-alignment: center;
-        }
-        Text {
-            text: root.channel.next-text;
-            color: Theme.muted;
-            font-size: 15px;
-            horizontal-alignment: right;
-            overflow: elide;
-        }
+    Rectangle { height: 5px; }
+    Text {
+        text: root.channel.next-text
+            + (root.channel.next-time-text != ""
+                ? "  " + root.channel.next-time-text : "");
+        color: Theme.muted;
+        font-size: 13px;
+        horizontal-alignment: right;
+        overflow: elide;
     }
 }
 
 component ChannelCard inherits Rectangle {
     in property <ChannelItem> channel;
-    height: 116px;
+    height: 150px;
     border-radius: 18px;
-    background: Theme.sea-card.with-alpha(0.92);
-    border-color: Theme.gold.with-alpha(0.16);
+    background: Theme.sea-card;
+    border-color: Theme.muted.with-alpha(0.14);
     border-width: 1px;
     // الضغط على البطاقة (خارج الأزرار) يفتح الدليل؛ TODO تأكيد.
-    // قبل التخطيط حتى تبقى أزرار التشغيل/المفضلة فوقه.
     TouchArea {
         clicked => { LiveTvState.channel-epg(root.channel.id); }
     }
-    HorizontalLayout {
-        padding: 16px;
-        spacing: 14px;
-        // RTL: الشعار يميناً؛ التخطيط LTR فيُعكس الترتيب يدوياً:
-        // تشغيل، مفضلة، الآن/التالي، الاسم والتصنيف، الشعار.
-        Rectangle {
-            width: 56px;
-            height: 56px;
-            border-radius: 28px;
-            background: @linear-gradient(180deg, Theme.gold-light 0%, Theme.gold 60%, Theme.gold-deep 100%);
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            padding: 12px;
+            spacing: 14px;
+            // RTL: الشعار يميناً ثم الاسم/الآن/التالي، نجمة، تشغيل
+            // يساراً؛ التخطيط LTR فيُعكس الترتيب يدوياً.
+            Rectangle {
+                width: 40px;
+                height: 40px;
+                border-radius: 20px;
+                background: Theme.gold;
+                Text {
+                    text: "▶";
+                    color: Theme.on-gold;
+                    font-size: 16px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                TouchArea {
+                    clicked => { LiveTvState.channel-opened(root.channel.id); }
+                }
+            }
             Text {
-                text: "▶";
-                color: Theme.on-gold;
+                width: 36px;
+                text: root.channel.favorite ? "★" : "☆";
+                color: root.channel.favorite ? Theme.gold : Theme.muted;
                 font-size: 22px;
-                font-weight: 800;
                 horizontal-alignment: center;
                 vertical-alignment: center;
+                TouchArea {
+                    clicked => { LiveTvState.channel-favorite(root.channel.id); }
+                }
             }
-            TouchArea {
-                clicked => { LiveTvState.channel-opened(root.channel.id); }
-            }
-        }
-        Text {
-            width: 48px;
-            text: root.channel.favorite ? "★" : "☆";
-            color: root.channel.favorite ? Theme.gold : Theme.faint;
-            font-size: 28px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-            TouchArea {
-                clicked => { LiveTvState.channel-favorite(root.channel.id); }
-            }
-        }
-        NowNext { channel: root.channel; }
-        VerticalLayout {
-            width: 220px;
-            spacing: 4px;
-            alignment: center;
-            Text {
-                text: root.channel.name;
-                color: Theme.ink-strong;
-                font-size: 20px;
-                font-weight: 700;
-                horizontal-alignment: right;
-                overflow: elide;
-            }
-            HorizontalLayout {
-                spacing: 8px;
-                alignment: end;
+            VerticalLayout {
+                spacing: 0px;
+                alignment: center;
                 Text {
-                    text: root.channel.category;
-                    color: Theme.muted;
-                    font-size: 15px;
+                    text: root.channel.name;
+                    color: Theme.ink;
+                    font-size: 17px;
+                    font-weight: 700;
                     horizontal-alignment: right;
+                    overflow: elide;
                 }
-                Rectangle {
-                    width: 9px;
-                    height: 9px;
-                    y: 7px;
-                    border-radius: 5px;
-                    background: Theme.gold;
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: end;
+                    Text {
+                        text: root.channel.category;
+                        color: Theme.muted;
+                        font-size: 12px;
+                        horizontal-alignment: right;
+                    }
+                    Rectangle {
+                        width: 6px;
+                        height: 6px;
+                        y: 6px;
+                        border-radius: 3px;
+                        background: Theme.gold;
+                    }
                 }
+                NowNext { channel: root.channel; }
             }
+            ChannelLogo { channel: root.channel; }
         }
-        ChannelLogo { channel: root.channel; }
     }
 }
 
@@ -249,32 +241,52 @@ export component LiveTvPage inherits Rectangle {
         content-height: content.preferred-height;
         content := VerticalLayout {
             width: root.width;
-            padding: 32px;
-            padding-right: 40px;
-            spacing: 20px;
+            padding-left: 40px;
+            padding-right: 24px;
+            padding-top: 50px;
+            padding-bottom: 40px;
+            spacing: 16px;
 
             Text {
                 text: StringsPhase23.live-title;
                 color: Theme.ink-strong;
-                font-size: 40px;
-                font-weight: 800;
+                font-size: 38px;
+                font-weight: 700;
                 horizontal-alignment: right;
             }
 
             if !LiveTvState.has-playlist: VerticalLayout {
                 spacing: 14px;
-                padding-top: 60px;
+                padding-top: 110px;
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 84px;
+                        height: 84px;
+                        border-radius: 24px;
+                        background: Theme.sea-raised;
+                        border-color: Theme.muted.with-alpha(0.14);
+                        border-width: 1px;
+                        Text {
+                            text: "▶";
+                            color: Theme.gold;
+                            font-size: 32px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
                 Text {
                     text: StringsPhase23.live-no-playlist-title;
                     color: Theme.ink-strong;
-                    font-size: 30px;
-                    font-weight: 800;
+                    font-size: 28px;
+                    font-weight: 700;
                     horizontal-alignment: center;
                 }
                 Text {
                     text: StringsPhase23.live-no-playlist-message;
-                    color: Theme.muted;
-                    font-size: 17px;
+                    color: Theme.faint;
+                    font-size: 15px;
                     horizontal-alignment: center;
                     wrap: word-wrap;
                 }
@@ -282,6 +294,10 @@ export component LiveTvPage inherits Rectangle {
                 // اسم مستخدم وكلمة مرور فيُحفظ مشفّراً ولا يُعرض.
                 // TODO(تحقق): نصوص هذا الإدخال وشكله في موج.
                 SeaTextField {
+                    height: 50px;
+                    border-radius: 16px;
+                    background: Theme.sea-raised;
+                    border-color: Theme.muted.with-alpha(0.14);
                     text <=> LiveTvState.url-input;
                     placeholder: "https://…/get.php?username=…&password=…";
                     password: true;
@@ -292,7 +308,9 @@ export component LiveTvPage inherits Rectangle {
                     alignment: center;
                     GoldButton {
                         label: "حفظ وتحميل القائمة";
-                        width: 280px;
+                        width: 240px;
+                        height: 50px;
+                        border-radius: 25px;
                         busy: LiveTvState.loading;
                         clicked => { LiveTvState.url-save(LiveTvState.url-input); }
                     }
@@ -300,21 +318,25 @@ export component LiveTvPage inherits Rectangle {
             }
 
             if LiveTvState.has-saved-url: HorizontalLayout {
-                spacing: 12px;
+                spacing: 10px;
                 GhostButton {
                     label: "حذف الرابط";
-                    width: 180px;
+                    width: 140px;
+                    height: 40px;
+                    border-radius: 20px;
                     clicked => { LiveTvState.url-delete(); }
                 }
                 GhostButton {
                     label: "تغيير الرابط";
-                    width: 200px;
+                    width: 150px;
+                    height: 40px;
+                    border-radius: 20px;
                     clicked => { LiveTvState.url-change(); }
                 }
                 Text {
                     text: "رابط قائمة محفوظ: " + LiveTvState.saved-url-masked;
                     color: Theme.muted;
-                    font-size: 16px;
+                    font-size: 14px;
                     horizontal-alignment: right;
                     vertical-alignment: center;
                     overflow: elide;
@@ -322,79 +344,121 @@ export component LiveTvPage inherits Rectangle {
             }
 
             if LiveTvState.has-playlist && LiveTvState.has-last: Rectangle {
-                height: 150px;
-                border-radius: 20px;
-                background: Theme.sea-raised.with-alpha(0.94);
-                border-color: Theme.gold.with-alpha(0.35);
+                height: 169px;
+                border-radius: 18px;
+                clip: true;
+                background: Theme.sea-card;
+                border-color: Theme.muted.with-alpha(0.14);
                 border-width: 1px;
-                HorizontalLayout {
-                    padding: 20px;
-                    spacing: 16px;
-                    GoldButton {
-                        label: StringsPhase23.live-continue;
-                        width: 190px;
-                        clicked => { LiveTvState.last-continue(); }
-                    }
-                    NowNext { channel: LiveTvState.last-channel; }
-                    VerticalLayout {
-                        width: 240px;
-                        spacing: 4px;
-                        alignment: center;
-                        Text {
-                            text: StringsPhase23.live-last;
-                            color: Theme.gold;
-                            font-size: 15px;
-                            font-weight: 700;
-                            horizontal-alignment: right;
+                VerticalLayout {
+                    spacing: 0px;
+                    HorizontalLayout {
+                        padding: 14px;
+                        spacing: 14px;
+                        VerticalLayout {
+                            spacing: 0px;
+                            alignment: center;
+                            Text {
+                                text: StringsPhase23.live-last;
+                                color: Theme.faint;
+                                font-size: 13px;
+                                horizontal-alignment: right;
+                            }
+                            Text {
+                                text: LiveTvState.last-channel.name;
+                                color: Theme.ink;
+                                font-size: 18px;
+                                font-weight: 700;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                            }
+                            NowNext { channel: LiveTvState.last-channel; }
                         }
-                        Text {
-                            text: LiveTvState.last-channel.name;
-                            color: Theme.ink-strong;
-                            font-size: 24px;
-                            font-weight: 800;
-                            horizontal-alignment: right;
-                            overflow: elide;
+                        ChannelLogo {
+                            channel: LiveTvState.last-channel;
+                            size: 58px;
+                            border-radius: 16px;
                         }
                     }
-                    ChannelLogo {
-                        channel: LiveTvState.last-channel;
-                        size: 84px;
+                    Rectangle {
+                        height: 43px;
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.muted.with-alpha(0.14);
+                        }
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            spacing: 8px;
+                            alignment: end;
+                            Text {
+                                text: StringsPhase23.live-continue;
+                                color: Theme.gold;
+                                font-size: 15px;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: "▶";
+                                color: Theme.gold;
+                                font-size: 14px;
+                                vertical-alignment: center;
+                            }
+                        }
+                        TouchArea {
+                            clicked => { LiveTvState.last-continue(); }
+                        }
                     }
                 }
-            }
-
-            if LiveTvState.has-playlist: SeaTextField {
-                text <=> LiveTvState.filter-text;
-                placeholder: StringsPhase23.live-search-placeholder;
-                edited => { LiveTvState.filter-edited(LiveTvState.filter-text); }
             }
 
             if LiveTvState.has-playlist: HorizontalLayout {
                 spacing: 12px;
-                alignment: end;
-                GhostButton {
+                Chip {
                     label: LiveTvState.category-label;
-                    width: 280px;
+                    width: 200px;
+                    height: 37px;
+                    border-radius: 19px;
+                    background: Theme.sea-raised.with-alpha(0.55);
+                    border-color: Theme.muted.with-alpha(0.28);
                     clicked => { LiveTvState.category-filter(); }
                 }
                 Chip {
                     label: StringsPhase23.live-favorites;
-                    width: 190px;
+                    width: 140px;
+                    height: 37px;
+                    border-radius: 19px;
+                    background: LiveTvState.filter-index == 1
+                        ? Theme.gold : Theme.sea-raised.with-alpha(0.55);
+                    border-color: Theme.muted.with-alpha(0.28);
                     selected: LiveTvState.filter-index == 1;
                     clicked => { LiveTvState.filter-selected(1); }
                 }
                 Chip {
                     label: StringsPhase23.live-all;
-                    width: 190px;
+                    width: 140px;
+                    height: 37px;
+                    border-radius: 19px;
+                    background: LiveTvState.filter-index == 0
+                        ? Theme.gold : Theme.sea-raised.with-alpha(0.55);
+                    border-color: Theme.muted.with-alpha(0.28);
                     selected: LiveTvState.filter-index == 0;
                     clicked => { LiveTvState.filter-selected(0); }
+                }
+                SeaTextField {
+                    height: 50px;
+                    border-radius: 16px;
+                    background: Theme.sea-raised;
+                    border-color: Theme.muted.with-alpha(0.14);
+                    text <=> LiveTvState.filter-text;
+                    placeholder: StringsPhase23.live-search-placeholder;
+                    edited => { LiveTvState.filter-edited(LiveTvState.filter-text); }
                 }
             }
 
             if LiveTvState.state-text != "": Text {
                 text: LiveTvState.state-text;
                 color: Theme.muted;
-                font-size: 16px;
+                font-size: 15px;
                 horizontal-alignment: right;
                 wrap: word-wrap;
             }
@@ -402,14 +466,20 @@ export component LiveTvPage inherits Rectangle {
             if LiveTvState.has-playlist && LiveTvState.epg-state-text != "": Text {
                 text: LiveTvState.epg-state-text;
                 color: Theme.faint;
-                font-size: 15px;
+                font-size: 13px;
                 horizontal-alignment: right;
                 wrap: word-wrap;
             }
 
             if LiveTvState.has-playlist: VerticalLayout {
-                spacing: 12px;
-                SectionHeader { title: StringsPhase23.live-channels; }
+                spacing: 16px;
+                Text {
+                    text: StringsPhase23.live-channels;
+                    color: Theme.ink;
+                    font-size: 18px;
+                    font-weight: 700;
+                    horizontal-alignment: right;
+                }
                 for channel in LiveTvState.channels: ChannelCard {
                     channel: channel;
                 }
@@ -419,16 +489,16 @@ export component LiveTvPage inherits Rectangle {
 
     // ---- دليل البرامج: نافذة من الأسفل ----
     if LiveTvState.epg-open: Rectangle {
-        background: Theme.sea.with-alpha(0.65);
+        background: #000000.with-alpha(0.55);
         TouchArea { clicked => { LiveTvState.epg-closed(); } }
         Rectangle {
-            x: 60px;
-            y: parent.height - 560px;
-            width: parent.width - 120px;
-            height: 560px;
-            border-radius: 24px;
+            x: (parent.width - min(700px, parent.width - 80px)) / 2;
+            y: 70px;
+            width: min(700px, parent.width - 80px);
+            height: parent.height - 70px;
+            border-radius: 28px;
             background: Theme.sea-raised;
-            border-color: Theme.gold.with-alpha(0.3);
+            border-color: Theme.muted.with-alpha(0.14);
             border-width: 1px;
             Flickable {
                 width: parent.width;
@@ -437,32 +507,45 @@ export component LiveTvPage inherits Rectangle {
                 content-height: epg-content.preferred-height;
                 epg-content := VerticalLayout {
                     width: parent.width;
-                    padding: 28px;
-                    spacing: 12px;
+                    padding: 22px;
+                    spacing: 0px;
                     HorizontalLayout {
-                        spacing: 16px;
-                        Text {
-                            text: StringsPhase23.epg-title;
-                            color: Theme.muted;
-                            font-size: 18px;
-                            horizontal-alignment: left;
-                            vertical-alignment: center;
+                        alignment: center;
+                        Rectangle {
+                            width: 44px;
+                            height: 5px;
+                            border-radius: 3px;
+                            background: Theme.sea-crest.with-alpha(0.6);
                         }
-                        Text {
-                            text: LiveTvState.epg-channel-name;
-                            color: Theme.ink-strong;
-                            font-size: 28px;
-                            font-weight: 800;
-                            horizontal-alignment: right;
-                            vertical-alignment: center;
-                            overflow: elide;
+                    }
+                    Rectangle { height: 16px; }
+                    HorizontalLayout {
+                        spacing: 14px;
+                        alignment: end;
+                        VerticalLayout {
+                            spacing: 0px;
+                            alignment: center;
+                            Text {
+                                text: StringsPhase23.epg-title;
+                                color: Theme.ink-strong;
+                                font-size: 26px;
+                                font-weight: 700;
+                                horizontal-alignment: right;
+                            }
+                            Text {
+                                text: LiveTvState.epg-channel-name;
+                                color: Theme.faint;
+                                font-size: 13px;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                            }
                         }
                         if LiveTvState.epg-has-logo: Rectangle {
-                            width: 64px;
-                            height: 64px;
+                            width: 52px;
+                            height: 52px;
                             border-radius: 14px;
                             clip: true;
-                            background: Theme.sea-card;
+                            background: Theme.ink;
                             Image {
                                 width: parent.width;
                                 height: parent.height;
@@ -471,50 +554,54 @@ export component LiveTvPage inherits Rectangle {
                             }
                         }
                     }
+                    Rectangle { height: 16px; }
                     if LiveTvState.epg-state-text != "": Text {
                         text: LiveTvState.epg-state-text;
                         color: Theme.faint;
-                        font-size: 15px;
+                        font-size: 13px;
                         horizontal-alignment: right;
                         wrap: word-wrap;
                     }
                     for programme in LiveTvState.epg-programmes: Rectangle {
-                        height: 76px;
+                        height: programme.is-now ? 68px : 51px;
                         border-radius: 14px;
                         background: programme.is-now
-                            ? Theme.gold.with-alpha(0.14)
-                            : Theme.sea-card.with-alpha(0.85);
-                        border-color: Theme.gold.with-alpha(programme.is-now ? 0.95 : 0.12);
-                        border-width: programme.is-now ? 2px : 1px;
+                            ? Theme.gold.with-alpha(0.12) : transparent;
+                        border-color: programme.is-now
+                            ? Theme.gold-deep : transparent;
+                        border-width: 1px;
+                        if !programme.is-now: Rectangle {
+                            y: parent.height - 1px;
+                            height: 1px;
+                            background: Theme.muted.with-alpha(0.14);
+                        }
                         HorizontalLayout {
-                            padding-left: 20px;
-                            padding-right: 20px;
-                            spacing: 16px;
-                            if programme.now-text != "": Text {
-                                text: programme.now-text;
-                                color: Theme.gold;
-                                font-size: 15px;
-                                font-weight: 700;
-                                vertical-alignment: center;
-                            }
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 18px;
                             VerticalLayout {
-                                spacing: 2px;
+                                spacing: 0px;
                                 alignment: center;
                                 Text {
                                     text: programme.title;
-                                    color: Theme.ink-strong;
-                                    font-size: 18px;
-                                    font-weight: programme.is-now ? 800 : 600;
+                                    color: Theme.ink;
+                                    font-size: 15px;
+                                    font-weight: programme.is-now ? 700 : 400;
                                     horizontal-alignment: right;
                                     overflow: elide;
                                 }
+                                if programme.now-text != "": Text {
+                                    text: programme.now-text;
+                                    color: Theme.gold;
+                                    font-size: 12px;
+                                    horizontal-alignment: right;
+                                }
                             }
                             Text {
-                                width: 90px;
+                                width: 50px;
                                 text: programme.time-text;
-                                color: programme.is-now ? Theme.gold-light : Theme.faint;
-                                font-size: 17px;
-                                font-weight: 700;
+                                color: Theme.muted;
+                                font-size: 15px;
                                 horizontal-alignment: right;
                                 vertical-alignment: center;
                             }
@@ -537,7 +624,7 @@ export component LiveChannelsPanel inherits Rectangle {
     width: 360px;
     border-radius: 22px;
     background: Theme.sea-raised.with-alpha(0.92);
-    border-color: Theme.gold.with-alpha(0.25);
+    border-color: Theme.muted.with-alpha(0.14);
     border-width: 1px;
     clip: true;
     Flickable {
@@ -551,17 +638,21 @@ export component LiveChannelsPanel inherits Rectangle {
             spacing: 8px;
             HorizontalLayout {
                 spacing: 12px;
-                padding-bottom: 4px;
+                padding-bottom: 12px;
                 if LiveTvState.panel-category != "": Chip {
                     label: LiveTvState.panel-category;
-                    width: 120px;
+                    width: 96px;
+                    height: 28px;
+                    border-radius: 14px;
+                    background: Theme.sea-raised.with-alpha(0.55);
+                    border-color: Theme.muted.with-alpha(0.28);
                 }
                 Rectangle { }
                 Text {
                     text: StringsPhase23.live-channels;
                     color: Theme.ink-strong;
                     font-size: 22px;
-                    font-weight: 800;
+                    font-weight: 700;
                     horizontal-alignment: right;
                     vertical-alignment: center;
                 }
@@ -572,7 +663,7 @@ export component LiveChannelsPanel inherits Rectangle {
                 height: 66px;
                 border-radius: 14px;
                 background: current ? Theme.gold.with-alpha(0.14) : transparent;
-                border-color: current ? Theme.gold : transparent;
+                border-color: current ? Theme.gold-deep : transparent;
                 border-width: 1px;
                 HorizontalLayout {
                     padding: 10px;
@@ -582,8 +673,8 @@ export component LiveChannelsPanel inherits Rectangle {
                         alignment: center;
                         Text {
                             text: channel.name;
-                            color: Theme.ink-strong;
-                            font-size: 16px;
+                            color: Theme.ink;
+                            font-size: 15px;
                             font-weight: 700;
                             horizontal-alignment: right;
                             overflow: elide;
@@ -596,7 +687,7 @@ export component LiveChannelsPanel inherits Rectangle {
                             overflow: elide;
                         }
                     }
-                    ChannelLogo { channel: channel; size: 46px; }
+                    ChannelLogo { channel: channel; size: 46px; border-radius: 12px; }
                 }
                 TouchArea {
                     clicked => {
