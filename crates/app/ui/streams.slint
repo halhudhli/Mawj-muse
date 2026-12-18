@@ -6,7 +6,7 @@
 // (يقرره Rust ويملأ lines في الحالين).
 import { Theme } from "theme.slint";
 import { StringsPhase23 } from "strings-phase23.slint";
-import { Chip, RtlRow, SeaTextField } from "common.slint";
+import { RtlRow, SeaTextField } from "common.slint";
 
 export struct SourceItem {
     id: string,
@@ -51,43 +51,88 @@ export global StreamsState {
     callback filter-edited(string);
 }
 
+// شريحة إضافة: حشوة 7/16 خط 14 عريض، المختارة ذهبية.
+component StreamChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected: false;
+    callback clicked;
+    height: 36px;
+    border-radius: 18px;
+    background: root.selected ? Theme.gold : Theme.sea-raised.with-alpha(0.55);
+    border-color: root.selected ? Theme.gold : Theme.muted.with-alpha(0.28);
+    border-width: 1px;
+    Text {
+        text: root.label;
+        color: root.selected ? Theme.on-gold : Theme.ink;
+        font-size: 14px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
 component SourceCard inherits Rectangle {
     in property <SourceItem> item;
     in property <bool> highlighted: false;
     callback clicked(string);
-    height: 44px + root.item.lines.length * 30px;
-    border-radius: 16px;
-    background: Theme.sea-card.with-alpha(0.92);
-    border-color: Theme.gold.with-alpha(root.highlighted ? 0.95 : 0.16);
-    border-width: root.highlighted ? 2px : 1px;
-    VerticalLayout {
-        padding: 14px;
-        spacing: 4px;
-        HorizontalLayout {
-            spacing: 12px;
-            Text {
-                text: root.item.resolution-text;
-                color: Theme.gold;
-                font-size: 18px;
-                font-weight: 800;
-                vertical-alignment: center;
-            }
-            Rectangle { }
-            Text {
-                text: root.item.badge-text;
-                color: Theme.gold-light;
-                font-size: 16px;
-                font-weight: 700;
-                horizontal-alignment: right;
-                vertical-alignment: center;
+    // حشوة 16/20، أسطر 13 بتباعد يقارب line-height 1.75.
+    height: 44px + root.item.lines.length * 24px;
+    border-radius: 18px;
+    background: #14100c.with-alpha(0.35);
+    border-color: root.highlighted
+        ? Theme.gold.with-alpha(0.55)
+        : #ffffff.with-alpha(0.14);
+    border-width: 1px;
+    HorizontalLayout {
+        padding-top: 16px;
+        padding-bottom: 16px;
+        padding-left: 20px;
+        padding-right: 20px;
+        spacing: 16px;
+        // شارة الجودة يساراً: إطار ذهبي زوايا 12 حشوة 8/18.
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 76px;
+                height: 40px;
+                border-radius: 12px;
+                border-color: Theme.gold;
+                border-width: 1px;
+                Text {
+                    text: root.item.resolution-text;
+                    color: Theme.ink;
+                    font-family: "Barlow";
+                    font-size: 15px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
             }
         }
-        for line in root.item.lines: Text {
-            text: line;
-            color: Theme.ink;
-            font-size: 16px;
-            horizontal-alignment: right;
-            overflow: elide;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            alignment: center;
+            Text {
+                text: root.item.badge-text;
+                color: Theme.ink;
+                font-family: "Barlow";
+                font-size: 15px;
+                font-weight: 700;
+                horizontal-alignment: right;
+                overflow: elide;
+            }
+            for line in root.item.lines: Text {
+                text: line;
+                color: Theme.ink;
+                font-family: "Barlow";
+                font-size: 13px;
+                horizontal-alignment: right;
+                overflow: elide;
+            }
         }
     }
     TouchArea { clicked => { root.clicked(root.item.id); } }
@@ -95,169 +140,207 @@ component SourceCard inherits Rectangle {
 
 export component StreamsPage inherits Rectangle {
     background: Theme.sea;
+    // خلفية بوستر العمل كاملة فوقها تعتيم أسود .25 (1.8).
     Image {
         width: parent.width;
         height: parent.height;
         source: StreamsState.backdrop;
         image-fit: cover;
-        opacity: 0.35;
     }
-    Rectangle { background: Theme.sea.with-alpha(0.55); }
+    Rectangle { background: #000000.with-alpha(0.25); }
 
-    Flickable {
-        width: parent.width;
-        height: parent.height;
-        content-width: self.width;
-        content-height: content.preferred-height;
-        content := VerticalLayout {
-            width: root.width;
-            padding: 32px;
-            padding-right: 40px;
-            spacing: 20px;
+    // عنوان العمل كبيراً يميناً خلف اللوحة (serif 110 أحمر).
+    Text {
+        x: parent.width - 70px - 500px;
+        y: 330px;
+        width: 500px;
+        text: StreamsState.title;
+        color: #c9302c;
+        font-size: 110px;
+        horizontal-alignment: right;
+        overflow: elide;
+    }
+    if StreamsState.subtitle != "": Text {
+        x: parent.width - 70px - 500px;
+        y: 478px;
+        width: 500px;
+        text: StreamsState.subtitle;
+        color: Theme.ink;
+        font-size: 18px;
+        horizontal-alignment: right;
+        overflow: elide;
+    }
 
-            HorizontalLayout {
-                spacing: 16px;
-                VerticalLayout {
-                    spacing: 2px;
-                    Text {
-                        text: StreamsState.subtitle;
-                        color: Theme.muted;
-                        font-size: 16px;
-                        horizontal-alignment: right;
-                        overflow: elide;
+    // سهم الرجوع: دائرة 46 عند top 46/right 30 بخلفية سوداء .4.
+    Rectangle {
+        x: parent.width - 30px - 46px;
+        y: 46px;
+        width: 46px;
+        height: 46px;
+        border-radius: 23px;
+        background: #000000.with-alpha(0.4);
+        Text {
+            text: "→";
+            color: Theme.ink;
+            font-size: 22px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        TouchArea { clicked => { StreamsState.back(); } }
+    }
+
+    // لوحة القائمة: left 14/top 58/bottom 20/width 700،
+    // زوايا 26، خلفية rgba(30,24,18,.55)، حشوة 24/26.
+    Rectangle {
+        x: 14px;
+        y: 58px;
+        width: min(700px, parent.width - 28px);
+        height: parent.height - 78px;
+        border-radius: 26px;
+        background: #1e1812.with-alpha(0.55);
+        border-color: #ffffff.with-alpha(0.1);
+        border-width: 1px;
+        clip: true;
+        Flickable {
+            width: parent.width;
+            height: parent.height;
+            content-width: self.width;
+            content-height: content.preferred-height;
+            content := VerticalLayout {
+                width: parent.width;
+                padding-top: 24px;
+                padding-bottom: 24px;
+                padding-left: 26px;
+                padding-right: 26px;
+                spacing: 0px;
+
+                if StreamsState.show-filter: SeaTextField {
+                    text <=> StreamsState.filter-text;
+                    // TODO(تأكيد كود): نص الإرشاد حرفياً من strings.
+                    placeholder: "";
+                    edited => { StreamsState.filter-edited(StreamsState.filter-text); }
+                }
+                if StreamsState.show-filter: Rectangle { height: 14px; }
+
+                if StreamsState.addon-chips.length > 0: RtlRow {
+                    height: 36px;
+                    row-content-width: StreamsState.addon-chips.length * 200px - 10px;
+                    for chip[i] in StreamsState.addon-chips: StreamChip {
+                        label: chip;
+                        width: 190px;
+                        x: parent.content-width - (i + 1) * 190px - i * 10px;
+                        selected: i == StreamsState.addon-chip-index;
+                        clicked => { StreamsState.addon-chip-selected(i); }
                     }
                 }
-                Text {
-                    text: StreamsState.title;
-                    color: Theme.ink-strong;
-                    font-size: 34px;
-                    font-weight: 800;
-                    horizontal-alignment: right;
-                    overflow: elide;
+
+                if StreamsState.extractor-chips.length > 0: VerticalLayout {
+                    spacing: 0px;
+                    Rectangle { height: 14px; }
+                    Text {
+                        text: StringsPhase23.streams-extractors;
+                        color: Theme.faint;
+                        font-size: 13px;
+                        horizontal-alignment: right;
+                    }
+                    Rectangle { height: 8px; }
+                    HorizontalLayout {
+                        spacing: 22px;
+                        alignment: end;
+                        for chip[i] in StreamsState.extractor-chips: Text {
+                            text: chip;
+                            color: #777777;
+                            font-family: "Barlow";
+                            font-size: 12px;
+                            TouchArea { clicked => { StreamsState.extractor-selected(i); } }
+                        }
+                    }
                 }
-                Rectangle {
-                    width: 56px;
-                    height: 56px;
-                    border-radius: 28px;
-                    background: Theme.sea.with-alpha(0.65);
-                    border-color: Theme.gold.with-alpha(0.35);
+
+                if StreamsState.state-text != "": Rectangle { height: 16px; }
+                if StreamsState.state-text != "": Rectangle {
+                    height: 84px;
+                    border-radius: 18px;
+                    background: #14100c.with-alpha(0.35);
+                    border-color: #ffffff.with-alpha(0.14);
                     border-width: 1px;
                     Text {
-                        text: "→";
-                        color: Theme.gold-light;
-                        font-size: 26px;
-                        font-weight: 700;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    TouchArea { clicked => { StreamsState.back(); } }
-                }
-            }
-
-            if StreamsState.show-filter: SeaTextField {
-                text <=> StreamsState.filter-text;
-                // TODO(تأكيد كود): نص الإرشاد حرفياً من strings.
-                placeholder: "";
-                edited => { StreamsState.filter-edited(StreamsState.filter-text); }
-            }
-
-            if StreamsState.addon-chips.length > 0: RtlRow {
-                height: 44px;
-                row-content-width: StreamsState.addon-chips.length * 252px - 12px;
-                for chip[i] in StreamsState.addon-chips: Chip {
-                    label: chip;
-                    width: 240px;
-                    x: parent.content-width - (i + 1) * 240px - i * 12px;
-                    selected: i == StreamsState.addon-chip-index;
-                    clicked => { StreamsState.addon-chip-selected(i); }
-                }
-            }
-
-            if StreamsState.extractor-chips.length > 0: VerticalLayout {
-                spacing: 10px;
-                Text {
-                    text: StringsPhase23.streams-extractors;
-                    color: Theme.gold-light;
-                    font-size: 18px;
-                    font-weight: 700;
-                    horizontal-alignment: right;
-                }
-                RtlRow {
-                    height: 44px;
-                    row-content-width: StreamsState.extractor-chips.length * 192px - 12px;
-                    for chip[i] in StreamsState.extractor-chips: Chip {
-                        label: chip;
-                        width: 180px;
-                        x: parent.content-width - (i + 1) * 180px - i * 12px;
-                        clicked => { StreamsState.extractor-selected(i); }
-                    }
-                }
-            }
-
-            if StreamsState.state-text != "": Rectangle {
-                height: 96px;
-                border-radius: 18px;
-                background: Theme.sea-raised.with-alpha(0.92);
-                border-color: Theme.gold.with-alpha(0.25);
-                border-width: 1px;
-                Text {
-                    x: 24px;
-                    width: parent.width - 48px;
-                    text: StreamsState.state-text;
-                    color: Theme.ink;
-                    font-size: 17px;
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
-                    wrap: word-wrap;
-                }
-            }
-
-            if StreamsState.has-choice: VerticalLayout {
-                spacing: 10px;
-                Text {
-                    text: StringsPhase23.streams-choice;
-                    color: Theme.gold;
-                    font-size: 21px;
-                    font-weight: 800;
-                    horizontal-alignment: right;
-                }
-                SourceCard {
-                    item: StreamsState.choice;
-                    highlighted: true;
-                    clicked(id) => { StreamsState.source-opened(id); }
-                }
-            }
-
-            for group in StreamsState.groups: VerticalLayout {
-                spacing: 10px;
-                HorizontalLayout {
-                    spacing: 14px;
-                    if group.loading: Text {
-                        text: "…";
-                        color: Theme.gold;
-                        font-size: 20px;
-                        font-weight: 800;
-                        vertical-alignment: center;
-                    }
-                    Text {
-                        text: group.title;
-                        color: Theme.ink-strong;
-                        font-size: 21px;
-                        font-weight: 700;
+                        x: 20px;
+                        width: parent.width - 40px;
+                        text: StreamsState.state-text;
+                        color: Theme.ink;
+                        font-size: 15px;
                         horizontal-alignment: right;
-                        overflow: elide;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
                     }
                 }
-                if group.state-text != "": Text {
-                    text: group.state-text;
-                    color: Theme.muted;
-                    font-size: 15px;
-                    horizontal-alignment: right;
-                    wrap: word-wrap;
+
+                // «اختيار موج لهذا الجهاز»: صندوق بإطار ذهبي .35
+                // زوايا 22 حشوة 14 وخلفية ذهبية .06.
+                if StreamsState.has-choice: Rectangle { height: 16px; }
+                if StreamsState.has-choice: Rectangle {
+                    border-radius: 22px;
+                    background: Theme.gold.with-alpha(0.06);
+                    border-color: Theme.gold.with-alpha(0.35);
+                    border-width: 1px;
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 0px;
+                        Text {
+                            text: StringsPhase23.streams-choice;
+                            color: Theme.gold;
+                            font-size: 14px;
+                            horizontal-alignment: right;
+                        }
+                        Rectangle { height: 10px; }
+                        SourceCard {
+                            item: StreamsState.choice;
+                            highlighted: true;
+                            clicked(id) => { StreamsState.source-opened(id); }
+                        }
+                    }
                 }
-                for item in group.items: SourceCard {
-                    item: item;
-                    clicked(id) => { StreamsState.source-opened(id); }
+
+                for group in StreamsState.groups: VerticalLayout {
+                    spacing: 0px;
+                    Rectangle { height: 18px; }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        if group.loading: Text {
+                            text: "…";
+                            color: Theme.gold;
+                            font-size: 15px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: group.title;
+                            color: Theme.ink;
+                            font-family: "Barlow";
+                            font-size: 15px;
+                            font-weight: 700;
+                            horizontal-alignment: right;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                    Rectangle { height: 10px; }
+                    if group.state-text != "": Text {
+                        text: group.state-text;
+                        color: Theme.muted;
+                        font-size: 13px;
+                        horizontal-alignment: right;
+                        wrap: word-wrap;
+                    }
+                    for item in group.items: VerticalLayout {
+                        spacing: 0px;
+                        SourceCard {
+                            item: item;
+                            clicked(id) => { StreamsState.source-opened(id); }
+                        }
+                        Rectangle { height: 14px; }
+                    }
                 }
             }
         }

@@ -51,20 +51,31 @@ export global PlayerPanelsState {
 
 component PanelShell inherits Rectangle {
     in property <string> title;
-    background: Theme.sea-raised.with-alpha(0.97);
-    border-color: Theme.gold.with-alpha(0.3);
-    border-width: 1px;
+    // bare: لوحات 1.11/1.12 بلا بطاقة، تعتيم وعنوان فقط.
+    in property <bool> bare: false;
+    in property <length> title-size: 34px;
+    background: root.bare ? transparent : Theme.sea-raised.with-alpha(0.97);
+    border-color: root.bare ? transparent : Theme.gold.with-alpha(0.3);
+    border-width: root.bare ? 0px : 1px;
     border-radius: 22px;
     VerticalLayout {
-        padding: 24px; spacing: 16px;
+        padding-top: root.bare ? 30px : 24px;
+        padding-bottom: root.bare ? 0px : 24px;
+        padding-left: root.bare ? 0px : 24px;
+        padding-right: root.bare ? 0px : 24px;
+        spacing: 16px;
         HorizontalLayout {
             spacing: 14px; alignment: end;
+            padding-right: root.bare ? 40px : 0px;
             Text {
                 text: root.title;
-                color: Theme.ink-strong; font-size: 28px; font-weight: 800;
+                color: Theme.ink;
+                font-size: root.bare ? root.title-size : 28px;
+                font-weight: root.bare ? 400 : 800;
                 horizontal-stretch: 1; horizontal-alignment: right;
+                overflow: elide;
             }
-            Rectangle {
+            if !root.bare: Rectangle {
                 width: 44px; height: 44px; border-radius: 22px;
                 background: Theme.sea-card;
                 Text {
@@ -76,33 +87,55 @@ component PanelShell inherits Rectangle {
         }
         @children
     }
+    if root.bare: Rectangle {
+        x: 24px;
+        y: 24px;
+        width: 44px;
+        height: 44px;
+        border-radius: 22px;
+        background: #000000.with-alpha(0.35);
+        border-color: #ffffff.with-alpha(0.28);
+        border-width: 1px;
+        Text {
+            text: "✕"; color: Theme.ink; font-size: 17px;
+            horizontal-alignment: center; vertical-alignment: center;
+        }
+        TouchArea { clicked => { PlayerPanelsState.close-panel(); } }
+    }
 }
 
 component TrackRow inherits Rectangle {
     in property <TrackItem> item;
     callback clicked(string);
-    height: 68px; border-radius: 14px;
+    // 1.11/1.12: حشوة 12-14/18، زوايا 14-16، المختار
+    // #d9be82 بنص داكن وعلامة صح.
+    height: 76px; border-radius: 16px;
     background: root.item.selected
-        ? Theme.gold.with-alpha(0.18) : Theme.sea-card.with-alpha(0.8);
-    border-color: Theme.gold.with-alpha(root.item.selected ? 0.8 : 0.14);
-    border-width: 1px;
+        ? #d9be82 : #ffffff.with-alpha(0.04);
     HorizontalLayout {
-        padding: 14px; spacing: 12px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 12px;
         if root.item.selected: Text {
-            text: "✓"; color: Theme.gold; font-size: 22px;
+            text: "✓"; color: Theme.on-gold; font-size: 20px;
             vertical-alignment: center;
         }
         VerticalLayout {
             horizontal-stretch: 1; spacing: 2px; alignment: center;
             Text {
                 text: root.item.title;
-                color: root.item.selected ? Theme.gold-light : Theme.ink;
-                font-size: 17px; font-weight: 600;
+                color: root.item.selected ? Theme.on-gold : Theme.ink;
+                font-size: 17px;
                 horizontal-alignment: right; overflow: elide;
             }
             if root.item.sub-text != "": Text {
                 text: root.item.sub-text;
-                color: Theme.muted; font-size: 14px;
+                color: root.item.selected
+                    ? Theme.on-gold.with-alpha(0.75)
+                    : Theme.ink.with-alpha(0.75);
+                font-size: 12px;
                 horizontal-alignment: right; overflow: elide;
             }
         }
@@ -111,120 +144,266 @@ component TrackRow inherits Rectangle {
 }
 
 export component PlayerPanels inherits Rectangle {
-    // لوحة الترجمات: ثلاثة أعمدة من اليمين
+    // تعتيم اللوحات: ترجمات .55، صوت/حلقات .6 (1.11/1.12).
+    if PlayerPanelsState.panel == 1: Rectangle {
+        background: #000000.with-alpha(0.55);
+    }
+    if PlayerPanelsState.panel == 2 || PlayerPanelsState.panel == 3: Rectangle {
+        background: #000000.with-alpha(0.6);
+    }
+    // لوحة الترجمات (1.11): عنوان serif 34 عند top 30/right 40،
+    // أعمدة top 86: لغات right 50/width 200، ترجمات
+    // right 290/width 300، نمط right 620/width 280.
     if PlayerPanelsState.panel == 1: PanelShell {
         title: "الترجمات";
-        x: (parent.width - min(1080px, parent.width - 60px)) / 2;
-        y: 50px;
-        width: min(1080px, parent.width - 60px);
-        height: parent.height - 100px;
-        HorizontalLayout {
-            spacing: 20px;
-            // النمط يساراً
+        bare: true;
+        width: parent.width;
+        height: parent.height;
+        Rectangle {
+            height: parent.height - 116px;
+            // النمط يساراً (right 620).
             VerticalLayout {
-                width: 300px; spacing: 12px; alignment: start;
+                x: parent.width - 620px - 280px;
+                width: 280px;
+                spacing: 10px;
+                alignment: start;
                 Text {
-                    text: "النمط"; color: Theme.gold-light;
-                    font-size: 19px; font-weight: 700;
+                    text: "النمط"; color: Theme.faint;
+                    font-size: 13px;
                     horizontal-alignment: right;
                 }
-                for row in ["تأخير الترجمة · 0.000s+", "إعادة ضبط", "👂 المزامنة بالسمع", "حجم الخط · 26sp", "عريض · معطّل", "الخط · الافتراضي", "Almarai", "Bakery Cake", "اللون"]: Chip {
-                    width: 280px; label: row;
+                for row[i] in ["تأخير الترجمة · 0.000s+", "إعادة ضبط", "👂 المزامنة بالسمع", "حجم الخط · 26sp", "عريض · معطّل", "الخط · الافتراضي", "Almarai", "Bakery Cake", "اللون"]: VerticalLayout {
+                    spacing: 0px;
+                    if i == 2: Rectangle {
+                        height: 48px;
+                        border-radius: 14px;
+                        background: Theme.gold.with-alpha(0.1);
+                        border-color: Theme.gold-deep;
+                        border-width: 1px;
+                        Text {
+                            text: row;
+                            color: Theme.ink;
+                            font-size: 15px;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+                    }
+                    if i != 2: HorizontalLayout {
+                        alignment: end;
+                        Chip {
+                            width: i == 0 || i == 3 ? 240px : 170px;
+                            height: 38px;
+                            label: row;
+                            selected: i == 5;
+                        }
+                    }
+                }
+                // نقاط ألوان الترجمة 30 بفجوة 10، الأولى بإطار أبيض.
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: end;
+                    for c[i] in [#f07a1c, #9a5bd0, #20d26b, #f05a5a, #22c7ef, #f5c400, #ffffff]: Rectangle {
+                        width: 30px;
+                        height: 30px;
+                        border-radius: 15px;
+                        background: c;
+                        border-color: #ffffff;
+                        border-width: i == 6 ? 3px : 0px;
+                    }
                 }
             }
-            // الترجمات المتاحة وسطاً
+            // الترجمات المتاحة وسطاً (right 290).
             VerticalLayout {
-                horizontal-stretch: 1; spacing: 10px; alignment: start;
+                x: parent.width - 290px - 300px;
+                width: 300px;
+                height: parent.height;
+                spacing: 8px;
+                alignment: start;
                 Text {
-                    text: "الترجمات"; color: Theme.gold-light;
-                    font-size: 19px; font-weight: 700;
+                    text: "الترجمات"; color: Theme.faint;
+                    font-size: 13px;
                     horizontal-alignment: right;
                 }
                 if PlayerPanelsState.subtitles.length == 0: Text {
                     text: "لا ترجمات متاحة لهذا المصدر بعد.";
-                    color: Theme.muted; font-size: 16px;
+                    color: Theme.muted; font-size: 15px;
                     horizontal-alignment: right; wrap: word-wrap;
                 }
-                for t in PlayerPanelsState.subtitles: TrackRow {
-                    item: t;
-                    clicked(id) => { PlayerPanelsState.subtitle-selected(id); }
+                Flickable {
+                    vertical-stretch: 1;
+                    content-width: self.width;
+                    content-height: subs.preferred-height;
+                    subs := VerticalLayout {
+                        width: parent.width;
+                        spacing: 8px;
+                        for tr in PlayerPanelsState.subtitles: TrackRow {
+                            item: tr;
+                            clicked(id) => { PlayerPanelsState.subtitle-selected(id); }
+                        }
+                    }
                 }
             }
-            // اللغات يميناً
+            // اللغات يميناً (right 50): صفوف 9/16 زوايا 12 خط 17.
             VerticalLayout {
-                width: 230px; spacing: 10px; alignment: start;
+                x: parent.width - 50px - 200px;
+                width: 200px;
+                spacing: 6px;
+                alignment: start;
                 Text {
-                    text: "اللغات"; color: Theme.gold-light;
-                    font-size: 19px; font-weight: 700;
+                    text: "اللغات"; color: Theme.faint;
+                    font-size: 13px;
                     horizontal-alignment: right;
                 }
-                for lang in PlayerPanelsState.subtitle-languages: Chip {
-                    width: 210px; label: lang;
+                for lang in PlayerPanelsState.subtitle-languages: Rectangle {
+                    height: 42px;
+                    border-radius: 12px;
+                    Text {
+                        x: 16px;
+                        width: parent.width - 32px;
+                        text: lang;
+                        color: Theme.ink;
+                        font-size: 17px;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
                 }
             }
         }
     }
-    // المسارات الصوتية
+    // المسارات الصوتية (1.12): عنوان serif 30 وقائمة width 420
+    // عند right 40، صفوف حشوة 14/18 زوايا 14 فجوة 8.
     if PlayerPanelsState.panel == 2: PanelShell {
         title: "المسارات الصوتية";
-        x: (parent.width - min(680px, parent.width - 60px)) / 2;
-        y: 70px;
-        width: min(680px, parent.width - 60px);
-        height: min(560px, parent.height - 140px);
-        VerticalLayout {
-            spacing: 10px; alignment: start;
-            if PlayerPanelsState.audio-tracks.length == 0: Text {
-                text: "لا مسارات صوتية معروفة لهذا المصدر بعد.";
-                color: Theme.muted; font-size: 16px;
-                horizontal-alignment: right; wrap: word-wrap;
-            }
-            for t in PlayerPanelsState.audio-tracks: TrackRow {
-                item: t;
-                clicked(id) => { PlayerPanelsState.audio-selected(id); }
+        bare: true;
+        title-size: 30px;
+        width: parent.width;
+        height: parent.height;
+        HorizontalLayout {
+            alignment: end;
+            padding-right: 40px;
+            VerticalLayout {
+                width: 420px;
+                spacing: 8px;
+                alignment: start;
+                if PlayerPanelsState.audio-tracks.length == 0: Text {
+                    text: "لا مسارات صوتية معروفة لهذا المصدر بعد.";
+                    color: Theme.muted; font-size: 15px;
+                    horizontal-alignment: right; wrap: word-wrap;
+                }
+                for tr in PlayerPanelsState.audio-tracks: TrackRow {
+                    item: tr;
+                    height: 68px;
+                    border-radius: 14px;
+                    clicked(id) => { PlayerPanelsState.audio-selected(id); }
+                }
             }
         }
     }
-    // لوحة الحلقات تنزلق من جانب الشاشة
-    if PlayerPanelsState.panel == 3: PanelShell {
-        title: "الحلقات · " + PlayerPanelsState.season-text;
-        x: parent.width - self.width - 24px;
-        y: 40px;
-        width: min(460px, parent.width - 60px);
-        height: parent.height - 80px;
-        Flickable {
-            content-width: self.width;
-            content-height: eps.preferred-height;
-            eps := VerticalLayout {
-                width: parent.width; spacing: 10px;
-                if PlayerPanelsState.episodes.length == 0: Text {
-                    text: "لا حلقات معروفة لهذا العمل بعد.";
-                    color: Theme.muted; font-size: 16px;
-                    horizontal-alignment: right; wrap: word-wrap;
+    // لوحة الحلقات (1.12): left 30/top 30/bottom 30/width 440،
+    // خلفية rgba(13,22,32,.95) زوايا 22 حشوة 18، صفوف حشوة 8
+    // زوايا 14 فجوة 8، صورة 150×84 والحالية بإطار ذهبي.
+    if PlayerPanelsState.panel == 3: Rectangle {
+        x: 30px;
+        y: 30px;
+        width: min(440px, parent.width - 60px);
+        height: parent.height - 60px;
+        border-radius: 22px;
+        background: Theme.sea-raised.with-alpha(0.95);
+        border-color: Theme.muted.with-alpha(0.14);
+        border-width: 1px;
+        clip: true;
+        VerticalLayout {
+            padding: 18px;
+            spacing: 0px;
+            HorizontalLayout {
+                spacing: 12px;
+                Chip {
+                    width: 130px;
+                    height: 38px;
+                    label: PlayerPanelsState.season-text;
+                    selected: true;
                 }
-                for ep in PlayerPanelsState.episodes: Rectangle {
-                    height: 76px; border-radius: 14px;
-                    background: ep.current
-                        ? Theme.gold.with-alpha(0.16) : Theme.sea-card.with-alpha(0.8);
-                    border-color: Theme.gold.with-alpha(ep.current ? 0.9 : 0.14);
-                    border-width: ep.current ? 2px : 1px;
-                    VerticalLayout {
-                        padding: 14px; spacing: 3px; alignment: center;
-                        Text {
-                            text: ep.title;
-                            color: ep.current ? Theme.gold-light : Theme.ink;
-                            font-size: 18px; font-weight: 700;
-                            horizontal-alignment: right;
-                        }
-                        Text {
-                            text: ep.meta-text; color: Theme.muted;
-                            font-size: 14px; horizontal-alignment: right;
-                        }
+                Text {
+                    text: "الحلقات";
+                    color: Theme.ink;
+                    font-size: 24px;
+                    font-weight: 400;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+            }
+            Rectangle { height: 14px; }
+            Flickable {
+                vertical-stretch: 1;
+                content-width: self.width;
+                content-height: eps.preferred-height;
+                eps := VerticalLayout {
+                    width: parent.width;
+                    spacing: 8px;
+                    if PlayerPanelsState.episodes.length == 0: Text {
+                        text: "لا حلقات معروفة لهذا العمل بعد.";
+                        color: Theme.muted; font-size: 15px;
+                        horizontal-alignment: right; wrap: word-wrap;
                     }
-                    TouchArea {
-                        clicked => { PlayerPanelsState.episode-selected(ep.id); }
+                    for ep in PlayerPanelsState.episodes: Rectangle {
+                        height: 100px;
+                        border-radius: 14px;
+                        background: ep.current
+                            ? Theme.gold.with-alpha(0.14) : transparent;
+                        border-color: ep.current ? Theme.gold-deep : transparent;
+                        border-width: 1px;
+                        HorizontalLayout {
+                            padding: 8px;
+                            spacing: 14px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 0px;
+                                alignment: center;
+                                Text {
+                                    text: ep.title;
+                                    color: Theme.ink;
+                                    font-size: 15px;
+                                    horizontal-alignment: right;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: ep.meta-text;
+                                    color: Theme.faint;
+                                    font-size: 13px;
+                                    horizontal-alignment: right;
+                                    overflow: elide;
+                                }
+                            }
+                            Rectangle {
+                                width: 150px;
+                                height: 84px;
+                                border-radius: 10px;
+                                background: Theme.sea-card;
+                            }
+                        }
+                        TouchArea {
+                            clicked => { PlayerPanelsState.episode-selected(ep.id); }
+                        }
                     }
                 }
             }
+        }
+        Rectangle {
+            x: 12px;
+            y: parent.height - 52px;
+            width: 40px;
+            height: 40px;
+            border-radius: 20px;
+            background: #000000.with-alpha(0.35);
+            border-color: #ffffff.with-alpha(0.28);
+            border-width: 1px;
+            Text {
+                text: "✕"; color: Theme.ink; font-size: 16px;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+            TouchArea { clicked => { PlayerPanelsState.close-panel(); } }
         }
     }
     // المشاهدة الجماعية داخل المشغّل: لوحة جانبية بتبويبين

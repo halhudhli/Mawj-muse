@@ -37,25 +37,62 @@ export global PlayerState {
     callback close-player();
 }
 
+// زر داخل قرص التحكم (1.9/1.10): بلا خلفية، النص 14.
 component ControlButton inherits Rectangle {
     in property <string> label;
     callback clicked;
-    background: Theme.sea-raised.with-alpha(0.88);
-    border-color: Theme.gold.with-alpha(0.35);
-    border-width: 1px;
-    border-radius: 12px;
-    min-width: 92px;
-    height: 52px;
+    background: transparent;
+    min-width: 44px;
+    height: 50px;
     Text {
         text: root.label;
         color: Theme.ink;
-        font-size: 16px;
+        font-size: 14px;
         horizontal-alignment: center;
         vertical-alignment: center;
+        overflow: elide;
     }
     TouchArea {
         clicked => { root.clicked(); }
     }
+}
+
+// زر دائري وسطي: 64 للتنقل و72 للتشغيل، خلفية بيضاء .12
+// وحد أبيض .25.
+component CircleButton inherits Rectangle {
+    in property <string> label;
+    in property <length> diameter: 64px;
+    callback clicked;
+    width: root.diameter;
+    height: root.diameter;
+    border-radius: root.diameter / 2;
+    background: #ffffff.with-alpha(0.12);
+    border-color: #ffffff.with-alpha(0.25);
+    border-width: 1px;
+    Text {
+        x: 4px;
+        width: parent.width - 8px;
+        text: root.label;
+        color: Theme.ink;
+        font-size: 14px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// قرص تحكم: حد أبيض .28، خلفية سوداء .35، زوايا كاملة.
+component ControlPill inherits Rectangle {
+    in property <length> pill-height: 50px;
+    height: root.pill-height;
+    border-radius: root.pill-height / 2;
+    background: #000000.with-alpha(0.35);
+    border-color: #ffffff.with-alpha(0.28);
+    border-width: 1px;
+    @children
 }
 
 export component PlayerTestPage inherits Rectangle {
@@ -64,11 +101,11 @@ export component PlayerTestPage inherits Rectangle {
 
     // HUD التشخيص أعلى الشاشة: المسار الفعلي وعدّاد sync_file.
     Rectangle {
-        x: 24px;
-        y: 20px;
+        x: parent.width - 24px - min(560px, parent.width - 48px);
+        y: 12px;
         width: min(560px, parent.width - 48px);
         height: 118px;
-        background: Theme.sea.with-alpha(0.72);
+        background: Theme.sea.with-alpha(0.55);
         border-color: Theme.gold.with-alpha(0.25);
         border-width: 1px;
         border-radius: 14px;
@@ -144,7 +181,7 @@ export component PlayerTestPage inherits Rectangle {
     // الترجمة تُرسم هنا في Slint لأن مسار الفيديو لا يرسمها.
     if PlayerState.subtitle-text != "": Rectangle {
         x: 0;
-        y: parent.height - 196px;
+        y: parent.height - 236px;
         width: parent.width;
         height: 72px;
         background: Theme.sea.with-alpha(0.45);
@@ -159,105 +196,171 @@ export component PlayerTestPage inherits Rectangle {
         }
     }
 
-    // شريط التحكّم السفلي.
-    Rectangle {
-        x: 0;
-        y: parent.height - 112px;
-        width: parent.width;
-        height: 112px;
-        background: Theme.sea.with-alpha(0.72);
-        VerticalLayout {
-            padding: 12px;
-            spacing: 8px;
+    // أقراص علوية يساراً (1.9): top 12/left 24 فجوة 10،
+    // دائرة رجوع 46 ثم قرص 46 بحشوة 0/20 فجوة 24.
+    HorizontalLayout {
+        x: 24px;
+        y: 12px;
+        spacing: 10px;
+        alignment: start;
+        Rectangle {
+            width: 46px;
+            height: 46px;
+            border-radius: 23px;
+            background: #000000.with-alpha(0.35);
+            border-color: #ffffff.with-alpha(0.28);
+            border-width: 1px;
             Text {
-                text: PlayerState.position-text + " / " + PlayerState.duration-text;
+                text: "إغلاق";
                 color: Theme.ink;
-                font-size: 16px;
+                font-size: 12px;
                 horizontal-alignment: center;
+                vertical-alignment: center;
             }
+            TouchArea {
+                clicked => {
+                    PlayerState.close-player();
+                    root.close();
+                }
+            }
+        }
+        ControlPill {
+            pill-height: 46px;
             HorizontalLayout {
-                alignment: center;
-                spacing: 12px;
-                ControlButton {
-                    label: "تشغيل العيّنة";
-                    clicked => { PlayerState.play-sample(); }
-                }
-                ControlButton {
-                    label: "اختيار ملف";
-                    clicked => { PlayerState.pick-file(); }
-                }
-                ControlButton {
-                    label: PlayerState.paused ? "استئناف" : "إيقاف مؤقت";
-                    clicked => { PlayerState.toggle-pause(); }
-                }
-                ControlButton {
-                    label: "-10";
-                    clicked => { PlayerState.seek-by(-10); }
-                }
-                ControlButton {
-                    label: "+10";
-                    clicked => { PlayerState.seek-by(10); }
-                }
-                ControlButton {
-                    label: "الترجمات";
-                    clicked => { PlayerPanelsState.panel = 1; }
-                }
-                ControlButton {
-                    label: "الصوت";
-                    clicked => { PlayerPanelsState.panel = 2; }
-                }
-                ControlButton {
-                    label: "الحلقات";
-                    clicked => { PlayerPanelsState.panel = 3; }
-                }
+                padding-left: 20px;
+                padding-right: 20px;
+                spacing: 24px;
                 ControlButton {
                     label: "جماعية";
+                    height: 46px;
                     clicked => { PlayerPanelsState.panel = 4; }
                 }
                 ControlButton {
-                    label: "سرعة";
-                    clicked => { PlayerState.cycle-speed(); }
-                }
-                ControlButton {
-                    label: "فصل تالٍ";
-                    clicked => { PlayerState.next-chapter(); }
-                }
-                ControlButton {
                     label: "صورة داخل صورة";
+                    height: 46px;
                     clicked => { PlayerState.enter-pip(); }
-                }
-                ControlButton {
-                    label: "المحرّك: " + PlayerState.engine-text;
-                    clicked => { PlayerState.toggle-engine(); }
-                }
-                ControlButton {
-                    label: "إيقاف";
-                    clicked => { PlayerState.stop(); }
-                }
-                ControlButton {
-                    label: "إغلاق";
-                    clicked => {
-                        PlayerState.close-player();
-                        root.close();
-                    }
                 }
             }
         }
     }
 
-    // اسم العمل فوق الشريط ووقت الانتهاء (1.9).
+    // أزرار وسطية (1.9): 64/72/64 بفجوة 90 حول المركز.
+    HorizontalLayout {
+        y: parent.height / 2 - 36px;
+        width: parent.width;
+        spacing: 90px;
+        alignment: center;
+        CircleButton {
+            label: "-10";
+            clicked => { PlayerState.seek-by(-10); }
+        }
+        CircleButton {
+            label: PlayerState.paused ? "استئناف" : "إيقاف مؤقت";
+            diameter: 72px;
+            clicked => { PlayerState.toggle-pause(); }
+        }
+        CircleButton {
+            label: "+10";
+            clicked => { PlayerState.seek-by(10); }
+        }
+    }
+
+    // اسم العمل فوق الشريط (1.9): bottom 100/right 26،
+    // العنوان 22 والحلقة 13 عريضة #ccc.
     if PlayerPanelsState.work-title != "": VerticalLayout {
-        x: 24px; y: parent.height - 210px; width: parent.width - 48px;
-        spacing: 2px;
+        x: 26px;
+        y: parent.height - 100px - 52px;
+        width: parent.width - 52px;
+        spacing: 0px;
         Text {
             text: PlayerPanelsState.work-title;
-            color: Theme.ink-strong; font-size: 26px; font-weight: 800;
+            color: Theme.ink;
+            font-size: 22px;
             horizontal-alignment: right;
+            overflow: elide;
         }
         Text {
             text: PlayerPanelsState.episode-text;
-            color: Theme.muted; font-size: 16px;
+            color: #cccccc;
+            font-size: 13px;
+            font-weight: 700;
             horizontal-alignment: right;
+            overflow: elide;
+        }
+    }
+
+    // شريط التقدّم (1.9): bottom 66، يمين/يسار 26، ارتفاع 4،
+    // خلفية بيضاء .25. لا نسبة تقدّم في الخصائص فلا تعبئة.
+    Rectangle {
+        x: 26px;
+        y: parent.height - 66px - 4px;
+        width: parent.width - 52px;
+        height: 4px;
+        border-radius: 2px;
+        background: #ffffff.with-alpha(0.25);
+    }
+
+    // قرص الأدوات السفلي يساراً (1.10 موسّع): bottom 8/left 24،
+    // ارتفاع 50 حشوة 0/18 فجوة 17.
+    ControlPill {
+        x: 24px;
+        y: parent.height - 8px - 50px;
+        HorizontalLayout {
+            padding-left: 18px;
+            padding-right: 18px;
+            spacing: 17px;
+            ControlButton {
+                label: "تشغيل العيّنة";
+                clicked => { PlayerState.play-sample(); }
+            }
+            ControlButton {
+                label: "اختيار ملف";
+                clicked => { PlayerState.pick-file(); }
+            }
+            ControlButton {
+                label: "الترجمات";
+                clicked => { PlayerPanelsState.panel = 1; }
+            }
+            ControlButton {
+                label: "الصوت";
+                clicked => { PlayerPanelsState.panel = 2; }
+            }
+            ControlButton {
+                label: "الحلقات";
+                clicked => { PlayerPanelsState.panel = 3; }
+            }
+            ControlButton {
+                label: "سرعة";
+                clicked => { PlayerState.cycle-speed(); }
+            }
+            ControlButton {
+                label: "فصل تالٍ";
+                clicked => { PlayerState.next-chapter(); }
+            }
+            ControlButton {
+                label: "المحرّك: " + PlayerState.engine-text;
+                clicked => { PlayerState.toggle-engine(); }
+            }
+            ControlButton {
+                label: "إيقاف";
+                clicked => { PlayerState.stop(); }
+            }
+        }
+    }
+
+    // قرص الوقت يميناً (1.9): bottom 8/right 24، ارتفاع 50
+    // حشوة 0/18 خط 15 لاتيني.
+    ControlPill {
+        x: parent.width - 24px - self.width;
+        y: parent.height - 8px - 50px;
+        width: time-text.preferred-width + 36px;
+        time-text := Text {
+            text: PlayerState.position-text + " / " + PlayerState.duration-text;
+            color: Theme.ink;
+            font-family: "Barlow";
+            font-size: 15px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
         }
     }
     PlayerPanels { width: parent.width; height: parent.height; }
