@@ -132,3 +132,11 @@
 - مفاتيح الميزات في `LuxoFeatures` (تُحفظ JSON بمفتاح `features_v1`): `subtitleTranslate`, `describeSearch`, `imageSearch`, `quoteFinder`, `whoInScene`, `soundtrack`, `filmingLocations`, `trivia`, `bookVsScreen`, `parentsGuide`, `episodeQuiz`, `eveningPick`, `arabicTranslate`, `companionVoice`, `endingExplained` — **كلها `true` افتراضياً، ليست مطفأة**. لكن بلا مفتاح (محلي أو مضمّن بناءً) تطلب الميزة إدخاله ولا تعمل. أي: الافتراضي «مفعّلة بانتظار مفتاح»، خلاف خطة Rust «مطفأة افتراضياً بمفتاح المستخدم» — قرار نسخة Rust يبقى كما في الخطة إن أُريد، لكنه ليس سلوك موج الحالي.
 
 **غير مؤكد:** هل نسخة الإصدار الفعلية تُبنى بمفتاح `LUXO_GEMINI_KEY` مضمّن (لا يظهر في المستودع)، ومكان AppFileCache الدقيق على القرص.
+
+---
+
+## تحديث 2026-12-18 (تشغيلات 113–116)
+- حُسم `p_platform`: `"mobile"` و`"home_catalog_shared"` (§2).
+- حُسمت المشاهدة الجماعية من الكود: RPCs `watch_party_*` وقناة Realtime خاصة `watch-party:<id>` وعتبات مزامنة 250/80/1500ms (بطاقة `party-realtime.md`).
+- نهايات تخطي المقدمة المؤكدة: AniSkip `https://api.aniskip.com/v2/`، وARM `https://arm.haglund.dev/api/v2/`، وAnimeSkip `https://api.anime-skip.com/graphql`. قيمة `IntroDbConfig.URL` مولّدة وقت البناء ولا تظهر حرفياً؛ تبقى غير مؤكدة ولا تُخترع.
+- الباقي غير المؤكد بصدق: مسارات Supabase REST القياسية (تُستخدم عملياً في نسخة Rust)، مكان حفظ جلسة SDK، مزامنة الإضافات البرمجية، بنية collections/servers_json، حد مصادر hero وخوارزميات up-next/الأمزجة، مفتاح Gemini المضمّن في إصدار موج.
