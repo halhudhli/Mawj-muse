@@ -2,6 +2,8 @@ import { Theme } from "theme.slint";
 import { Strings } from "strings.slint";
 import { PlayerTestPage } from "player-test.slint";
 export { PlayerState } from "player-test.slint";
+import { Phase1Shell } from "phase1.slint";
+export { Phase1Shell, Phase1Nav, Phase1Screen, AuthState, ProfilesState, HomeState, AddonsState, PosterItem, CatalogRow, HeroItem, ContinueItem, IslandCard, CountdownItem, ProfileItem, AddonItem } from "phase1.slint";
 
 // طبقة موج واحدة من البحر: خط ذهبي رفيع على القمة وتعبئة تتعمق نحو الأسفل.
 // الشكل موجة جيبية مرسومة بمسار ثابت، والحركة إزاحة أفقية فقط.
@@ -88,7 +90,7 @@ export component MainWindow inherits Window {
     WaveLayer { visible: !root.show-player; y: parent.height * 0.82; height: parent.height * 0.18; fill: #0D1A26; crest-opacity: 0.42; drift: 15s; }
     WaveLayer { visible: !root.show-player; y: parent.height * 0.90; height: parent.height * 0.10; fill: #0A141F; crest-opacity: 0.52; drift: 14s; }
 
-    if !root.show-player: VerticalLayout {
+    if false: VerticalLayout {
         alignment: center;
         spacing: 22px;
         padding: 48px;
@@ -172,6 +174,13 @@ export component MainWindow inherits Window {
         }
     }
 
+    if !root.show-player && !root.show-splash: Phase1Shell { width: parent.width; height: parent.height; }
+    if !root.show-player && !root.show-splash: Rectangle {
+        x: 12px; y: 12px; width: 150px; height: 40px; border-radius: 20px;
+        background: Theme.gold.with-alpha(0.16);
+        Text { text: "تجربة المشغّل"; color: Theme.gold; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
+        TouchArea { clicked => { root.show-player = true; } }
+    }
     if root.show-player: PlayerTestPage {
         close => { root.show-player = false; }
     }
