@@ -1,0 +1,29 @@
+// نصوص الإعدادات الظاهرة حرفياً من المرجع mawj-3 (3.1 و3.17).
+// عناوين الصفحات والصفوف وأوصافها تأتي من كتالوج core-settings
+// عبر Rust (لا تُكرَّر هنا)؛ ما لم يؤكَّد من الكود (نصوص أخطاء،
+// قوالب عددية) يمرّره Rust جاهزاً ولا يُخترع في الواجهة.
+export global StringsSettings {
+    // 3.1 الملف الشخصي — مدخل الإعدادات
+    out property <string> lists: "قوائمي";
+    out property <string> new-list: "+ قائمة جديدة";
+    out property <string> no-lists: "لا توجد قوائم بعد. تُنشأ القوائم من صفحة أي عمل أو من «قوائمي».";
+    out property <string> modes: "أوضاع بلمسة";
+    out property <string> modes-subtitle: "كل وضع يضبط الصورة والصوت دفعة واحدة، ولمسة ثانية تعيد ما كان.";
+    out property <string> poster-size: "حجم البوسترات";
+    out property <string> surface: "السطح";
+    out property <string> surface-subtitle: "ما يُرى";
+    out property <string> depth: "العمق";
+    out property <string> depth-subtitle: "ما يُسمع ويُقرأ";
+    out property <string> bottom: "القاع";
+    out property <string> bottom-subtitle: "ما يعمل خلف الستار";
+    out property <string> tools: "أدوات موج";
+
+    // 3.17 إضافات موج — كل المفاتيح
+    out property <string> switches-title: "إضافات موج";
+    out property <string> switches-subtitle: "مفتاح لكل ميزة، تُطفأ كل واحدة لوحدها · 136 ميزة";
+
+    // تأكيدات مذكورة في ملاحظة 3.20
+    out property <string> sign-out-confirm: "تسجيل الخروج؟";
+    out property <string> delete-account-confirm: "حذف الحساب؟ لا يمكن التراجع عن هذا الإجراء…";
+    // TODO(تحقق): بقية نصوص النوافذ والأخطاء من الكود.
+}
