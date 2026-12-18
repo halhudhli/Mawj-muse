@@ -7,5 +7,7 @@
 - **android-activity** (عبر Slint) — ربط NativeActivity. MIT/Apache-2.0.
 - **Android Gradle Plugin** 9.2.0 و**Gradle** 9.4.1 — أدوات بناء فقط.
 - **cargo-ndk** 4 — بناء مكتبة Rust لأندرويد. أداة بناء فقط.
+- **image** 0.25 (features: jpeg/png/webp فقط) — فك ترميز صور
+  البوسترات والخلفيات واللوجو في crates/app. MIT/Apache-2.0.
 
 كل تبعية جديدة تُضاف هنا بترخيصها وسببها قبل دمجها.

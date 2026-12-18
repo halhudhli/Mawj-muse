@@ -3,6 +3,7 @@
 
 mod auth_ui;
 mod data_ui;
+mod images;
 mod jni_player;
 mod player_ui;
 

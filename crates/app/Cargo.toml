@@ -15,11 +15,11 @@ feat-player = { path = "../feat-player" }
 core-addons = { path = "../core-addons" }
 core-net = { path = "../core-net" }
 core-services = { path = "../core-services" }
-core-settings = { path = "../core-settings" }
-core-livetv = { path = "../core-livetv" }
-core-party = { path = "../core-party" }
 # ربط JNI لطبقة PlayerBridge الرقيقة فقط؛ FFI إلى libmpv نفسه بلا تبعيات.
 jni = "0.21"
+# فك بوسترات/خلفيات/لوجو بأقل صيغ لازمة؛ بلا default-features
+# (لا GIF/BMP/TIFF/EXR...). الفكّ على عمال خلفيين (images.rs).
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 slint = { version = "1.19.0", features = ["backend-android-activity-06"] }
 
 [build-dependencies]
