@@ -108,10 +108,32 @@ fn build_info_text(diag: &core_store::Diagnostics) -> String {
     )
 }
 
+/// خطوط موج نفسها من composeResources/font عند 28fa0ca،
+/// مسجلة من الذاكرة (استيراد الخط في .slint لا يقبله مترجم
+/// 1.19 هنا). فشل تسجيل خط لا يعطّل الإقلاع.
+fn register_mawj_fonts() {
+    use slint::fontique_012::fontique;
+    let fonts: [&[u8]; 6] = [
+        include_bytes!("../ui/fonts/luxo_thmanyahdisplay_regular.otf"),
+        include_bytes!("../ui/fonts/luxo_thmanyahdisplay_bold.otf"),
+        include_bytes!("../ui/fonts/luxo_thmanyah.otf"),
+        include_bytes!("../ui/fonts/mawj_swash.otf"),
+        include_bytes!("../ui/fonts/luxo_barlow_regular.ttf"),
+        include_bytes!("../ui/fonts/luxo_barlow_bold.ttf"),
+    ];
+    let mut collection = slint::fontique_012::shared_collection();
+    for data in fonts {
+        let blob = fontique::Blob::new(std::sync::Arc::new(data.to_vec()));
+        let _ = collection.register_fonts(blob, None);
+    }
+}
+
 fn run(diag: core_store::Diagnostics, data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     if BOOT_DIR.lock().unwrap().is_none() {
         set_boot_dir(data_dir.clone());
     }
+    boot_stage("fonts");
+    register_mawj_fonts();
     boot_stage("window");
     let ui = match MainWindow::new() {
         Ok(ui) => ui,
@@ -190,28 +212,4 @@ pub fn main() -> Result<(), slint::PlatformError> {
     install_panic_hook();
     boot_stage("entry");
     run(core_store::Diagnostics::default(), std::env::temp_dir())
-}
-
-/// تعريف std::__ndk1::__hash_memory داخل مكتبتنا: كود Slint
-/// الأصلي يرجع لهذا الرمز، وlibc++ في NDK 27 (وx86_64 في AAR
-/// ‏mpv) لا تصدّره، فكان dlopen يفشل عند الإقلاع
-/// بـUnsatisfiedLinkError (أثبتته بوابة المحاكي، تشغيل 127).
-/// هاش FNV-1a حتمي؛ كل مستدعٍ داخل العملية يستخدم التعريف
-/// نفسه فتبقى جداول الهاش متسقة.
-#[cfg(target_os = "android")]
-#[no_mangle]
-pub extern "C" fn _ZNSt6__ndk113__hash_memoryEPKvm(
-    ptr: *const u8,
-    len: usize,
-) -> usize {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    if !ptr.is_null() {
-        for i in 0..len {
-            // SAFETY: المستدعي يمرر مؤشراً صالحاً لطول len.
-            let byte = unsafe { *ptr.add(i) };
-            hash ^= u64::from(byte);
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-    }
-    hash as usize
 }

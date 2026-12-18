@@ -26,7 +26,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 # WebSocket لقناة Realtime في المشاهدة الجماعية: عميل حاجب
 # خفيف بـrustls (نفس مكدس ureq) على خيط خلفي واحد، بلا tokio.
 tungstenite = { version = "0.24", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
-slint = { version = "1.19.0", features = ["backend-android-activity-06"] }
+slint = { version = "1.19.0", features = ["backend-android-activity-06", "unstable-fontique-012"] }
 
 [build-dependencies]
 slint-build = "1.19.0"
