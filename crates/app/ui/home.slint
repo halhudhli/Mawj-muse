@@ -1,0 +1,480 @@
+// الرئيسية بكل صفوفها — بطاقة 06-home (HTML 1.1) و05-catalogs.
+// الترتيب: مدّ الليلة، متابعة المشاهدة، بوصلة المزاج، صفوف
+// الكتالوج، الجزر، العد التنازلي. كل صف يصل مستقلاً من Rust
+// (كاش أولاً ثم تحديث خلفي)؛ الصف الفارغ يُخفى، والفاشل يُتخطى
+// عند Rust فلا تنهار الشاشة. الشريط الجانبي في phase1.slint.
+import { Theme } from "theme.slint";
+import { StringsPhase1 } from "strings-phase1.slint";
+import {
+    HeroItem, ContinueItem, CatalogRow, IslandCard, CountdownItem,
+    SeaBackground, SectionHeader, Chip, RtlRow, PosterCard, PosterSkeleton
+} from "common.slint";
+
+export global HomeState {
+    in property <[HeroItem]> hero-items;
+    in-out property <int> hero-index: 0;
+    in property <bool> show-hero: true;        // «إظهار القسم المميز»
+    in property <[ContinueItem]> continue-items;
+    in property <bool> show-continue: true;    // «إظهار متابعة المشاهدة»
+    in property <int> mood-index: -1;          // -1 = لا اختيار
+    in property <[CatalogRow]> catalog-rows;
+    in property <[string]> island-chips;       // شرائح الجزر من Rust
+    in property <int> island-chip-index: 0;
+    in property <[IslandCard]> island-cards;
+    in property <[CountdownItem]> countdown-items;
+    in property <bool> loading: false;         // هيكل أول فقط؛ مع كاش لا هيكل
+    in property <string> state-text: "";       // بطاقة حالة (HomeStateCards)
+    in property <bool> gold-underline: false;  // «خط ملوّن تحت عنوان الكتالوج»
+    in property <bool> sea-animated: true;     // «بحر هادئ»/إيقاف أثناء التمرير
+    // TODO(تأكيد كود): مواضع الصفوف الخاصة الافتراضية («لأنه تمت
+    // مشاهدة…»، مجموعات، أفضل 10) — تصل هنا صفوف كتالوج عادية
+    // بترتيب Rust، وعنوانها/رتبها منه. إعلان الهيرو التلقائي
+    // و«شكل الواجهة الرئيسية» (بعرض الشاشة/بطاقة) غير منفذة هنا.
+
+    callback hero-opened(string);
+    callback hero-selected(int);
+    callback continue-opened(string);
+    callback mood-selected(int);               // 0 هادئ … 4 يدعو للتفكير
+    callback poster-opened(string);            // id العمل
+    callback catalog-view-all(string);         // id الصف
+    callback island-chip-selected(int);
+    callback island-card-opened(string);
+    callback countdown-choose();
+    callback countdown-view-all();
+    callback countdown-opened(string);
+}
+
+// ---------- مدّ الليلة ----------
+component HeroSection inherits Rectangle {
+    property <HeroItem> item: HomeState.hero-items[clamp(HomeState.hero-index, 0, max(0, HomeState.hero-items.length - 1))];
+    height: 430px;
+    border-radius: 24px;
+    clip: true;
+    background: Theme.sea-card;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.item.backdrop;
+        image-fit: cover;
+    }
+    // تعتيم سفلي/جانبي لقراءة النص فوق الصورة (RTL: النص يميناً).
+    Rectangle {
+        background: @linear-gradient(270deg, Theme.sea.with-alpha(0.88) 0%, Theme.sea.with-alpha(0.35) 55%, transparent 100%);
+    }
+    Rectangle {
+        y: parent.height * 0.55;
+        height: parent.height * 0.45;
+        background: @linear-gradient(180deg, transparent 0%, Theme.sea.with-alpha(0.85) 100%);
+    }
+    TouchArea {
+        // قبل التخطيط حتى تبقى نقاط التبديل فوقه قابلة للنقر.
+        // TODO(تحقق تابلت): سحب الهيرو لتبديل الشرائح.
+        clicked => { HomeState.hero-opened(root.item.id); }
+    }
+    VerticalLayout {
+        padding: 36px;
+        spacing: 10px;
+        alignment: end;
+        Text {
+            text: StringsPhase1.home-hero-label;
+            color: Theme.gold;
+            font-size: 17px;
+            font-weight: 700;
+            horizontal-alignment: right;
+        }
+        if root.item.kicker-text != "": Text {
+            text: root.item.kicker-text;
+            color: Theme.muted;
+            font-size: 16px;
+            horizontal-alignment: right;
+        }
+        Text {
+            text: root.item.title;
+            color: Theme.ink-strong;
+            font-size: 54px;
+            font-weight: 800;
+            horizontal-alignment: right;
+            overflow: elide;
+        }
+        Text {
+            text: root.item.meta-text;
+            color: Theme.gold-light;
+            font-size: 17px;
+            horizontal-alignment: right;
+            overflow: elide;
+        }
+        Text {
+            width: min(680px, root.width - 72px);
+            x: root.width - self.width - 36px;
+            text: root.item.overview;
+            color: Theme.ink;
+            font-size: 17px;
+            horizontal-alignment: right;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+        // نقاط التبديل أسفل البطاقة؛ التبديل بالسحب/النقطة فقط
+        // حتى تأكيد سلوك الإعلان التلقائي (بطاقة 06).
+        HorizontalLayout {
+            alignment: center;
+            spacing: 10px;
+            // RTL: النقطة الأولى أقصى اليمين.
+            for n in HomeState.hero-items.length: Rectangle {
+                property <int> i: HomeState.hero-items.length - 1 - n;
+                width: i == HomeState.hero-index ? 28px : 10px;
+                height: 10px;
+                border-radius: 5px;
+                background: i == HomeState.hero-index ? Theme.gold : Theme.muted.with-alpha(0.5);
+                animate width { duration: 200ms; }
+                TouchArea { clicked => { HomeState.hero-selected(i); } }
+            }
+        }
+    }
+}
+
+// ---------- متابعة المشاهدة ----------
+component ContinueCard inherits Rectangle {
+    in property <ContinueItem> item;
+    callback clicked(string);
+    width: 340px;
+    height: 236px;
+    Rectangle {
+        x: 0; y: 0;
+        width: parent.width;
+        height: 191px;
+        border-radius: 16px;
+        clip: true;
+        background: Theme.sea-card;
+        border-color: Theme.gold.with-alpha(0.14);
+        border-width: 1px;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.item.backdrop;
+            image-fit: cover;
+        }
+        if root.item.badge-text != "": Rectangle {
+            x: parent.width - self.width - 10px;
+            y: 10px;
+            width: badge.preferred-width + 20px;
+            height: 30px;
+            border-radius: 15px;
+            background: Theme.sea.with-alpha(0.8);
+            badge := Text {
+                text: root.item.badge-text;
+                color: Theme.gold-light;
+                font-size: 14px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        // خط التقدم الذهبي — يمتلئ من اليمين (RTL).
+        Rectangle {
+            y: parent.height - 5px;
+            height: 5px;
+            background: Theme.sea.with-alpha(0.55);
+            Rectangle {
+                x: parent.width - self.width;
+                width: parent.width * clamp(root.item.progress, 0, 1);
+                height: parent.height;
+                background: Theme.gold;
+            }
+        }
+    }
+    Text {
+        y: 199px;
+        width: parent.width;
+        text: root.item.title;
+        color: Theme.ink;
+        font-size: 17px;
+        font-weight: 600;
+        horizontal-alignment: right;
+        overflow: elide;
+    }
+    Text {
+        y: 221px;
+        width: parent.width;
+        text: root.item.episode-text;
+        color: Theme.faint;
+        font-size: 14px;
+        horizontal-alignment: right;
+        overflow: elide;
+    }
+    TouchArea { clicked => { root.clicked(root.item.id); } }
+}
+
+// ---------- صف كتالوج ----------
+component CatalogRowSection inherits VerticalLayout {
+    in property <CatalogRow> catalog-row;
+    spacing: 10px;
+    SectionHeader {
+        title: root.catalog-row.title;
+        action-label: root.catalog-row.show-view-all ? StringsPhase1.catalog-view-all : "";
+        gold-underline: HomeState.gold-underline;
+        action-clicked => { HomeState.catalog-view-all(root.catalog-row.id); }
+    }
+    RtlRow {
+        height: 140px * 1.5 + 44px;
+        row-content-width: root.catalog-row.items.length * 156px - 16px;
+        for item[i] in root.catalog-row.items: PosterCard {
+            item: item;
+            x: parent.content-width - (i + 1) * 140px - i * 16px;
+            clicked(id) => { HomeState.poster-opened(id); }
+        }
+    }
+}
+
+// ---------- العد التنازلي ----------
+component CountdownCard inherits Rectangle {
+    in property <CountdownItem> item;
+    callback clicked(string);
+    width: 180px;
+    height: 252px;
+    VerticalLayout {
+        spacing: 10px;
+        alignment: start;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 128px;
+                height: 128px;
+                border-radius: 64px;
+                clip: true;
+                background: Theme.sea-card;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.item.poster;
+                    image-fit: cover;
+                }
+                // حلقة ذهبية حول الدائرة بقدر اقتراب الموعد.
+                Rectangle {
+                    width: parent.width;
+                    height: parent.height;
+                    border-radius: 64px;
+                    background: @conic-gradient(
+                        Theme.gold 0deg,
+                        Theme.gold clamp(root.item.ring-progress, 0, 1) * 360deg,
+                        Theme.gold.with-alpha(0.18) clamp(root.item.ring-progress, 0, 1) * 360deg,
+                        Theme.gold.with-alpha(0.18) 360deg);
+                    Rectangle {
+                        x: 6px;
+                        y: 6px;
+                        width: parent.width - 12px;
+                        height: parent.height - 12px;
+                        border-radius: 58px;
+                        background: Theme.sea.with-alpha(0.15);
+                    }
+                }
+            }
+        }
+        Text {
+            text: root.item.days-text;
+            color: Theme.gold-light;
+            font-size: 18px;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: root.item.title;
+            color: Theme.ink;
+            font-size: 16px;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+    TouchArea { clicked => { root.clicked(root.item.id); } }
+}
+
+export component HomePage inherits Rectangle {
+    SeaBackground {
+        width: parent.width;
+        height: parent.height;
+        animated: HomeState.sea-animated;
+    }
+    Flickable {
+        width: parent.width;
+        height: parent.height;
+        content-width: self.width;
+        content-height: content.preferred-height;
+        content := VerticalLayout {
+            width: root.width;
+            padding: 28px;
+            padding-right: 36px;
+            spacing: 30px;
+
+            if HomeState.show-hero && HomeState.hero-items.length > 0: HeroSection { }
+
+            if HomeState.state-text != "": Rectangle {
+                border-radius: 18px;
+                background: Theme.sea-raised.with-alpha(0.92);
+                border-color: Theme.gold.with-alpha(0.25);
+                border-width: 1px;
+                height: 96px;
+                Text {
+                    x: 24px;
+                    width: parent.width - 48px;
+                    text: HomeState.state-text;
+                    color: Theme.ink;
+                    font-size: 17px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
+            if HomeState.loading && HomeState.catalog-rows.length == 0: VerticalLayout {
+                spacing: 12px;
+                SectionHeader { title: StringsPhase1.home-continue; }
+                RtlRow {
+                    height: 140px * 1.5 + 44px;
+                    row-content-width: 6 * 156px - 16px;
+                    for i in 6: PosterSkeleton {
+                        x: parent.content-width - (i + 1) * 140px - i * 16px;
+                    }
+                }
+            }
+
+            if HomeState.show-continue && HomeState.continue-items.length > 0: VerticalLayout {
+                spacing: 10px;
+                SectionHeader { title: StringsPhase1.home-continue; }
+                RtlRow {
+                    height: 236px;
+                    row-content-width: HomeState.continue-items.length * 356px - 16px;
+                    for item[i] in HomeState.continue-items: ContinueCard {
+                        item: item;
+                        x: parent.content-width - (i + 1) * 340px - i * 16px;
+                        clicked(id) => { HomeState.continue-opened(id); }
+                    }
+                }
+            }
+
+            // بوصلة المزاج + «ماذا يُشاهَد الليلة؟»
+            VerticalLayout {
+                spacing: 12px;
+                SectionHeader { title: StringsPhase1.home-mood; }
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: end;
+                    // RTL: أول مزاج أقصى اليمين؛ التخطيط LTR فيُعكس
+                    // ترتيب العناصر هنا يدوياً.
+                    Chip { label: StringsPhase1.mood-thoughtful; width: 168px; selected: HomeState.mood-index == 4; clicked => { HomeState.mood-selected(4); } }
+                    Chip { label: StringsPhase1.mood-moving; width: 120px; selected: HomeState.mood-index == 3; clicked => { HomeState.mood-selected(3); } }
+                    Chip { label: StringsPhase1.mood-funny; width: 120px; selected: HomeState.mood-index == 2; clicked => { HomeState.mood-selected(2); } }
+                    Chip { label: StringsPhase1.mood-thrilling; width: 120px; selected: HomeState.mood-index == 1; clicked => { HomeState.mood-selected(1); } }
+                    Chip { label: StringsPhase1.mood-calm; width: 120px; selected: HomeState.mood-index == 0; clicked => { HomeState.mood-selected(0); } }
+                }
+                Rectangle {
+                    height: 76px;
+                    border-radius: 18px;
+                    background: Theme.sea-raised.with-alpha(0.9);
+                    border-color: Theme.gold.with-alpha(0.3);
+                    border-width: 1px;
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 4px;
+                        Text {
+                            text: "✦ " + StringsPhase1.home-tonight;
+                            color: Theme.gold-light;
+                            font-size: 20px;
+                            font-weight: 700;
+                            horizontal-alignment: right;
+                        }
+                        Text {
+                            text: StringsPhase1.home-tonight-hint;
+                            color: Theme.muted;
+                            font-size: 15px;
+                            horizontal-alignment: right;
+                        }
+                    }
+                }
+            }
+
+            for row in HomeState.catalog-rows: CatalogRowSection { catalog-row: row; }
+
+            // الجزر
+            if HomeState.island-chips.length > 0: VerticalLayout {
+                spacing: 12px;
+                SectionHeader { title: StringsPhase1.home-islands; }
+                RtlRow {
+                    height: 44px;
+                    // TODO(تحقق): عرض الشريحة ثابت تقريبي؛ الأفضل
+                    // قياس النص عند Rust وتمريره مع الشريحة.
+                    row-content-width: HomeState.island-chips.length * 172px - 12px;
+                    for chip[i] in HomeState.island-chips: Chip {
+                        label: chip;
+                        width: 160px;
+                        x: parent.content-width - (i + 1) * 160px - i * 12px;
+                        selected: i == HomeState.island-chip-index;
+                        clicked => { HomeState.island-chip-selected(i); }
+                    }
+                }
+                RtlRow {
+                    height: 150px;
+                    row-content-width: HomeState.island-cards.length * 236px - 16px;
+                    for card[i] in HomeState.island-cards: Rectangle {
+                        width: 220px;
+                        height: 150px;
+                        x: parent.content-width - (i + 1) * 220px - i * 16px;
+                        border-radius: 18px;
+                        clip: true;
+                        background: Theme.sea-card;
+                        border-color: Theme.gold.with-alpha(0.2);
+                        border-width: 1px;
+                        Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: card.image;
+                            image-fit: cover;
+                        }
+                        Rectangle {
+                            background: @linear-gradient(180deg, transparent 40%, Theme.sea.with-alpha(0.88) 100%);
+                        }
+                        Text {
+                            x: 16px;
+                            width: parent.width - 32px;
+                            y: parent.height - 46px;
+                            text: card.title;
+                            color: Theme.ink-strong;
+                            font-size: 20px;
+                            font-weight: 700;
+                            horizontal-alignment: right;
+                            overflow: elide;
+                        }
+                        TouchArea { clicked => { HomeState.island-card-opened(card.id); } }
+                    }
+                }
+            }
+
+            // العد التنازلي
+            if HomeState.countdown-items.length > 0: VerticalLayout {
+                spacing: 10px;
+                HorizontalLayout {
+                    spacing: 16px;
+                    Text {
+                        text: StringsPhase1.countdown-choose;
+                        color: Theme.gold;
+                        font-size: 17px;
+                        vertical-alignment: center;
+                        TouchArea { clicked => { HomeState.countdown-choose(); } }
+                    }
+                    SectionHeader {
+                        title: StringsPhase1.home-countdown;
+                        action-label: StringsPhase1.view-all;
+                        action-clicked => { HomeState.countdown-view-all(); }
+                    }
+                }
+                RtlRow {
+                    height: 252px;
+                    row-content-width: HomeState.countdown-items.length * 196px - 16px;
+                    for item[i] in HomeState.countdown-items: CountdownCard {
+                        item: item;
+                        x: parent.content-width - (i + 1) * 180px - i * 16px;
+                        clicked(id) => { HomeState.countdown-opened(id); }
+                    }
+                }
+            }
+        }
+    }
+}
