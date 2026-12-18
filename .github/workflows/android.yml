@@ -47,6 +47,10 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Emulator startup gate
         timeout-minutes: 25
+        env:
+          MAWJ_RUST_KEYSTORE_B64: ${{ secrets.MAWJ_RUST_KEYSTORE_B64 }}
+          MAWJ_RUST_KEYSTORE_PASSWORD: ${{ secrets.MAWJ_RUST_KEYSTORE_PASSWORD }}
+          MAWJ_RUST_KEY_ALIAS: ${{ secrets.MAWJ_RUST_KEY_ALIAS }}
         run: bash ci/emulator-gate.sh
       - name: Upload emulator evidence
         if: always()

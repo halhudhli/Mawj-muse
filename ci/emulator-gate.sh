@@ -62,16 +62,16 @@ if [ ! -x "$HOME/.gradle-dist/gradle-${GRADLE_VERSION}/bin/gradle" ]; then
   unzip -q -o /tmp/gradle.zip -d "$HOME/.gradle-dist"
 fi
 GRADLE="$HOME/.gradle-dist/gradle-${GRADLE_VERSION}/bin/gradle"
-KEYSTORE_B64="ci/signing/mawj-rust.keystore.b64"
-if [ ! -s "$KEYSTORE_B64" ]; then
-  echo "::error::مفتاح التوقيع الثابت غائب: $KEYSTORE_B64"
+# التوقيع من GitHub Secrets فقط (قرار 2026-12-18).
+if [ -z "${MAWJ_RUST_KEYSTORE_B64:-}" ] || [ -z "${MAWJ_RUST_KEYSTORE_PASSWORD:-}" ] || [ -z "${MAWJ_RUST_KEY_ALIAS:-}" ]; then
+  echo "::error::أسرار توقيع GitHub غائبة (MAWJ_RUST_KEYSTORE_*)"
   exit 1
 fi
-base64 -d "$KEYSTORE_B64" > /tmp/mawj-rust.keystore
+printf '%s' "$MAWJ_RUST_KEYSTORE_B64" | base64 -d > /tmp/mawj-rust.keystore
 export MAWJRUST_KEYSTORE_PATH=/tmp/mawj-rust.keystore
-export MAWJRUST_KEYSTORE_PASSWORD=${SIGNING_STORE_PASSWORD}
-export MAWJRUST_KEY_ALIAS="${SIGNING_KEY_ALIAS}"
-export MAWJRUST_KEY_PASSWORD=${SIGNING_STORE_PASSWORD}
+export MAWJRUST_KEYSTORE_PASSWORD="$MAWJ_RUST_KEYSTORE_PASSWORD"
+export MAWJRUST_KEY_ALIAS="$MAWJ_RUST_KEY_ALIAS"
+export MAWJRUST_KEY_PASSWORD="$MAWJ_RUST_KEYSTORE_PASSWORD"
 export MAWJ_ABI_FILTER=x86_64
 export MAWJ_JNILIBS_DIR=build/rust-jniLibs-x86
 rm -rf android/app/build/outputs/apk/release
