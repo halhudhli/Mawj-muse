@@ -1,0 +1,10 @@
+[package]
+name = "core-progress"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# أنواع core-addons من repo كما هي (لم تُنسخ ولم تُعدّل).
+# عند الدمج في repo يصير المسار "../core-addons".
+core-addons = { path = "../core-addons" }
