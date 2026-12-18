@@ -1,0 +1,7 @@
+Official Slint skill, unmodified.
+Source: https://github.com/slint-ui/ai-plugins (skills/slint), commit c2991ef (2026-11-27)
+Generated from: https://github.com/slint-ui/slint/tree/master/ai-plugins
+Install guide: https://docs.slint.dev/latest/docs/slint/guide/tooling/ai-coding-assistants/
+License: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+Note: targets Slint >= 1.17; Falcon/EMBER pin 1.19. The android part of the
+projects (GameActivity/NativeActivity, JNI) is not covered by this skill.

@@ -1,0 +1,9 @@
+Sources (fetched 2026-12-18, unmodified unless noted)
+- addyosmani/agent-skills @57d90c8 (MIT): spec-driven-development, planning-and-task-breakdown, incremental-implementation, performance-optimization, observability-and-instrumentation, security-and-hardening, accessibility-engineering, git-workflow-and-versioning, documentation-and-adrs
+- mattpocock/skills @61703f8 (MIT): diagnosing-bugs, code-review
+- emilkowalski/skills @82d613b (MIT): animation-vocabulary, animation-performance, review-animations
+- obra/superpowers @522986d (MIT): verification-before-completion
+- anthropics/skills @c82f95b (Apache-2.0, LICENSE.txt inside): skill-creator
+- leonardomso/rust-skills @0e94a9e (MIT): rust-skills (SKILL.md, rules, references, checks)
+- slint-ui/ai-plugins @c2991ef: slint (see slint/SOURCE.txt)
+- Written for this project by Claude: mawj-rust, mawj-parity, mawj-rust-design, mawj-rust-implementer, mpv-android, iptv-live, android-jni-security, android-anr-audit, android-release-verification, android-adaptive, github-actions-triage
