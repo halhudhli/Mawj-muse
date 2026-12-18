@@ -35,6 +35,10 @@ jobs:
             /usr/local/lib/android/sdk/emulator
           key: mawj-rust-v3-${{ hashFiles('ci/versions.conf', 'Cargo.toml') }}
       - name: Build APK
+        env:
+          MAWJ_RUST_KEYSTORE_B64: ${{ secrets.MAWJ_RUST_KEYSTORE_B64 }}
+          MAWJ_RUST_KEYSTORE_PASSWORD: ${{ secrets.MAWJ_RUST_KEYSTORE_PASSWORD }}
+          MAWJ_RUST_KEY_ALIAS: ${{ secrets.MAWJ_RUST_KEY_ALIAS }}
         run: bash ci/android.sh
       - name: Enable KVM
         run: |
@@ -71,7 +75,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           SIZE=$(du -h dist/mawj-rust-arm64.apk | cut -f1)
-          NOTES="موج لأندرويد (arm64-v8a). يُنزَّل ملف APK ويُثبَّت، وعند التحديث تُثبَّت النسخة الجديدة فوق الحالية مباشرة دون حذف التطبيق. الحجم: ${SIZE}."
+          NOTES="موج لأندرويد (arm64-v8a). يُنزَّل ملف APK ويُثبَّت، تنبيه: تغيّر مفتاح التوقيع، احذف النسخة القديمة مرة واحدة ثم ثبّت هذه، وبعدها التحديثات فوق بعضها دون حذف. الحجم: ${SIZE}."
           if gh release view latest-build >/dev/null 2>&1; then
             gh release upload latest-build dist/mawj-rust-arm64.apk dist/mawj-rust-arm64.apk.sha256 --clobber
             gh release edit latest-build --notes "$NOTES"

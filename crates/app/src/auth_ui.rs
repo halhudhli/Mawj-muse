@@ -29,6 +29,20 @@ const FALLBACK_BASE: &str = "https://api-two.nuvioapp.space";
 pub(crate) const PUBLISHABLE: &str = include_str!("publishable_key.txt");
 
 static SESSION: Mutex<Option<(String, String)>> = Mutex::new(None);
+/// آخر تشخيص فشل دخول (خادم + رمز HTTP + أول 120 حرفاً من
+/// رسالة الخادم بعد حذف الرموز) — بلا بريد ولا كلمة مرور.
+static LAST_AUTH_DIAG: Mutex<String> = Mutex::new(String::new());
+
+fn record_auth_diag(base: &str, raw: &str) {
+    let server = if base == BASE { "الأساسي" } else { "البديل" };
+    let mut clean: String = raw.chars().take(120).collect();
+    for marker in ["access_token", "refresh_token", "Bearer "] {
+        if let Some(i) = clean.find(marker) {
+            clean.truncate(i);
+        }
+    }
+    *LAST_AUTH_DIAG.lock().unwrap() = format!("تشخيص الدخول: الخادم {server} — {clean}");
+}
 
 fn session_path(dir: &PathBuf) -> PathBuf {
     dir.join("session.txt")
@@ -119,7 +133,11 @@ fn post_auth(base: &str, path: &str, body: &str) -> Result<(String, String), Str
             ("Authorization", &format!("Bearer {PUBLISHABLE}")),
         ],
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| {
+        let raw = e.to_string();
+        record_auth_diag(base, &raw);
+        raw
+    })?;
     parse_session_response(&text)
 }
 
@@ -333,7 +351,15 @@ fn run_auth(
                         } else {
                             "فشل تسجيل الدخول"
                         };
-                        state.set_error_text(format!("{label}: {msg}").into());
+                        let diag = LAST_AUTH_DIAG.lock().unwrap().clone();
+                        state.set_error_text(
+                            if diag.is_empty() {
+                                format!("{label}: {msg}")
+                            } else {
+                                format!("{label}: {msg}\n{diag}")
+                            }
+                            .into(),
+                        );
                     }
                 }
             }

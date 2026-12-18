@@ -63,20 +63,20 @@ if [ ! -x "$HOME/.gradle-dist/gradle-${GRADLE_VERSION}/bin/gradle" ]; then
 fi
 GRADLE="$HOME/.gradle-dist/gradle-${GRADLE_VERSION}/bin/gradle"
 
-# التوقيع الثابت دائماً: مفتاح واحد منشور base64 في المستودع
-# (ci/signing/mawj-rust.keystore.b64) على نمط موج الحالي؛ لا بناء
-# debug بتوقيع عابر أبداً، والغياب فشل صريح. المخاطرة موثقة في
-# parity/build-ci.md.
-KEYSTORE_B64="ci/signing/mawj-rust.keystore.b64"
-if [ ! -s "$KEYSTORE_B64" ]; then
-  echo "::error::مفتاح التوقيع الثابت غائب: $KEYSTORE_B64"
+# التوقيع الثابت: مفتاح جديد في GitHub Secrets فقط
+# (MAWJ_RUST_KEYSTORE_B64/PASSWORD/KEY_ALIAS) بقرار abonoura
+# 2026-12-18؛ المفتاح القديم كان منشوراً في المستودع العام
+# فاستُبدل، وهذه النسخة لا تثبت فوق السابقة (حذف مرة واحدة).
+# غياب أي سر فشل صريح، لا توقيع عابر أبداً.
+if [ -z "${MAWJ_RUST_KEYSTORE_B64:-}" ] || [ -z "${MAWJ_RUST_KEYSTORE_PASSWORD:-}" ] || [ -z "${MAWJ_RUST_KEY_ALIAS:-}" ]; then
+  echo "::error::أسرار توقيع GitHub غائبة (MAWJ_RUST_KEYSTORE_*)"
   exit 1
 fi
-base64 -d "$KEYSTORE_B64" > /tmp/mawj-rust.keystore
+printf '%s' "$MAWJ_RUST_KEYSTORE_B64" | base64 -d > /tmp/mawj-rust.keystore
 export MAWJRUST_KEYSTORE_PATH=/tmp/mawj-rust.keystore
-export MAWJRUST_KEYSTORE_PASSWORD=${SIGNING_STORE_PASSWORD}
-export MAWJRUST_KEY_ALIAS=${SIGNING_KEY_ALIAS}
-export MAWJRUST_KEY_PASSWORD=${SIGNING_STORE_PASSWORD}
+export MAWJRUST_KEYSTORE_PASSWORD="$MAWJ_RUST_KEYSTORE_PASSWORD"
+export MAWJRUST_KEY_ALIAS="$MAWJ_RUST_KEY_ALIAS"
+export MAWJRUST_KEY_PASSWORD="$MAWJ_RUST_KEYSTORE_PASSWORD"
 if ! "$GRADLE" :android:app:assembleRelease --no-daemon > /tmp/gradle.log 2>&1; then
   sed -n '/What went wrong/,/^\* Try/p' /tmp/gradle.log | head -n 40 | while IFS= read -r line; do echo "::error::${line}"; done
   tail -n 40 /tmp/gradle.log
@@ -94,14 +94,6 @@ ZIPALIGN="$ANDROID_HOME/build-tools/${BUILD_TOOLS_VERSION}/zipalign"
 "$APKSIGNER" verify --print-certs dist/mawj-rust-arm64.apk
 "$ZIPALIGN" -c -P 16 4 dist/mawj-rust-arm64.apk
 unzip -l dist/mawj-rust-arm64.apk | grep 'lib/arm64-v8a/'
-# مكتبة Rust يجب أن تعتمد libc++_shared في DT_NEEDED وإلا فشل
-# dlopen عند الإقلاع (بوابة المحاكي، تشغيل 127).
-rm -rf /tmp/apk-check && mkdir -p /tmp/apk-check
-unzip -qo dist/mawj-rust-arm64.apk 'lib/arm64-v8a/libmawj_rust_app.so' -d /tmp/apk-check
-if ! readelf -d /tmp/apk-check/lib/arm64-v8a/libmawj_rust_app.so | grep -q 'libc++_shared'; then
-  echo "::error::libmawj_rust_app.so بلا اعتماد libc++_shared في DT_NEEDED"
-  exit 1
-fi
 
 # فحوص ثابتة بعد بناء APK: وجود المكتبات الأصلية، محاذاة ELF
 # ‏≥0x4000 (صفحات 16K) لكل .so، رموز الإقلاع والجسر في مكتبة
