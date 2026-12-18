@@ -90,13 +90,21 @@ ls -lh dist-test/mawj-rust-x86_64-test.apk
 echo "::endgroup::"
 
 echo "::group::إقلاع المحاكي"
-rm -rf "$HOME/.android/avd/mawj-gate.avd" "$HOME/.android/avd/mawj-gate.ini"
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+rm -rf "$ANDROID_AVD_HOME/mawj-gate.avd" "$ANDROID_AVD_HOME/mawj-gate.ini"
 echo no | "$AVDMANAGER" create avd -n mawj-gate --force \
   -k "system-images;android-${EMU_API};google_apis;x86_64" \
-  -d pixel_6
-if [ ! -f "$HOME/.android/avd/mawj-gate.ini" ]; then
+  -d pixel_6 > /tmp/avdmanager.log 2>&1 || true
+cat /tmp/avdmanager.log
+if [ ! -f "$ANDROID_AVD_HOME/mawj-gate.ini" ]; then
   echo "::error::avdmanager لم ينشئ mawj-gate.ini"
-  ls -la "$HOME/.android/avd" || true
+  tail -n 30 /tmp/avdmanager.log | while IFS= read -r line; do
+    echo "::error::avd: ${line}"
+  done
+  find "$HOME" "$ANDROID_HOME" -name 'mawj-gate.ini' 2>/dev/null \
+    | while IFS= read -r line; do echo "::error::found: ${line}"; done || true
+  ls -la "$ANDROID_AVD_HOME" || true
   exit 1
 fi
 echo "emulator start $(date -u +%H:%M:%S)"
