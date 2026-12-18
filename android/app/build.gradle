@@ -22,7 +22,9 @@ android {
         versionCode versionCodeValue
         versionName versionNameValue
         ndk {
-            abiFilters "arm64-v8a"
+            // الافتراضي arm64-v8a للمنشور؛ بوابة المحاكي تمرر
+            // x86_64 لنسخة فحص داخلي لا تُنشر.
+            abiFilters System.getenv("MAWJ_ABI_FILTER") ?: "arm64-v8a"
         }
     }
 
@@ -61,7 +63,7 @@ android {
 
     sourceSets {
         main {
-            jniLibs.srcDirs = ["build/rust-jniLibs"]
+            jniLibs.srcDirs = [System.getenv("MAWJ_JNILIBS_DIR") ?: "build/rust-jniLibs"]
         }
     }
 
