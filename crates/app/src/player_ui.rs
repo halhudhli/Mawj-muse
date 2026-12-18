@@ -128,8 +128,32 @@ pub fn bind(ui: &MainWindow) {
         );
     });
     state.on_pick_file(|| jni_player::open_file_picker());
-    state.on_toggle_pause(|| jni_player::toggle_pause());
-    state.on_seek_by(|seconds| jni_player::seek_by(seconds as f64));
+    state.on_toggle_pause(|| {
+        // بث التحكم للمشاهدة الجماعية إن وُجدت غرفة (party_ui
+        // يتجاهل بلا جلسة، ويحترم قصر التحكم على المضيف).
+        let before = jni_player::last_state();
+        jni_player::toggle_pause();
+        if let Some(before) = before {
+            crate::party_ui::on_local_control(
+                if before.paused { "resume" } else { "pause" },
+                Some(!before.paused),
+                Some((before.position * 1000.0) as i64),
+                None,
+            );
+        }
+    });
+    state.on_seek_by(|seconds| {
+        let before = jni_player::last_state();
+        jni_player::seek_by(seconds as f64);
+        if let Some(before) = before {
+            crate::party_ui::on_local_control(
+                "seek",
+                Some(before.paused),
+                Some(((before.position + seconds as f64) * 1000.0) as i64),
+                None,
+            );
+        }
+    });
     state.on_cycle_subtitle(|| jni_player::cycle_subtitle());
     state.on_cycle_audio(|| jni_player::cycle_audio());
     state.on_next_chapter(|| jni_player::next_chapter());
@@ -140,6 +164,7 @@ pub fn bind(ui: &MainWindow) {
         let speeds = [1.25_f64, 1.5, 2.0, 0.75, 1.0];
         let i = IDX.fetch_add(1, Ordering::Relaxed) % speeds.len();
         jni_player::set_speed(speeds[i]);
+        crate::party_ui::on_local_control("rate", None, None, Some(speeds[i]));
     });
     let weak = ui.as_weak();
     state.on_toggle_engine(move || {

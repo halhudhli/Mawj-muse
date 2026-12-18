@@ -7,10 +7,11 @@
 //! المجهول، ومقابل كل نص أصله الإنجليزي في تعليق.
 //!
 //! لا نقل شبكي هنا: هذا الكريت حالة الغرفة وقواعدها والأحداث
-//! وآثارها، والطبقة الأعلى تنقلها.
-//! TODO(تحقق): وسيلة النقل وبروتوكول خادم موج الحالي (WebSocket؟
-//! واجهة حساب؟) من كود features/party قبل الربط، وحدود المحادثة،
-//! وسلوك مغادرة المضيف، وعتبات المزامنة الفعلية.
+//! وآثارها، والطبقة الأعلى تنقلها. نماذج خادم موج وعتبات
+//! المزامنة المؤكدة في `wire` (بطاقة parity/party-realtime.md)؛
+//! يبقى TODO(تحقق): حدود المحادثة وسلوك مغادرة المضيف.
+//!
+pub mod wire;
 
 /// نصوص المشاهدة الجماعية مترجمة (الأصل الإنجليزي من mawj-4).
 pub mod strings {
@@ -84,9 +85,9 @@ pub mod strings {
 
 /// رمز الغرفة: ٦ أحرف (مثال mawj-4: K7Q2ZX).
 pub const ROOM_CODE_LEN: usize = 6;
-/// مقاعد الغرفة القصوى كما في mawj-4 («3 of 8 seats»).
-/// TODO(تحقق): هل الحد ثابت أم من الخادم؟
-pub const MAX_SEATS: usize = 8;
+/// مقاعد الغرفة القصوى: max_members الافتراضي في موج ٣
+/// (تصميم mawj-4 «3 of 8 seats» كان تقريبياً؛ الخادم يحسم).
+pub const MAX_SEATS: usize = 3;
 
 /// أبجدية الرمز بلا أحرف ملتبسة (0/O و1/I/L).
 /// TODO(تحقق): أبجدية موج الفعلية؛ التطبيع والقبول أوسع من التوليد.
@@ -216,9 +217,8 @@ impl PlaybackState {
     }
 }
 
-/// سياسة تصحيح الانحراف عند الضيف.
-/// TODO(تحقق): عتبات موج الفعلية؛ القيم هنا افتراضية للمنطق فقط
-/// وتُمرَّر من الطبقة الأعلى بعد التحقق.
+/// سياسة تصحيح الانحراف عند الضيف بعتبات موج المؤكدة
+/// (wire::correction هي المسار الحي؛ هذه للمنطق المحلي).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SyncPolicy {
     /// انحراف يُتجاهل تماماً.
@@ -232,9 +232,9 @@ pub struct SyncPolicy {
 impl Default for SyncPolicy {
     fn default() -> Self {
         SyncPolicy {
-            ignore_below_ms: 400,
-            rate_adjust_below_ms: 3000,
-            rate_adjust_step: 0.05,
+            ignore_below_ms: wire::NUDGE_START_MS,
+            rate_adjust_below_ms: wire::SEEK_ABOVE_MS,
+            rate_adjust_step: wire::NUDGE_FACTOR,
         }
     }
 }
@@ -611,7 +611,7 @@ mod tests {
             2_000,
         )
         .expect("انضمام صالح");
-        assert_eq!(room.hosted_by_label(), "باستضافة Zoro · 2 من 8 مقاعد");
+        assert_eq!(room.hosted_by_label(), "باستضافة Zoro · 2 من 3 مقاعد");
         assert_eq!(
             room.media.as_ref().and_then(PartyMedia::episode_label).as_deref(),
             Some("S1 E8")
@@ -626,7 +626,7 @@ mod tests {
             ),
             Err(PartyError::AlreadyMember)
         );
-        for i in 0..6 {
+        for i in 0..1 {
             room.apply(
                 PartyEvent::Join {
                     member_id: format!("g{i}"),
@@ -659,7 +659,7 @@ mod tests {
         assert_eq!(reference.position_at(15_000), 65_000);
         let policy = SyncPolicy::default();
         assert_eq!(
-            sync_decision(&reference, 65_200, true, 15_000, &policy),
+            sync_decision(&reference, 65_050, true, 15_000, &policy),
             SyncDecision::InSync
         );
         match sync_decision(&reference, 63_500, true, 15_000, &policy) {

@@ -5,6 +5,7 @@ mod auth_ui;
 mod data_ui;
 mod images;
 mod jni_player;
+mod party_ui;
 mod player_ui;
 mod secrets;
 
@@ -34,6 +35,7 @@ fn run(diag: core_store::Diagnostics, data_dir: std::path::PathBuf) -> Result<()
     secrets::init(data_dir.clone());
     player_ui::bind(&ui);
     auth_ui::bind(&ui, data_dir.clone());
+    party_ui::bind(&ui, data_dir.clone());
     data_ui::bind(&ui, data_dir);
     ui.set_build_info(build_info_text(&diag).into());
     let summary = diag.exit_summary();

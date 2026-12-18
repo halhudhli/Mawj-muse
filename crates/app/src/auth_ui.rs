@@ -13,9 +13,9 @@ use slint::ComponentHandle;
 
 use crate::{AuthState, MainWindow, Phase1Nav, Phase1Screen};
 
-const BASE: &str = "https://api.nuvio.tv";
+pub(crate) const BASE: &str = "https://api.nuvio.tv";
 // المفتاح المنشور الافتراضي من موج (publishable، ليس سراً).
-const PUBLISHABLE: &str = concat!(
+pub(crate) const PUBLISHABLE: &str = concat!(
     "sb_publishable_",
     include_str!("publishable_key.txt")
 );
@@ -180,8 +180,10 @@ fn run_auth(
     });
 }
 
-fn rpc(name: &str, body: &str) -> Option<Json> {
-    let access = access_token()?;
+/// RPC على PostgREST بجلسة الحساب؛ الخطأ نصاً كما ورد ليُميَّز
+/// رمز الخادم (مثل PGRST202 وأخطاء المشاهدة الجماعية).
+pub(crate) fn rpc_result(name: &str, body: &str) -> Result<Json, String> {
+    let access = access_token().ok_or_else(|| "لا جلسة حساب".to_owned())?;
     let url = format!("{BASE}/rest/v1/rpc/{name}");
     let text = core_net::post_json(
         &url,
@@ -191,8 +193,12 @@ fn rpc(name: &str, body: &str) -> Option<Json> {
             ("Authorization", &format!("Bearer {access}")),
         ],
     )
-    .ok()?;
-    Json::parse(&text).ok()
+    .map_err(|e| e.to_string())?;
+    Json::parse(&text).map_err(|e| e.to_string())
+}
+
+fn rpc(name: &str, body: &str) -> Option<Json> {
+    rpc_result(name, body).ok()
 }
 
 fn esc(s: &str) -> String {

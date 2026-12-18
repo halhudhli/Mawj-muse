@@ -20,7 +20,7 @@ use crate::{
     AddonItem, AddonsState, AuthState, CatalogRow, CastItem, ChannelItem,
     ContinueItem, DetailsState, EpisodeItem, ExtraRow, HeroItem, HomeState,
     HubEntryItem, InputDialogState,
-    LibraryState, LiveTvState, MainWindow, ModeItem, PartyState, Phase1Nav,
+    LibraryState, LiveTvState, MainWindow, ModeItem, Phase1Nav,
     Phase1Screen,
     PosterItem, SearchState, SettingRowItem, SettingsState, SourceGroup, SourceItem,
     StreamsState, SwitchItem,
@@ -1318,6 +1318,12 @@ fn refresh_continue_ui(ui: &MainWindow, dir: &PathBuf) {
         .set_continue_items(ModelRc::new(VecModel::from(items)));
 }
 
+/// العمل قيد التشغيل (النوع، id، العنوان) لبناء p_media في
+/// المشاهدة الجماعية؛ None قبل اختيار مصدر.
+pub fn playing_work() -> Option<(String, String, String)> {
+    PLAYING.lock().unwrap().clone()
+}
+
 /// يُستدعى عند إغلاق المشغّل: حفظ التقدم محلياً ودفعه مزامنةً.
 pub fn save_progress() {
     let (Some(dir), Some((type_, id, title))) = (
@@ -1976,79 +1982,7 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
     }
 
 
-    // المشاهدة الجماعية: غرفة محلية برمز، والاتصال اللحظي
-    // بالخادم يُربط عند توفر جلسته (نص الحالة يصرّح بذلك).
-    {
-        let weak2 = ui.as_weak();
-        ui.global::<PartyState>().on_create_room(move || {
-            let entropy: Vec<u8> = (0..16)
-                .map(|i| {
-                    let t = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_nanos())
-                        .unwrap_or(0);
-                    ((t >> (i % 8 * 8)) & 0xff) as u8 ^ (i as u8 * 37)
-                })
-                .collect();
-            if let Some(ui) = weak2.upgrade() {
-                let state = ui.global::<PartyState>();
-                match core_party::room_code_from_entropy(&entropy) {
-                    Some(code) => {
-                        state.set_room_code(code.into());
-                        state.set_hosted_text(
-                            core_party::strings::hosted_by_label(
-                                "أنت", 1, core_party::MAX_SEATS,
-                            )
-                            .into(),
-                        );
-                        state.set_members(ModelRc::new(VecModel::from(
-                            vec![SharedString::from("أنت")],
-                        )));
-                        state.set_state_text(
-                            "أُنشئت الغرفة محلياً؛ مزامنة الخادم اللحظية لم تُربط بعد."
-                                .into(),
-                        );
-                    }
-                    None => state.set_state_text(
-                        core_party::strings::INVALID_CODE.into(),
-                    ),
-                }
-            }
-        });
-    }
-    {
-        let weak2 = ui.as_weak();
-        ui.global::<PartyState>().on_join_room(move |code: SharedString| {
-            if let Some(ui) = weak2.upgrade() {
-                let state = ui.global::<PartyState>();
-                match core_party::normalize_room_code(code.as_str()) {
-                    Some(code) => {
-                        state.set_room_code(code.into());
-                        state.set_state_text(
-                            "سُجّل رمز الغرفة؛ مزامنة الخادم اللحظية لم تُربط بعد."
-                                .into(),
-                        );
-                    }
-                    None => state.set_state_text(
-                        core_party::strings::INVALID_CODE.into(),
-                    ),
-                }
-            }
-        });
-    }
-    {
-        let weak2 = ui.as_weak();
-        ui.global::<PartyState>().on_leave_room(move || {
-            if let Some(ui) = weak2.upgrade() {
-                let state = ui.global::<PartyState>();
-                state.set_room_code("".into());
-                state.set_members(ModelRc::new(VecModel::from(
-                    Vec::<SharedString>::new(),
-                )));
-                state.set_state_text(core_party::strings::PARTY_ENDED.into());
-            }
-        });
-    }
+    // المشاهدة الجماعية الحقيقية (RPC + Realtime) في party_ui.
 
     // تثبيت إضافة: جلب مانيفست حي ثم حفظ وتحديث رئيسية.
     {

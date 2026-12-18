@@ -71,6 +71,56 @@ pub fn seek_by(delta_seconds: f64) {
     }
 }
 
+/// إيقاف/تشغيل صريح لمزامنة المشاهدة الجماعية: mpv وExoPlayer
+/// معاً (العامل وحده يستجيب؛ الآخر بلا مصدر).
+pub fn set_paused(paused: bool) {
+    if let Some(player) = PLAYER.lock().unwrap().as_ref() {
+        player.set_paused(paused);
+    }
+    call_exo_bool("setPaused", paused);
+}
+
+/// قفز مطلق لمزامنة المشاهدة الجماعية: mpv مباشرة، وExoPlayer
+/// بدلتا من آخر موضع معروف (لا واجهة قفز مطلق في ExoBridge).
+pub fn seek_to(seconds: f64) {
+    if let Some(player) = PLAYER.lock().unwrap().as_ref() {
+        player.seek_absolute(seconds.max(0.0));
+    }
+    if let Some(state) = last_state() {
+        if state.loaded {
+            call_exo_double("seekBy", seconds - state.position);
+        }
+    }
+}
+
+fn call_exo_bool(name: &str, value: bool) {
+    let vm = VM.lock().unwrap().clone();
+    let Some(vm) = vm else { return };
+    if let Ok(mut env) = vm.attach_current_thread_as_daemon() {
+        let _ = env.call_static_method(
+            "com/luxo/stream/rust/ExoBridge",
+            name,
+            "(Z)V",
+            &[JValue::Bool(value as jboolean)],
+        );
+        let _ = env.exception_clear();
+    }
+}
+
+fn call_exo_double(name: &str, value: f64) {
+    let vm = VM.lock().unwrap().clone();
+    let Some(vm) = vm else { return };
+    if let Ok(mut env) = vm.attach_current_thread_as_daemon() {
+        let _ = env.call_static_method(
+            "com/luxo/stream/rust/ExoBridge",
+            name,
+            "(D)V",
+            &[JValue::Double(value)],
+        );
+        let _ = env.exception_clear();
+    }
+}
+
 pub fn stop() {
     if let Some(player) = PLAYER.lock().unwrap().as_ref() {
         player.stop();

@@ -10,4 +10,9 @@
 - **image** 0.25 (features: jpeg/png/webp فقط) — فك ترميز صور
   البوسترات والخلفيات واللوجو في crates/app. MIT/Apache-2.0.
 
+- **tungstenite** 0.24 (features: handshake و
+  rustls-tls-webpki-roots فقط) — عميل WebSocket حاجب لقناة
+  Realtime في المشاهدة الجماعية، بلا tokio. MIT/Apache-2.0.
+- **ureq** 2 (tls/gzip) — HTTP في core-net. MIT/Apache-2.0.
+
 كل تبعية جديدة تُضاف هنا بترخيصها وسببها قبل دمجها.

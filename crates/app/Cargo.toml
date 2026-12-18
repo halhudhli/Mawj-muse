@@ -23,6 +23,9 @@ jni = "0.21"
 # فك بوسترات/خلفيات/لوجو بأقل صيغ لازمة؛ بلا default-features
 # (لا GIF/BMP/TIFF/EXR...). الفكّ على عمال خلفيين (images.rs).
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+# WebSocket لقناة Realtime في المشاهدة الجماعية: عميل حاجب
+# خفيف بـrustls (نفس مكدس ureq) على خيط خلفي واحد، بلا tokio.
+tungstenite = { version = "0.24", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
 slint = { version = "1.19.0", features = ["backend-android-activity-06"] }
 
 [build-dependencies]

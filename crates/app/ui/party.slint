@@ -2,7 +2,7 @@
 // في موج الحالي بالإنجليزية). الغرفة والمزامنة في core-party،
 // والاتصال اللحظي بالخادم عند Rust.
 import { Theme } from "theme.slint";
-import { SeaBackground, GoldButton, GhostButton, SeaTextField } from "common.slint";
+import { SeaBackground, GoldButton, GhostButton, SeaTextField, ToggleSwitch } from "common.slint";
 
 export global PartyState {
     in property <string> room-code: "";
@@ -10,11 +10,18 @@ export global PartyState {
     in property <string> state-text: "";
     in property <[string]> members;
     in property <[string]> messages;
+    in property <bool> busy: false;
+    in property <bool> is-host: false;
+    in property <bool> host-only: false;
+    in property <string> media-text: "";
     in-out property <string> join-code: "";
     in-out property <string> message-text: "";
     callback create-room();
     callback join-room(string);
     callback leave-room();
+    callback end-room();
+    callback toggle-host-only();
+    callback remove-member(int);
     callback send-message(string);
 }
 
@@ -35,6 +42,7 @@ export component PartyPage inherits Rectangle {
             spacing: 16px;
             GoldButton {
                 label: "إنشاء غرفة";
+                busy: PartyState.busy;
                 clicked => { PartyState.create-room(); }
             }
             SeaTextField {
@@ -44,6 +52,7 @@ export component PartyPage inherits Rectangle {
             }
             GhostButton {
                 label: "الانضمام إلى غرفة";
+                enabled: !PartyState.busy;
                 clicked => { PartyState.join-room(PartyState.join-code); }
             }
         }
@@ -62,11 +71,40 @@ export component PartyPage inherits Rectangle {
                 font-size: 17px;
                 horizontal-alignment: right;
             }
-            for member in PartyState.members: Text {
-                text: member;
-                color: Theme.ink;
+            if PartyState.media-text != "": Text {
+                text: PartyState.media-text;
+                color: Theme.gold-light;
                 font-size: 18px;
                 horizontal-alignment: right;
+            }
+            for member[idx] in PartyState.members: HorizontalLayout {
+                spacing: 12px;
+                if PartyState.is-host && idx > 0: GhostButton {
+                    label: "إزالة";
+                    width: 90px;
+                    clicked => { PartyState.remove-member(idx); }
+                }
+                Text {
+                    text: member;
+                    color: Theme.ink;
+                    font-size: 18px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+            if PartyState.is-host: HorizontalLayout {
+                spacing: 12px;
+                ToggleSwitch {
+                    on: PartyState.host-only;
+                    toggled => { PartyState.toggle-host-only(); }
+                }
+                Text {
+                    text: "يقتصر التحكم بالتشغيل على المضيف";
+                    color: Theme.ink;
+                    font-size: 16px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
             }
             for message in PartyState.messages: Text {
                 text: message;
@@ -86,6 +124,10 @@ export component PartyPage inherits Rectangle {
             GhostButton {
                 label: "مغادرة الغرفة";
                 clicked => { PartyState.leave-room(); }
+            }
+            if PartyState.is-host: GhostButton {
+                label: "إنهاء للجميع";
+                clicked => { PartyState.end-room(); }
             }
         }
         Text {
