@@ -90,9 +90,15 @@ ls -lh dist-test/mawj-rust-x86_64-test.apk
 echo "::endgroup::"
 
 echo "::group::إقلاع المحاكي"
+rm -rf "$HOME/.android/avd/mawj-gate.avd" "$HOME/.android/avd/mawj-gate.ini"
 echo no | "$AVDMANAGER" create avd -n mawj-gate --force \
   -k "system-images;android-${EMU_API};google_apis;x86_64" \
-  -d pixel_6 >/dev/null
+  -d pixel_6
+if [ ! -f "$HOME/.android/avd/mawj-gate.ini" ]; then
+  echo "::error::avdmanager لم ينشئ mawj-gate.ini"
+  ls -la "$HOME/.android/avd" || true
+  exit 1
+fi
 echo "emulator start $(date -u +%H:%M:%S)"
 "$EMULATOR" -avd mawj-gate -no-window -no-audio -no-boot-anim \
   -gpu swiftshader_indirect -no-snapshot -wipe-data \

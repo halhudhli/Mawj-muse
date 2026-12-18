@@ -33,8 +33,7 @@ jobs:
             ~/.gradle/caches
             /usr/local/lib/android/sdk/system-images
             /usr/local/lib/android/sdk/emulator
-            ~/.android/avd
-          key: mawj-rust-v2-${{ hashFiles('ci/versions.conf', 'Cargo.toml') }}
+          key: mawj-rust-v3-${{ hashFiles('ci/versions.conf', 'Cargo.toml') }}
       - name: Build APK
         run: bash ci/android.sh
       - name: Enable KVM
