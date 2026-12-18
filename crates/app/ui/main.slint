@@ -85,7 +85,7 @@ export component MainWindow inherits Window {
     in property <string> build-info: "";
     in property <string> exit-summary: "";
     property <bool> show-splash: true;
-    property <bool> show-player: false;
+    in-out property <bool> show-player: false;
 
     // البحر: خمس طبقات تنجرف ببطء وتزداد عمقاً نحو الأسفل.
     WaveLayer { visible: !root.show-player; y: parent.height * 0.52; height: parent.height * 0.48; fill: #1B3348; crest-opacity: 0.12; drift: 24s; }

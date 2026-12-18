@@ -8,17 +8,27 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use core_addons::{parse_catalog_response, AddonEndpoint, InstalledAddon, Manifest};
+use core_addons::{
+    parse_catalog_response, parse_meta_response, parse_stream_response,
+    AddonEndpoint, InstalledAddon, Manifest, Resource,
+};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{
-    AddonItem, AddonsState, AuthState, CatalogRow, HomeState, MainWindow, Phase1Nav,
-    Phase1Screen, PosterItem,
+    AddonItem, AddonsState, AuthState, CatalogRow, CastItem, DetailsState,
+    EpisodeItem, ExtraRow, HomeState, MainWindow, Phase1Nav, Phase1Screen,
+    PosterItem, SourceGroup, SourceItem, StreamsState,
 };
 
 #[derive(Default)]
 struct Store {
     addons: Vec<InstalledAddon>,
+    /// id العمل -> (النوع، العنوان) كما ظهر في الكتالوجات.
+    work_types: std::collections::HashMap<String, (String, String)>,
+    /// العمل المفتوح حالياً (النوع، id، العنوان).
+    current_work: Option<(String, String, String)>,
+    /// مصادر قابلة للتشغيل: id المعروض -> رابط مباشر.
+    stream_urls: std::collections::HashMap<String, String>,
 }
 
 type Shared = Arc<Mutex<Store>>;
@@ -83,7 +93,7 @@ fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) 
         let store = shared.lock().unwrap();
         store.addons.iter().filter(|a| a.enabled).cloned().collect()
     };
-    let mut rows: Vec<(String, String, Vec<(String, String, String, String)>)> = Vec::new();
+    let mut rows: Vec<(String, String, Vec<(String, String, String, String, String)>)> = Vec::new();
     for addon in &addons {
         for catalog in addon.manifest.catalogs.iter().filter(|c| !c.is_search_only()).take(4) {
             if rows.len() >= 8 {
@@ -110,6 +120,7 @@ fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) 
                 .map(|m| {
                     (
                         m.id.clone(),
+                        if m.type_.is_empty() { catalog.type_.clone() } else { m.type_.clone() },
                         m.name.clone(),
                         m.imdb_rating.map(|r| format!("{r:.1}")).unwrap_or_default(),
                         m.year.map(|y| y.to_string()).unwrap_or_default(),
@@ -121,6 +132,16 @@ fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) 
                 title,
                 items,
             ));
+        }
+    }
+    {
+        let mut store = shared.lock().unwrap();
+        for (_, _, items) in &rows {
+            for (id, type_, title, _, _) in items {
+                store
+                    .work_types
+                    .insert(id.clone(), (type_.clone(), title.clone()));
+            }
         }
     }
     let _ = slint::invoke_from_event_loop(move || {
@@ -136,7 +157,7 @@ fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) 
                     items: ModelRc::new(VecModel::from(
                         items
                             .into_iter()
-                            .map(|(id, title, rating, year)| PosterItem {
+                            .map(|(id, _type, title, rating, year)| PosterItem {
                                 id: id.into(),
                                 title: title.into(),
                                 poster: Default::default(),
@@ -153,6 +174,227 @@ fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) 
     });
 }
 
+/// فتح صفحة العمل: جلب meta حي من أول إضافة مفعّلة تدعم meta،
+/// كاش أولاً، ثم ملء المسرح والحلقات والطاقم.
+fn open_work(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, id: String) {
+    let (type_, title, addons) = {
+        let mut store = shared.lock().unwrap();
+        let (type_, title) = store
+            .work_types
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| ("movie".into(), String::new()));
+        store.current_work = Some((type_.clone(), id.clone(), title.clone()));
+        let addons: Vec<InstalledAddon> = store
+            .addons
+            .iter()
+            .filter(|a| a.enabled && a.manifest.has_resource(&Resource::Meta))
+            .cloned()
+            .collect();
+        (type_, title, addons)
+    };
+    if let Some(ui) = weak.upgrade() {
+        let d = ui.global::<DetailsState>();
+        d.set_work_id(id.clone().into());
+        d.set_title(title.into());
+        d.set_loading(true);
+        d.set_state_text("".into());
+        ui.global::<Phase1Nav>().set_screen(Phase1Screen::Details);
+    }
+    std::thread::spawn(move || {
+        let mut found = None;
+        for addon in &addons {
+            let url = addon.endpoint.meta_url(&type_, &id);
+            if let Ok((body, _)) = core_net::get_cached(&dir, &url, 6 * 3600) {
+                if let Ok(meta) = parse_meta_response(&body) {
+                    found = Some(meta);
+                    break;
+                }
+            }
+        }
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak.upgrade() {
+                let d = ui.global::<DetailsState>();
+                d.set_loading(false);
+                match found {
+                    Some(meta) => {
+                        let p = &meta.preview;
+                        d.set_title(p.name.clone().into());
+                        d.set_overview(p.description.clone().unwrap_or_default().into());
+                        let mut meta_text = String::new();
+                        if let Some(r) = p.imdb_rating {
+                            meta_text.push_str(&format!("IMDb {r:.1}"));
+                        }
+                        if !p.genres.is_empty() {
+                            if !meta_text.is_empty() { meta_text.push_str(" · "); }
+                            meta_text.push_str(&p.genres.join(" · "));
+                        }
+                        d.set_meta_text(meta_text.into());
+                        d.set_kicker_text(
+                            p.release_info.clone().unwrap_or_default().into(),
+                        );
+                        let episodes: Vec<EpisodeItem> = meta
+                            .videos
+                            .iter()
+                            .take(200)
+                            .map(|v| EpisodeItem {
+                                id: v.id.clone().into(),
+                                title: if v.title.is_empty() {
+                                    match (v.season, v.episode) {
+                                        (Some(s), Some(e)) => format!("S{s} E{e}"),
+                                        _ => v.id.clone(),
+                                    }
+                                } else {
+                                    v.title.clone()
+                                }
+                                .into(),
+                                overview: v.overview.clone().unwrap_or_default().into(),
+                                meta_text: match (v.season, v.episode) {
+                                    (Some(s), Some(e)) => format!("S{s} E{e}"),
+                                    _ => String::new(),
+                                }
+                                .into(),
+                                date_text: v.released.clone().unwrap_or_default().into(),
+                                still: Default::default(),
+                                watched: false,
+                                dimmed: !v.available,
+                                badge_text: "".into(),
+                            })
+                            .collect();
+                        d.set_show_episodes(!episodes.is_empty());
+                        d.set_episodes(ModelRc::new(VecModel::from(episodes)));
+                        let cast: Vec<CastItem> = meta
+                            .cast
+                            .iter()
+                            .take(30)
+                            .map(|name| CastItem {
+                                id: name.clone().into(),
+                                name: name.clone().into(),
+                                role: "".into(),
+                                avatar: Default::default(),
+                                has_avatar: false,
+                                initial: name.chars().next().unwrap_or('؟').to_string().into(),
+                            })
+                            .collect();
+                        d.set_show_cast(!cast.is_empty());
+                        d.set_cast(ModelRc::new(VecModel::from(cast)));
+                        let mut extra = Vec::new();
+                        if !meta.director.is_empty() {
+                            extra.push(ExtraRow {
+                                label: "الإخراج".into(),
+                                value: meta.director.join("، ").into(),
+                            });
+                        }
+                        if !meta.writer.is_empty() {
+                            extra.push(ExtraRow {
+                                label: "الكتابة".into(),
+                                value: meta.writer.join("، ").into(),
+                            });
+                        }
+                        if let Some(runtime) = &p.runtime {
+                            extra.push(ExtraRow {
+                                label: "المدة".into(),
+                                value: runtime.clone().into(),
+                            });
+                        }
+                        d.set_show_extra(!extra.is_empty());
+                        d.set_extra_rows(ModelRc::new(VecModel::from(extra)));
+                    }
+                    None => d.set_state_text(
+                        "تعذّر تحميل بيانات العمل من الإضافات المفعّلة.".into(),
+                    ),
+                }
+            }
+        });
+    });
+}
+
+/// فتح المصادر لعمل/حلقة: جلب stream من كل إضافة مفعّلة تدعمه،
+/// مجمّعة باسم الإضافة، والروابط المباشرة قابلة للتشغيل.
+fn open_streams(
+    dir: PathBuf,
+    shared: Shared,
+    weak: slint::Weak<MainWindow>,
+    type_: String,
+    id: String,
+    title: String,
+) {
+    let addons: Vec<InstalledAddon> = {
+        let store = shared.lock().unwrap();
+        store
+            .addons
+            .iter()
+            .filter(|a| a.enabled && a.manifest.has_resource(&Resource::Stream))
+            .cloned()
+            .collect()
+    };
+    if let Some(ui) = weak.upgrade() {
+        let s = ui.global::<StreamsState>();
+        s.set_title(title.into());
+        s.set_loading(true);
+        s.set_state_text("".into());
+        s.set_groups(ModelRc::new(VecModel::from(Vec::<SourceGroup>::new())));
+        ui.global::<Phase1Nav>().set_screen(Phase1Screen::Streams);
+    }
+    std::thread::spawn(move || {
+        let mut groups: Vec<SourceGroup> = Vec::new();
+        let mut urls: Vec<(String, String)> = Vec::new();
+        for addon in &addons {
+            let url = addon.endpoint.stream_url(&type_, &id);
+            let items = core_net::get_text(&url)
+                .ok()
+                .and_then(|body| parse_stream_response(&body).ok())
+                .unwrap_or_default();
+            let mut source_items = Vec::new();
+            for (i, stream) in items.iter().enumerate() {
+                let item_id = format!("{}:{i}", addon.manifest.id);
+                if let Some(direct) = &stream.url {
+                    urls.push((item_id.clone(), direct.clone()));
+                }
+                let text = stream
+                    .title
+                    .clone()
+                    .or_else(|| stream.description.clone())
+                    .or_else(|| stream.name.clone())
+                    .unwrap_or_default();
+                source_items.push(SourceItem {
+                    id: item_id.into(),
+                    badge_text: stream.name.clone().unwrap_or_default().into(),
+                    resolution_text: "".into(),
+                    lines: ModelRc::new(VecModel::from(
+                        text.lines().take(4).map(SharedString::from).collect::<Vec<_>>(),
+                    )),
+                    ready: stream.url.is_some(),
+                });
+            }
+            if !source_items.is_empty() {
+                groups.push(SourceGroup {
+                    id: addon.manifest.id.clone().into(),
+                    title: addon.manifest.name.clone().into(),
+                    loading: false,
+                    state_text: "".into(),
+                    items: ModelRc::new(VecModel::from(source_items)),
+                });
+            }
+        }
+        {
+            let mut store = shared.lock().unwrap();
+            store.stream_urls = urls.into_iter().collect();
+        }
+        let empty = groups.is_empty();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak.upgrade() {
+                let s = ui.global::<StreamsState>();
+                s.set_loading(false);
+                if empty {
+                    s.set_state_text("لا توجد مصادر متاحة من الإضافات المفعّلة.".into());
+                }
+                s.set_groups(ModelRc::new(VecModel::from(groups)));
+            }
+        });
+    });
+}
+
 pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
     let shared: Shared = Arc::new(Mutex::new(Store::default()));
 
@@ -162,10 +404,13 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
         if let Some(ui) = weak.upgrade() {
             let nav = ui.global::<Phase1Nav>();
             nav.set_nav_id(id.clone());
-            nav.set_screen(if id.as_str() == "addons" {
-                Phase1Screen::Addons
-            } else {
-                Phase1Screen::Home
+            nav.set_screen(match id.as_str() {
+                "addons" => Phase1Screen::Addons,
+                "library" | "lists" => Phase1Screen::Library,
+                "search" => Phase1Screen::Search,
+                "livetv" => Phase1Screen::Livetv,
+                "settings" => Phase1Screen::Settings,
+                _ => Phase1Screen::Home,
             });
         }
     });
@@ -175,6 +420,84 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
             ui.global::<Phase1Nav>().set_screen(Phase1Screen::Home);
         }
     });
+
+
+    // فتح عمل من الرئيسية والمصادر والتشغيل الفعلي.
+    {
+        let shared2 = shared.clone();
+        let dir2 = data_dir.clone();
+        let weak2 = ui.as_weak();
+        let open = move |id: SharedString| {
+            open_work(dir2.clone(), shared2.clone(), weak2.clone(), id.to_string());
+        };
+        let open2 = open.clone();
+        ui.global::<HomeState>().on_poster_opened(open);
+        ui.global::<HomeState>().on_hero_opened(open2);
+    }
+    {
+        let weak2 = ui.as_weak();
+        ui.global::<DetailsState>().on_back(move || {
+            if let Some(ui) = weak2.upgrade() {
+                ui.global::<Phase1Nav>().set_screen(Phase1Screen::Home);
+            }
+        });
+    }
+    {
+        let shared2 = shared.clone();
+        let dir2 = data_dir.clone();
+        let weak2 = ui.as_weak();
+        ui.global::<DetailsState>().on_play(move || {
+            let current = shared2.lock().unwrap().current_work.clone();
+            if let Some((type_, id, title)) = current {
+                open_streams(dir2.clone(), shared2.clone(), weak2.clone(), type_, id, title);
+            }
+        });
+    }
+    {
+        let shared2 = shared.clone();
+        let dir2 = data_dir.clone();
+        let weak2 = ui.as_weak();
+        ui.global::<DetailsState>().on_episode_opened(move |episode_id: SharedString| {
+            let current = shared2.lock().unwrap().current_work.clone();
+            if let Some((_, _, title)) = current {
+                open_streams(
+                    dir2.clone(),
+                    shared2.clone(),
+                    weak2.clone(),
+                    "series".into(),
+                    episode_id.to_string(),
+                    title,
+                );
+            }
+        });
+    }
+    {
+        let weak2 = ui.as_weak();
+        ui.global::<StreamsState>().on_back(move || {
+            if let Some(ui) = weak2.upgrade() {
+                ui.global::<Phase1Nav>().set_screen(Phase1Screen::Details);
+            }
+        });
+    }
+    {
+        let shared2 = shared.clone();
+        let weak2 = ui.as_weak();
+        ui.global::<StreamsState>().on_source_opened(move |id: SharedString| {
+            let url = shared2.lock().unwrap().stream_urls.get(id.as_str()).cloned();
+            if let Some(url) = url {
+                crate::jni_player::set_video_visible(true);
+                crate::jni_player::play_source(
+                    &url,
+                    0.0,
+                    feat_player::EngineSetting::Auto,
+                    feat_player::ImageEnhancements::default(),
+                );
+                if let Some(ui) = weak2.upgrade() {
+                    ui.set_show_player(true);
+                }
+            }
+        });
+    }
 
     // تثبيت إضافة: جلب مانيفست حي ثم حفظ وتحديث رئيسية.
     {

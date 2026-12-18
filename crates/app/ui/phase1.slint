@@ -9,6 +9,12 @@ import { AuthPage } from "auth.slint";
 import { ProfilesPage, PinPage } from "profiles.slint";
 import { HomePage } from "home.slint";
 import { AddonsPage } from "addons.slint";
+import { DetailsPage } from "details.slint";
+import { StreamsPage } from "streams.slint";
+import { LibraryPage } from "library.slint";
+import { SearchPage } from "search.slint";
+import { LiveTvPage } from "livetv.slint";
+import { SettingsHubPage } from "settings.slint";
 
 export { AuthState } from "auth.slint";
 export { ProfilesState } from "profiles.slint";
@@ -19,7 +25,7 @@ export {
     IslandCard, CountdownItem, ProfileItem, AddonItem
 } from "common.slint";
 
-export enum Phase1Screen { auth, profiles, pin, home, addons }
+export enum Phase1Screen { auth, profiles, pin, home, addons, details, streams, library, search, livetv, settings }
 
 export global Phase1Nav {
     in-out property <Phase1Screen> screen: Phase1Screen.auth;
@@ -48,7 +54,11 @@ component NavItem inherits Rectangle {
 export component Phase1Shell inherits Rectangle {
     background: Theme.sea;
     property <bool> show-rail: Phase1Nav.screen == Phase1Screen.home
-        || Phase1Nav.screen == Phase1Screen.addons;
+        || Phase1Nav.screen == Phase1Screen.addons
+        || Phase1Nav.screen == Phase1Screen.library
+        || Phase1Nav.screen == Phase1Screen.search
+        || Phase1Nav.screen == Phase1Screen.livetv
+        || Phase1Nav.screen == Phase1Screen.settings;
 
     if Phase1Nav.screen == Phase1Screen.auth: AuthPage {
         x: 0; y: 0;
@@ -75,6 +85,24 @@ export component Phase1Shell inherits Rectangle {
         width: parent.width - 132px;
         height: parent.height;
     }
+    if Phase1Nav.screen == Phase1Screen.details: DetailsPage {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+    }
+    if Phase1Nav.screen == Phase1Screen.streams: StreamsPage {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+    }
+    if Phase1Nav.screen == Phase1Screen.library: LibraryPage {
+        x: 0; y: 0; width: parent.width - 132px; height: parent.height;
+    }
+    if Phase1Nav.screen == Phase1Screen.search: SearchPage {
+        x: 0; y: 0; width: parent.width - 132px; height: parent.height;
+    }
+    if Phase1Nav.screen == Phase1Screen.livetv: LiveTvPage {
+        x: 0; y: 0; width: parent.width - 132px; height: parent.height;
+    }
+    if Phase1Nav.screen == Phase1Screen.settings: SettingsHubPage {
+        x: 0; y: 0; width: parent.width - 132px; height: parent.height;
+    }
 
     // الشريط الجانبي على اليمين. TODO(تأكيد كود): أيقونات
     // الشريط وترتيبه وعناصر إضافية (بحث/إعدادات/ملف) ومراحلها.
@@ -100,6 +128,10 @@ export component Phase1Shell inherits Rectangle {
             NavItem { label: StringsPhase1.nav-anime; nav-id: "anime"; }
             NavItem { label: StringsPhase1.nav-lists; nav-id: "lists"; }
             NavItem { label: StringsPhase1.nav-addons; nav-id: "addons"; }
+            NavItem { label: "المكتبة"; nav-id: "library"; }
+            NavItem { label: "البحث"; nav-id: "search"; }
+            NavItem { label: "البث المباشر"; nav-id: "livetv"; }
+            NavItem { label: "الإعدادات"; nav-id: "settings"; }
         }
     }
 }
