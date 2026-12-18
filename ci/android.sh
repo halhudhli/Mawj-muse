@@ -94,6 +94,14 @@ ZIPALIGN="$ANDROID_HOME/build-tools/${BUILD_TOOLS_VERSION}/zipalign"
 "$APKSIGNER" verify --print-certs dist/mawj-rust-arm64.apk
 "$ZIPALIGN" -c -P 16 4 dist/mawj-rust-arm64.apk
 unzip -l dist/mawj-rust-arm64.apk | grep 'lib/arm64-v8a/'
+# مكتبة Rust يجب أن تعتمد libc++_shared في DT_NEEDED وإلا فشل
+# dlopen عند الإقلاع (بوابة المحاكي، تشغيل 127).
+rm -rf /tmp/apk-check && mkdir -p /tmp/apk-check
+unzip -qo dist/mawj-rust-arm64.apk 'lib/arm64-v8a/libmawj_rust_app.so' -d /tmp/apk-check
+if ! readelf -d /tmp/apk-check/lib/arm64-v8a/libmawj_rust_app.so | grep -q 'libc++_shared'; then
+  echo "::error::libmawj_rust_app.so بلا اعتماد libc++_shared في DT_NEEDED"
+  exit 1
+fi
 
 # فحوص ثابتة بعد بناء APK: وجود المكتبات الأصلية، محاذاة ELF
 # ‏≥0x4000 (صفحات 16K) لكل .so، رموز الإقلاع والجسر في مكتبة
