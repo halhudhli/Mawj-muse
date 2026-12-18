@@ -130,12 +130,15 @@ impl Player {
         }
 
         let (tx, rx) = channel::<Command>();
+        struct SendHandle(*mut crate::ffi::MpvHandle);
+        unsafe impl Send for SendHandle {}
+        let handle = SendHandle(handle);
         let join = std::thread::Builder::new()
             .name("mawj-mpv".into())
             .spawn(move || {
                 let mut inner = Inner {
                     lib,
-                    handle,
+                    handle: handle.0,
                     sink,
                     state: State::default(),
                     surface_wid: 0,
@@ -410,7 +413,7 @@ impl Inner {
         self.lib.set_property_string(self.handle, "start", "none");
         if rc < 0 {
             self.state.loading = false;
-            self.sink(PlayerEvent::Error(format!(
+            (self.sink)(PlayerEvent::Error(format!(
                 "loadfile failed: {}",
                 self.lib.error_string(rc)
             )));
@@ -434,7 +437,7 @@ impl Inner {
                         )
                     };
                     let line = format!("[{level}] {prefix}: {}", text.trim_end());
-                    self.sink(PlayerEvent::Log(redact_urls(&line)));
+                    (self.sink)(PlayerEvent::Log(redact_urls(&line)));
                 }
             }
             event_id::START_FILE => {
@@ -453,14 +456,14 @@ impl Inner {
                 if let Some(hw) = self.lib.get_property_string(self.handle, "hwdec-current") {
                     self.state.hwdec_current = hw;
                 }
-                self.sink(PlayerEvent::FileLoaded);
+                (self.sink)(PlayerEvent::FileLoaded);
                 self.emit_state(true);
             }
             event_id::PLAYBACK_RESTART => {
                 if !self.first_frame_reported {
                     self.first_frame_reported = true;
                     if let Some(t0) = self.load_started {
-                        self.sink(PlayerEvent::FirstFrame {
+                        (self.sink)(PlayerEvent::FirstFrame {
                             elapsed_ms: t0.elapsed().as_millis() as u64,
                         });
                     }
@@ -484,7 +487,7 @@ impl Inner {
                         self.state.loaded = false;
                     }
                 }
-                self.sink(PlayerEvent::EndFile {
+                (self.sink)(PlayerEvent::EndFile {
                     reason,
                     error,
                     error_text: if error < 0 {
@@ -573,7 +576,7 @@ impl Inner {
             }
         }
         self.last_state_emit = Some(now);
-        self.sink(PlayerEvent::State(self.state.clone()));
+        (self.sink)(PlayerEvent::State(self.state.clone()));
     }
 
     fn watchdog_tick(&mut self) {
@@ -591,12 +594,12 @@ impl Inner {
         self.last_watchdog = Some(now);
         let sample = watchdog::sample();
         self.sync_max = self.sync_max.max(sample.sync_file_count);
-        self.sink(PlayerEvent::SyncFile {
+        (self.sink)(PlayerEvent::SyncFile {
             sample,
             max_count: self.sync_max,
         });
         if let Some(growth) = self.leak.evaluate(sample.sync_file_count) {
-            self.sink(PlayerEvent::LeakDetected {
+            (self.sink)(PlayerEvent::LeakDetected {
                 count: sample.sync_file_count,
                 growth,
             });
