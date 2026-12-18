@@ -115,12 +115,16 @@ component WaveLayer inherits Rectangle {
 export component SeaBackground inherits Rectangle {
     // «بحر هادئ في الخلفية»/إيقاف الحركة أثناء التمرير: مفتاح عند Rust.
     in property <bool> animated: true;
+    // بداية الموجات كسراً من الارتفاع: 4.1 عند 420/800، 4.2/4.3
+    // عند 480/800، 1.1 أسفل البطاقة الكبيرة. الافتراضي 0.52
+    // يبقي بقية الشاشات كما كانت حرفياً.
+    in property <float> wave-start: 0.52;
     background: Theme.sea;
-    WaveLayer { y: parent.height * 0.52; height: parent.height * 0.48; fill: #1B3348; crest-opacity: 0.12; drift: 24s; animated: root.animated; }
-    WaveLayer { y: parent.height * 0.62; height: parent.height * 0.38; fill: #16293A; crest-opacity: 0.20; drift: 21s; animated: root.animated; }
-    WaveLayer { y: parent.height * 0.72; height: parent.height * 0.28; fill: #12222F; crest-opacity: 0.30; drift: 18s; animated: root.animated; }
-    WaveLayer { y: parent.height * 0.82; height: parent.height * 0.18; fill: #0D1A26; crest-opacity: 0.42; drift: 15s; animated: root.animated; }
-    WaveLayer { y: parent.height * 0.90; height: parent.height * 0.10; fill: #0A141F; crest-opacity: 0.52; drift: 14s; animated: root.animated; }
+    WaveLayer { y: parent.height * root.wave-start; height: parent.height * (1 - root.wave-start); fill: #1B3348; crest-opacity: 0.12; drift: 24s; animated: root.animated; }
+    WaveLayer { y: parent.height * (root.wave-start + (1 - root.wave-start) * 0.208); height: parent.height * (1 - root.wave-start) * 0.792; fill: #16293A; crest-opacity: 0.20; drift: 21s; animated: root.animated; }
+    WaveLayer { y: parent.height * (root.wave-start + (1 - root.wave-start) * 0.417); height: parent.height * (1 - root.wave-start) * 0.583; fill: #12222F; crest-opacity: 0.30; drift: 18s; animated: root.animated; }
+    WaveLayer { y: parent.height * (root.wave-start + (1 - root.wave-start) * 0.625); height: parent.height * (1 - root.wave-start) * 0.375; fill: #0D1A26; crest-opacity: 0.42; drift: 15s; animated: root.animated; }
+    WaveLayer { y: parent.height * (root.wave-start + (1 - root.wave-start) * 0.792); height: parent.height * (1 - root.wave-start) * 0.208; fill: #0A141F; crest-opacity: 0.52; drift: 14s; animated: root.animated; }
 }
 
 // ---------- عناصر تحكم ----------
@@ -129,10 +133,10 @@ export component GoldButton inherits Rectangle {
     in property <bool> enabled: true;
     in property <bool> busy: false;
     callback clicked;
-    height: 54px;
-    border-radius: 14px;
+    height: 52px;
+    border-radius: 26px;
     background: root.enabled
-        ? @linear-gradient(180deg, Theme.gold-light 0%, Theme.gold 60%, Theme.gold-deep 100%)
+        ? @linear-gradient(90deg, Theme.gold-btn-a 0%, Theme.gold-btn-b 100%)
         : Theme.sea-card;
     opacity: root.enabled ? 1 : 0.55;
     Text {
@@ -154,16 +158,16 @@ export component GhostButton inherits Rectangle {
     in property <bool> enabled: true;
     in property <bool> selected: false;
     callback clicked;
-    height: 50px;
-    border-radius: 14px;
-    background: root.selected ? Theme.gold.with-alpha(0.16) : Theme.sea-raised.with-alpha(0.85);
-    border-color: Theme.gold.with-alpha(root.selected ? 0.7 : 0.3);
+    height: 46px;
+    border-radius: 23px;
+    background: root.selected ? Theme.gold.with-alpha(0.16) : Theme.chip-bg;
+    border-color: root.selected ? Theme.gold.with-alpha(0.7) : Theme.line-strong;
     border-width: 1px;
     opacity: root.enabled ? 1 : 0.5;
     Text {
         text: root.label;
         color: root.selected ? Theme.gold-light : Theme.ink;
-        font-size: 16px;
+        font-size: 15px;
         font-weight: root.selected ? 700 : 500;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -185,10 +189,10 @@ export component SeaTextField inherits Rectangle {
     in property <bool> ltr: false;
     callback accepted;
     callback edited;
-    height: 56px;
-    border-radius: 14px;
-    background: Theme.sea-card;
-    border-color: input.has-focus ? Theme.gold : Theme.gold.with-alpha(0.22);
+    height: 54px;
+    border-radius: 16px;
+    background: Theme.field-bg;
+    border-color: input.has-focus ? Theme.gold : Theme.line;
     border-width: 1px;
     opacity: root.enabled ? 1 : 0.55;
     if root.text == "": Text {
@@ -196,7 +200,7 @@ export component SeaTextField inherits Rectangle {
         width: parent.width - 36px;
         text: root.placeholder;
         color: Theme.faint;
-        font-size: 16px;
+        font-size: 15px;
         horizontal-alignment: root.ltr ? left : right;
         vertical-alignment: center;
     }
@@ -206,7 +210,7 @@ export component SeaTextField inherits Rectangle {
         height: parent.height;
         text <=> root.text;
         color: Theme.ink;
-        font-size: 17px;
+        font-size: 15px;
         horizontal-alignment: root.ltr ? left : right;
         vertical-alignment: center;
         input-type: root.password ? InputType.password : InputType.text;
@@ -220,16 +224,17 @@ export component Chip inherits Rectangle {
     in property <string> label;
     in property <bool> selected: false;
     callback clicked;
-    height: 44px;
-    border-radius: 22px;
-    background: root.selected ? Theme.gold : Theme.sea-card.with-alpha(0.9);
-    border-color: Theme.gold.with-alpha(root.selected ? 1 : 0.3);
+    height: 38px;
+    width: chip-label.preferred-width + 40px;
+    border-radius: 19px;
+    background: root.selected ? Theme.gold : Theme.chip-bg;
+    border-color: root.selected ? Theme.gold : Theme.line-strong;
     border-width: 1px;
-    Text {
+    chip-label := Text {
         text: root.label;
         color: root.selected ? Theme.on-gold : Theme.ink;
-        font-size: 16px;
-        font-weight: root.selected ? 700 : 500;
+        font-size: 14px;
+        font-weight: root.selected ? 700 : 400;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -240,21 +245,20 @@ export component ToggleSwitch inherits Rectangle {
     in property <bool> on: false;
     in property <bool> enabled: true;
     callback toggled;
-    width: 56px;
-    height: 32px;
-    border-radius: 16px;
-    background: root.on ? Theme.gold : Theme.sea-card;
-    border-color: Theme.gold.with-alpha(0.4);
-    border-width: 1px;
+    width: 46px;
+    height: 26px;
+    border-radius: 13px;
+    background: root.on ? Theme.gold : #2A3542;
+    border-width: 0px;
     opacity: root.enabled ? 1 : 0.5;
     Rectangle {
-        // RTL: التشغيل نحو اليسار كما في مفاتيح أندرويد العربية.
-        x: root.on ? 4px : parent.width - 28px;
-        y: 4px;
-        width: 24px;
-        height: 24px;
-        border-radius: 12px;
-        background: root.on ? Theme.on-gold : Theme.muted;
+        // المرجع: المقبض يساراً عند الإطفاء ويميناً عند التشغيل.
+        x: root.on ? parent.width - 23px : 3px;
+        y: 3px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: root.on ? #FFFFFF : Theme.faint;
         animate x { duration: 160ms; easing: ease-out; }
     }
     TouchArea {
@@ -269,14 +273,35 @@ export component SectionHeader inherits Rectangle {
     in property <string> title;
     in property <string> action-label: "";
     in property <bool> gold-underline: false;
+    in property <length> title-size: 22px;
+    // زر تمرير دائري 34 كما في صف كتالوج 1.1 بدل نص «الكل».
+    in property <bool> action-circle: false;
     callback action-clicked;
-    height: 44px;
-    if root.action-label != "": Text {
+    height: 32px;
+    if root.action-label != "" && root.action-circle: Rectangle {
+        x: 0;
+        y: (parent.height - 34px) / 2;
+        width: 34px;
+        height: 34px;
+        border-radius: 17px;
+        background: Theme.sea-card2.with-alpha(0.9);
+        border-color: Theme.line;
+        border-width: 1px;
+        Text {
+            text: "‹";
+            color: Theme.ink;
+            font-size: 18px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        TouchArea { clicked => { root.action-clicked(); } }
+    }
+    if root.action-label != "" && !root.action-circle: Text {
         x: 0;
         width: 140px;
         text: root.action-label;
         color: Theme.gold;
-        font-size: 16px;
+        font-size: 14px;
         horizontal-alignment: left;
         vertical-alignment: center;
         TouchArea { clicked => { root.action-clicked(); } }
@@ -285,8 +310,8 @@ export component SectionHeader inherits Rectangle {
         x: 140px;
         width: parent.width - 140px;
         text: root.title;
-        color: Theme.ink-strong;
-        font-size: 24px;
+        color: Theme.ink;
+        font-size: root.title-size;
         font-weight: 700;
         horizontal-alignment: right;
         vertical-alignment: center;
@@ -318,14 +343,15 @@ export component RtlRow inherits Flickable {
     @children
 }
 
-// بوستر كتالوج: زوايا 16، شارة تقييم أعلى اليمين (بطاقتا 05/06).
-// العرض الافتراضي 140 (نمط البطاقات بالمعاينة في بطاقة 06).
+// بوستر كتالوج: 232x336 في 1.1/1.2 (نسبة 1.448)، زوايا 16،
+// شارة .rating أعلى اليمين. الافتراضي 140 لبقية الشاشات التي
+// تحسب صفوفها عليه؛ الرئيسية تمرّر 232 صراحة.
 export component PosterCard inherits Rectangle {
     in property <PosterItem> item;
     in property <length> card-width: 140px;
     callback clicked(string);
     width: root.card-width;
-    height: root.card-width * 1.5 + 44px;
+    height: root.card-width * 1.448 + 46px;
     if root.item.rank > 0: Text {
         // «أفضل 10 بالأرقام»: رقم كبير خلف البوستر (مفتاح Luxo).
         x: -34px;
@@ -338,12 +364,11 @@ export component PosterCard inherits Rectangle {
     Rectangle {
         x: 0; y: 0;
         width: root.card-width;
-        height: root.card-width * 1.5;
+        height: root.card-width * 1.448;
         border-radius: 16px;
         clip: true;
-        background: Theme.sea-card;
-        border-color: Theme.gold.with-alpha(0.14);
-        border-width: 1px;
+        background: Theme.sea-raised;
+        border-width: 0px;
         Image {
             width: parent.width;
             height: parent.height;
@@ -351,33 +376,47 @@ export component PosterCard inherits Rectangle {
             image-fit: cover;
         }
         if root.item.rating-text != "": Rectangle {
-            x: parent.width - self.width - 8px;
-            y: 8px;
-            width: rating-text.preferred-width + 16px;
-            height: 26px;
-            border-radius: 13px;
-            background: Theme.sea.with-alpha(0.78);
-            rating-text := Text {
-                text: "★ " + root.item.rating-text;
-                color: Theme.gold-light;
-                font-size: 13px;
-                font-weight: 700;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+            // .rating: top/right 10، padding 3x7، radius 7،
+            // خلفية sea.75، نجمة #F5C518 ورقم أبيض Barlow 12/700.
+            x: parent.width - self.width - 10px;
+            y: 10px;
+            width: rating-text.preferred-width + 28px;
+            height: 24px;
+            border-radius: 7px;
+            background: Theme.sea.with-alpha(0.75);
+            HorizontalLayout {
+                alignment: center;
+                spacing: 3px;
+                Text {
+                    text: "★";
+                    color: Theme.rating-gold;
+                    font-family: "Barlow";
+                    font-size: 12px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                rating-text := Text {
+                    text: root.item.rating-text;
+                    color: #FFFFFF;
+                    font-family: "Barlow";
+                    font-size: 12px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
             }
         }
     }
     Text {
-        y: root.card-width * 1.5 + 6px;
+        y: root.card-width * 1.448 + 8px;
         width: root.card-width;
         text: root.item.title;
         color: Theme.ink;
-        font-size: 15px;
+        font-size: 14px;
         horizontal-alignment: right;
         overflow: elide;
     }
     Text {
-        y: root.card-width * 1.5 + 26px;
+        y: root.card-width * 1.448 + 28px;
         width: root.card-width;
         text: root.item.year-text;
         color: Theme.faint;
@@ -392,7 +431,7 @@ export component PosterCard inherits Rectangle {
 export component PosterSkeleton inherits Rectangle {
     in property <length> card-width: 140px;
     width: root.card-width;
-    height: root.card-width * 1.5 + 44px;
+    height: root.card-width * 1.448 + 46px;
     property <float> pulse: 0.35;
     init => { pulse = 0.7; }
     animate pulse {
@@ -404,12 +443,12 @@ export component PosterSkeleton inherits Rectangle {
     Rectangle {
         x: 0; y: 0;
         width: root.card-width;
-        height: root.card-width * 1.5;
+        height: root.card-width * 1.448;
         border-radius: 16px;
         background: Theme.sea-card.with-alpha(root.pulse);
     }
     Rectangle {
-        y: root.card-width * 1.5 + 8px;
+        y: root.card-width * 1.448 + 8px;
         x: root.card-width * 0.25;
         width: root.card-width * 0.75;
         height: 14px;

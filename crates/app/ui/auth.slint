@@ -1,10 +1,10 @@
-// شاشة تسجيل الدخول — بطاقة 01-auth (HTML 4.1، الشكل «تقريبي»).
+// شاشة تسجيل الدخول — HTML 4.1 بقيمه: «موج» swash 84 عند
+// top:120، البحر من 420، بطاقة 480 عند top:300.
 // Rust يملك الجلسة والشبكة؛ هنا عرض وردود فقط، وكلمة المرور لا
 // تُحفظ في الواجهة بعد الإرسال (يفرّغها Rust عند النجاح/الفشل).
 import { Theme } from "theme.slint";
 import { StringsPhase1 } from "strings-phase1.slint";
 import { SeaBackground, GoldButton, GhostButton, SeaTextField } from "common.slint";
-import { MawjLogo6 } from "logo.slint";
 
 export global AuthState {
     in-out property <string> email;
@@ -29,64 +29,64 @@ export global AuthState {
 
 export component AuthPage inherits Rectangle {
     property <bool> guest-note-shown: false;
-    SeaBackground { width: parent.width; height: parent.height; }
+    SeaBackground { width: parent.width; height: parent.height; wave-start: 0.525; }
 
-    HorizontalLayout {
-        alignment: center;
-        VerticalLayout {
+    VerticalLayout {
+        alignment: start;
+        spacing: 0px;
+        Rectangle { height: max(16px, root.height - 680px); }
+        // .swash 84 gold3 — بلا أيقونة شعار في 4.1.
+        Text {
+            text: StringsPhase1.app-name;
+            color: Theme.gold-light;
+            font-family: "thmanyah serif display Swash";
+            font-size: 84px;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: StringsPhase1.auth-tagline;
+            color: Theme.faint;
+            font-size: 15px;
+            horizontal-alignment: center;
+        }
+        Rectangle { height: 54px; }
+        HorizontalLayout {
             alignment: center;
-            spacing: 12px;
-            // العلامة والشعار
-            HorizontalLayout {
-                alignment: center;
-                MawjLogo6 { size: 80px; }
-            }
-            Text {
-                text: StringsPhase1.app-name;
-                color: Theme.ink-strong;
-                font-size: 42px;
-                font-weight: 700;
-                horizontal-alignment: center;
-            }
-            Text {
-                text: StringsPhase1.auth-tagline;
-                color: Theme.muted;
-                font-size: 18px;
-                horizontal-alignment: center;
-            }
 
             // بطاقة الدخول
             Rectangle {
-                width: min(520px, root.width - 64px);
-                background: Theme.sea-raised.with-alpha(0.92);
-                border-color: Theme.gold.with-alpha(0.16);
+                width: min(480px, root.width - 32px);
+                background: Theme.auth-card;
+                border-color: Theme.line;
                 border-width: 1px;
-                border-radius: 24px;
-                drop-shadow-blur: 32px;
-                drop-shadow-color: Theme.sea.with-alpha(0.6);
+                border-radius: 26px;
                 VerticalLayout {
-                    padding: 24px;
-                    spacing: 12px;
+                    padding-top: 22px;
+                    padding-bottom: 22px;
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    spacing: 0px;
                     Text {
                         text: StringsPhase1.auth-welcome;
-                        color: Theme.ink-strong;
-                        font-size: 28px;
-                        font-weight: 700;
-                        horizontal-alignment: right;
+                        color: Theme.ink;
+                        font-size: 26px;
+                        horizontal-alignment: center;
                     }
                     Text {
                         text: StringsPhase1.auth-subtitle;
-                        color: Theme.muted;
-                        font-size: 16px;
-                        horizontal-alignment: right;
+                        color: Theme.faint;
+                        font-size: 13px;
+                        horizontal-alignment: center;
                         wrap: word-wrap;
                     }
+                    Rectangle { height: 16px; }
                     SeaTextField {
                         text <=> AuthState.email;
                         placeholder: StringsPhase1.auth-email;
                         ltr: true;
                         enabled: !AuthState.busy;
                     }
+                    Rectangle { height: 10px; }
                     SeaTextField {
                         text <=> AuthState.password;
                         // TODO(تأكيد كود): placeholder كلمة المرور؛
@@ -103,8 +103,11 @@ export component AuthPage inherits Rectangle {
                             }
                         }
                     }
-                    if AuthState.error-text != "": Rectangle {
-                        border-radius: 12px;
+                    if AuthState.error-text != "": VerticalLayout {
+                        spacing: 0px;
+                        Rectangle { height: 10px; }
+                        Rectangle {
+                        border-radius: 16px;
                         background: Theme.gold.with-alpha(0.12);
                         border-color: Theme.gold.with-alpha(0.45);
                         border-width: 1px;
@@ -113,13 +116,15 @@ export component AuthPage inherits Rectangle {
                             width: parent.width - 28px;
                             text: AuthState.error-text;
                             color: Theme.gold-light;
-                            font-size: 15px;
-                            horizontal-alignment: right;
+                            font-size: 14px;
+                            horizontal-alignment: center;
                             vertical-alignment: center;
                             wrap: word-wrap;
                         }
-                        height: 48px;
+                        height: 44px;
                     }
+                    }
+                    Rectangle { height: 16px; }
                     GoldButton {
                         label: AuthState.sign-up-mode
                             ? StringsPhase1.auth-create-account
@@ -136,29 +141,46 @@ export component AuthPage inherits Rectangle {
                             }
                         }
                     }
-                    // فاصل «أو»
+                    // «أو» .sub وسطاً margin:12 بلا خطوط.
+                    Rectangle { height: 12px; }
+                    Text {
+                        text: StringsPhase1.auth-or;
+                        color: Theme.faint;
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                    }
+                    Rectangle { height: 12px; }
+                    // شريحتان flex:1 gap:10؛ الرابط يميناً (RTL).
                     HorizontalLayout {
-                        spacing: 14px;
-                        Rectangle { height: 1px; background: Theme.gold.with-alpha(0.2); vertical-stretch: 0; y: 12px; }
-                        Text {
-                            text: StringsPhase1.auth-or;
-                            color: Theme.faint;
-                            font-size: 15px;
-                            horizontal-alignment: center;
+                        spacing: 10px;
+                        GhostButton {
+                            horizontal-stretch: 1;
+                            label: StringsPhase1.auth-guest;
+                            enabled: !AuthState.busy;
+                            clicked => {
+                                if root.guest-note-shown {
+                                    AuthState.continue-guest();
+                                } else {
+                                    root.guest-note-shown = true;
+                                }
+                            }
                         }
-                        Rectangle { height: 1px; background: Theme.gold.with-alpha(0.2); y: 12px; }
+                        GhostButton {
+                            horizontal-stretch: 1;
+                            label: StringsPhase1.auth-device-link;
+                            enabled: !AuthState.busy;
+                            clicked => { AuthState.device-link(); }
+                        }
                     }
-                    GhostButton {
-                        label: StringsPhase1.auth-device-link;
-                        enabled: !AuthState.busy;
-                        clicked => { AuthState.device-link(); }
-                    }
-                    if AuthState.show-device-link: Rectangle {
-                        border-radius: 14px;
+                    if AuthState.show-device-link: VerticalLayout {
+                        spacing: 0px;
+                        Rectangle { height: 10px; }
+                        Rectangle {
+                        border-radius: 16px;
                         background: Theme.sea-card;
-                        border-color: Theme.gold.with-alpha(0.35);
+                        border-color: Theme.line-strong;
                         border-width: 1px;
-                        height: 92px;
+                        height: 84px;
                         VerticalLayout {
                             padding: 14px;
                             spacing: 8px;
@@ -167,7 +189,7 @@ export component AuthPage inherits Rectangle {
                             Text {
                                 text: AuthState.device-link-text;
                                 color: Theme.gold-light;
-                                font-size: 20px;
+                                font-size: 18px;
                                 font-weight: 700;
                                 horizontal-alignment: center;
                                 wrap: word-wrap;
@@ -181,48 +203,43 @@ export component AuthPage inherits Rectangle {
                             }
                         }
                     }
-                    GhostButton {
-                        label: StringsPhase1.auth-guest;
-                        enabled: !AuthState.busy;
-                        clicked => {
-                            // النقرة الأولى تُظهر التنبيه (بطاقة 01)،
-                            // والثانية تتابع. TODO(تأكيد كود): هل
-                            // المتابعة فورية مع ظهور التنبيه فقط؟
-                            if root.guest-note-shown {
-                                AuthState.continue-guest();
-                            } else {
-                                root.guest-note-shown = true;
-                            }
-                        }
                     }
-                    if root.guest-note-shown: Text {
+                    if root.guest-note-shown: VerticalLayout {
+                        spacing: 0px;
+                        Rectangle { height: 10px; }
+                        Text {
                         text: StringsPhase1.auth-guest-note;
                         color: Theme.gold-light;
-                        font-size: 15px;
+                        font-size: 13px;
                         horizontal-alignment: center;
                     }
-                    if AuthState.show-server-connection: Text {
+                    }
+                    if AuthState.show-server-connection: VerticalLayout {
+                        spacing: 0px;
+                        Rectangle { height: 10px; }
+                        Text {
                         text: AuthState.server-connection-label;
                         color: Theme.muted;
-                        font-size: 15px;
+                        font-size: 13px;
                         horizontal-alignment: center;
                         TouchArea { clicked => { AuthState.server-connection(); } }
                     }
-                    // «ليس لديك حساب؟ إنشاء حساب» — RTL: السؤال يميناً.
+                    }
+                    // .sub margin-top:14؛ السؤال يميناً (RTL).
+                    Rectangle { height: 14px; }
                     HorizontalLayout {
                         alignment: center;
-                        spacing: 8px;
+                        spacing: 6px;
                         Text {
                             text: StringsPhase1.auth-create-account;
                             color: Theme.gold;
-                            font-size: 16px;
-                            font-weight: 700;
+                            font-size: 13px;
                             TouchArea { clicked => { AuthState.toggle-sign-up-mode(); } }
                         }
                         Text {
                             text: StringsPhase1.auth-no-account;
-                            color: Theme.muted;
-                            font-size: 16px;
+                            color: Theme.faint;
+                            font-size: 13px;
                         }
                     }
                 }

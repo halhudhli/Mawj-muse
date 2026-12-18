@@ -45,26 +45,27 @@ export global HomeState {
 }
 
 // ---------- مدّ الليلة ----------
+// 1.1: بطاقة 620 بلا حشوة، زاوية سفلية يسرى 28 فقط، نص
+// بعرض 640 عند right:38 bottom:60، عنوان serif 96 gold3.
 component HeroSection inherits Rectangle {
     property <HeroItem> item: HomeState.hero-items[clamp(HomeState.hero-index, 0, max(0, HomeState.hero-items.length - 1))];
-    height: 430px;
-    border-radius: 24px;
+    height: 620px;
+    border-bottom-left-radius: 28px;
     clip: true;
-    background: Theme.sea-card;
+    background: Theme.sea-raised;
     Image {
         width: parent.width;
         height: parent.height;
         source: root.item.backdrop;
         image-fit: cover;
     }
-    // تعتيم سفلي/جانبي لقراءة النص فوق الصورة (RTL: النص يميناً).
+    // .fade-l: شفاف حتى 35% ثم sea.85 عند اليسار.
     Rectangle {
-        background: @linear-gradient(270deg, Theme.sea.with-alpha(0.88) 0%, Theme.sea.with-alpha(0.35) 55%, transparent 100%);
+        background: @linear-gradient(270deg, transparent 35%, Theme.sea.with-alpha(0.85) 100%);
     }
+    // تدرج سفلي: شفاف حتى 55% ثم sea.85.
     Rectangle {
-        y: parent.height * 0.55;
-        height: parent.height * 0.45;
-        background: @linear-gradient(180deg, transparent 0%, Theme.sea.with-alpha(0.85) 100%);
+        background: @linear-gradient(180deg, transparent 55%, Theme.sea.with-alpha(0.85) 100%);
     }
     TouchArea {
         // قبل التخطيط حتى تبقى نقاط التبديل فوقه قابلة للنقر.
@@ -72,59 +73,79 @@ component HeroSection inherits Rectangle {
         clicked => { HomeState.hero-opened(root.item.id); }
     }
     VerticalLayout {
-        padding: 36px;
-        spacing: 10px;
+        padding-right: 38px;
+        padding-bottom: 60px;
+        padding-left: 38px;
+        spacing: 0px;
         alignment: end;
-        Text {
-            text: StringsPhase1.home-hero-label;
-            color: Theme.gold;
-            font-size: 17px;
-            font-weight: 700;
-            horizontal-alignment: right;
+        // سطر: «مدّ الليلة» ذهبي 15، خط 40x1، نوع muted 15.
+        HorizontalLayout {
+            alignment: end;
+            spacing: 12px;
+            if root.item.kicker-text != "": Text {
+                text: root.item.kicker-text;
+                color: Theme.muted;
+                font-size: 15px;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 40px;
+                    height: 1px;
+                    background: Theme.gold;
+                }
+            }
+            Text {
+                text: StringsPhase1.home-hero-label;
+                color: Theme.gold;
+                font-size: 15px;
+                vertical-alignment: center;
+            }
         }
-        if root.item.kicker-text != "": Text {
-            text: root.item.kicker-text;
-            color: Theme.muted;
-            font-size: 16px;
-            horizontal-alignment: right;
-        }
+        Rectangle { height: 10px; }
         Text {
             text: root.item.title;
-            color: Theme.ink-strong;
-            font-size: 54px;
-            font-weight: 800;
+            color: Theme.gold-light;
+            font-size: 96px;
             horizontal-alignment: right;
             overflow: elide;
         }
+        Rectangle { height: 14px; }
+        // سطر التقييم/السنة/التصنيف 15 ink (نص واحد من Rust؛
+        // المرجع يفصله عناصر وشارة TV-14 — يحتاج حقولاً جديدة).
         Text {
             text: root.item.meta-text;
-            color: Theme.gold-light;
-            font-size: 17px;
-            horizontal-alignment: right;
-            overflow: elide;
-        }
-        Text {
-            width: min(680px, root.width - 72px);
-            x: root.width - self.width - 36px;
-            text: root.item.overview;
             color: Theme.ink;
-            font-size: 17px;
+            font-size: 15px;
             horizontal-alignment: right;
-            wrap: word-wrap;
             overflow: elide;
         }
-        // نقاط التبديل أسفل البطاقة؛ التبديل بالسحب/النقطة فقط
-        // حتى تأكيد سلوك الإعلان التلقائي (بطاقة 06).
+        Rectangle { height: 14px; }
         HorizontalLayout {
-            alignment: center;
-            spacing: 10px;
-            // RTL: النقطة الأولى أقصى اليمين.
+            alignment: end;
+            Text {
+                width: min(640px, root.width - 76px);
+                text: root.item.overview;
+                color: Theme.ink;
+                opacity: 0.9;
+                font-size: 15px;
+                horizontal-alignment: right;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+        }
+        Rectangle { height: 18px; }
+        // نقاط 9 بيضاء، الفعالة 30x9، محاذاة يمين وفجوة 9.
+        HorizontalLayout {
+            alignment: end;
+            spacing: 9px;
             for n in HomeState.hero-items.length: Rectangle {
                 property <int> i: HomeState.hero-items.length - 1 - n;
-                width: i == HomeState.hero-index ? 28px : 10px;
-                height: 10px;
+                width: i == HomeState.hero-index ? 30px : 9px;
+                height: 9px;
                 border-radius: 5px;
-                background: i == HomeState.hero-index ? Theme.gold : Theme.muted.with-alpha(0.5);
+                background: i == HomeState.hero-index ? #FFFFFF : #FFFFFFD9;
                 animate width { duration: 200ms; }
                 TouchArea { clicked => { HomeState.hero-selected(i); } }
             }
@@ -133,153 +154,162 @@ component HeroSection inherits Rectangle {
 }
 
 // ---------- متابعة المشاهدة ----------
+// 1.1: بطاقة 440x250 radius16، شارة top/right:12، نص داخل
+// البطاقة عند bottom:28 right:16، تقدم 120x3 عند bottom:16.
 component ContinueCard inherits Rectangle {
     in property <ContinueItem> item;
     callback clicked(string);
-    width: 340px;
-    height: 236px;
+    width: 440px;
+    height: 250px;
+    border-radius: 16px;
+    clip: true;
+    background: Theme.sea-raised;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.item.backdrop;
+        image-fit: cover;
+    }
     Rectangle {
-        x: 0; y: 0;
-        width: parent.width;
-        height: 191px;
-        border-radius: 16px;
-        clip: true;
-        background: Theme.sea-card;
-        border-color: Theme.gold.with-alpha(0.14);
-        border-width: 1px;
-        Image {
-            width: parent.width;
-            height: parent.height;
-            source: root.item.backdrop;
-            image-fit: cover;
+        background: @linear-gradient(180deg, transparent 45%, #000000D9 100%);
+    }
+    if root.item.badge-text != "": Rectangle {
+        x: parent.width - self.width - 12px;
+        y: 12px;
+        width: badge.preferred-width + 18px;
+        height: 24px;
+        // «حلقة جديدة» زرقاء pill، و«متبقي» داكنة radius8.
+        border-radius: root.item.badge-text == "حلقة جديدة" ? 12px : 8px;
+        background: root.item.badge-text == "حلقة جديدة" ? Theme.new-blue : #00000099;
+        badge := Text {
+            text: root.item.badge-text;
+            color: #FFFFFF;
+            font-size: 12px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
         }
-        if root.item.badge-text != "": Rectangle {
-            x: parent.width - self.width - 10px;
-            y: 10px;
-            width: badge.preferred-width + 20px;
-            height: 30px;
-            border-radius: 15px;
-            background: Theme.sea.with-alpha(0.8);
-            badge := Text {
-                text: root.item.badge-text;
-                color: Theme.gold-light;
-                font-size: 14px;
-                font-weight: 700;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
+    }
+    VerticalLayout {
+        padding-right: 16px;
+        padding-left: 16px;
+        padding-bottom: 28px;
+        spacing: 0px;
+        alignment: end;
+        Text {
+            text: root.item.episode-text;
+            color: #FFFFFF;
+            font-size: 12px;
+            font-weight: 700;
+            horizontal-alignment: right;
+            overflow: elide;
         }
-        // خط التقدم الذهبي — يمتلئ من اليمين (RTL).
+        Text {
+            text: root.item.title;
+            color: #FFFFFF;
+            font-size: 15px;
+            font-weight: 700;
+            horizontal-alignment: right;
+            overflow: elide;
+        }
+    }
+    // خط التقدم 120x3 يمتلئ من اليمين بلون gold3.
+    Rectangle {
+        x: parent.width - 136px;
+        y: parent.height - 19px;
+        width: 120px;
+        height: 3px;
+        background: #FFFFFF40;
         Rectangle {
-            y: parent.height - 5px;
-            height: 5px;
-            background: Theme.sea.with-alpha(0.55);
-            Rectangle {
-                x: parent.width - self.width;
-                width: parent.width * clamp(root.item.progress, 0, 1);
-                height: parent.height;
-                background: Theme.gold;
-            }
+            x: parent.width - self.width;
+            width: parent.width * clamp(root.item.progress, 0, 1);
+            height: parent.height;
+            background: Theme.gold-light;
         }
-    }
-    Text {
-        y: 199px;
-        width: parent.width;
-        text: root.item.title;
-        color: Theme.ink;
-        font-size: 17px;
-        font-weight: 600;
-        horizontal-alignment: right;
-        overflow: elide;
-    }
-    Text {
-        y: 221px;
-        width: parent.width;
-        text: root.item.episode-text;
-        color: Theme.faint;
-        font-size: 14px;
-        horizontal-alignment: right;
-        overflow: elide;
     }
     TouchArea { clicked => { root.clicked(root.item.id); } }
 }
 
 // ---------- صف كتالوج ----------
+// بوستر 232x336 وفجوة 16؛ العنوان إلى الصف 48 (32+16).
 component CatalogRowSection inherits VerticalLayout {
     in property <CatalogRow> catalog-row;
-    spacing: 10px;
+    spacing: 16px;
     SectionHeader {
         title: root.catalog-row.title;
         action-label: root.catalog-row.show-view-all ? StringsPhase1.catalog-view-all : "";
+        action-circle: true;
         gold-underline: HomeState.gold-underline;
         action-clicked => { HomeState.catalog-view-all(root.catalog-row.id); }
     }
     RtlRow {
-        height: 140px * 1.5 + 44px;
-        row-content-width: root.catalog-row.items.length * 156px - 16px;
+        height: 232px * 1.448 + 46px;
+        row-content-width: root.catalog-row.items.length * 248px - 16px;
         for item[i] in root.catalog-row.items: PosterCard {
             item: item;
-            x: parent.content-width - (i + 1) * 140px - i * 16px;
+            card-width: 232px;
+            x: parent.content-width - (i + 1) * 232px - i * 16px;
             clicked(id) => { HomeState.poster-opened(id); }
         }
     }
 }
 
 // ---------- العد التنازلي ----------
+// دائرة 90 بحلقة ذهبية 4، عنصر بعرض 100، أيام 13، اسم sub.
 component CountdownCard inherits Rectangle {
     in property <CountdownItem> item;
     callback clicked(string);
-    width: 180px;
-    height: 252px;
+    width: 100px;
+    height: 150px;
     VerticalLayout {
-        spacing: 10px;
+        spacing: 0px;
         alignment: start;
         HorizontalLayout {
             alignment: center;
             Rectangle {
-                width: 128px;
-                height: 128px;
-                border-radius: 64px;
+                width: 90px;
+                height: 90px;
+                border-radius: 45px;
                 clip: true;
-                background: Theme.sea-card;
+                background: Theme.sea-raised;
                 Image {
                     width: parent.width;
                     height: parent.height;
                     source: root.item.poster;
                     image-fit: cover;
                 }
-                // حلقة ذهبية حول الدائرة بقدر اقتراب الموعد.
                 Rectangle {
                     width: parent.width;
                     height: parent.height;
-                    border-radius: 64px;
+                    border-radius: 45px;
                     background: @conic-gradient(
                         Theme.gold 0deg,
                         Theme.gold clamp(root.item.ring-progress, 0, 1) * 360deg,
-                        Theme.gold.with-alpha(0.18) clamp(root.item.ring-progress, 0, 1) * 360deg,
-                        Theme.gold.with-alpha(0.18) 360deg);
+                        #1B2733 clamp(root.item.ring-progress, 0, 1) * 360deg,
+                        #1B2733 360deg);
                     Rectangle {
-                        x: 6px;
-                        y: 6px;
-                        width: parent.width - 12px;
-                        height: parent.height - 12px;
-                        border-radius: 58px;
+                        x: 4px;
+                        y: 4px;
+                        width: parent.width - 8px;
+                        height: parent.height - 8px;
+                        border-radius: 41px;
                         background: Theme.sea.with-alpha(0.15);
+                        border-color: Theme.sea;
+                        border-width: 4px;
                     }
                 }
             }
         }
+        Rectangle { height: 8px; }
         Text {
             text: root.item.days-text;
-            color: Theme.gold-light;
-            font-size: 18px;
-            font-weight: 700;
+            color: Theme.ink;
+            font-size: 13px;
             horizontal-alignment: center;
         }
         Text {
             text: root.item.title;
-            color: Theme.ink;
-            font-size: 16px;
+            color: Theme.faint;
+            font-size: 13px;
             horizontal-alignment: center;
             overflow: elide;
         }
@@ -288,10 +318,13 @@ component CountdownCard inherits Rectangle {
 }
 
 export component HomePage inherits Rectangle {
+    // البحر أسفل البطاقة الكبيرة (620/800)؛ بلا بطاقة كما في
+    // قسم 1.2 يبدأ عند 300/800.
     SeaBackground {
         width: parent.width;
         height: parent.height;
         animated: HomeState.sea-animated;
+        wave-start: HomeState.show-hero && HomeState.hero-items.length > 0 ? 0.775 : 0.375;
     }
     Flickable {
         width: parent.width;
@@ -300,16 +333,25 @@ export component HomePage inherits Rectangle {
         content-height: content.preferred-height;
         content := VerticalLayout {
             width: root.width;
-            padding: 28px;
-            padding-right: 36px;
-            spacing: 30px;
+            padding: 0px;
+            spacing: 0px;
 
             if HomeState.show-hero && HomeState.hero-items.length > 0: HeroSection { }
+
+            // الأقسام: right:100 في الشاشة الكاملة = 24 بعد
+            // الشريط 76، وleft:40، وأول عنوان بعد البطاقة بـ30،
+            // وفجوة الأقسام ~46.
+            VerticalLayout {
+                padding-left: 40px;
+                padding-right: 24px;
+                padding-top: 30px;
+                padding-bottom: 40px;
+                spacing: 46px;
 
             if HomeState.state-text != "": Rectangle {
                 border-radius: 18px;
                 background: Theme.sea-raised.with-alpha(0.92);
-                border-color: Theme.gold.with-alpha(0.25);
+                border-color: Theme.line;
                 border-width: 1px;
                 height: 96px;
                 Text {
@@ -317,7 +359,7 @@ export component HomePage inherits Rectangle {
                     width: parent.width - 48px;
                     text: HomeState.state-text;
                     color: Theme.ink;
-                    font-size: 17px;
+                    font-size: 15px;
                     horizontal-alignment: right;
                     vertical-alignment: center;
                     wrap: word-wrap;
@@ -328,64 +370,82 @@ export component HomePage inherits Rectangle {
                 spacing: 12px;
                 SectionHeader { title: StringsPhase1.home-continue; }
                 RtlRow {
-                    height: 140px * 1.5 + 44px;
-                    row-content-width: 6 * 156px - 16px;
+                    height: 232px * 1.448 + 46px;
+                    row-content-width: 6 * 248px - 16px;
                     for i in 6: PosterSkeleton {
-                        x: parent.content-width - (i + 1) * 140px - i * 16px;
+                        card-width: 232px;
+                        x: parent.content-width - (i + 1) * 232px - i * 16px;
                     }
                 }
             }
 
             if HomeState.show-continue && HomeState.continue-items.length > 0: VerticalLayout {
-                spacing: 10px;
+                spacing: 12px;
                 SectionHeader { title: StringsPhase1.home-continue; }
                 RtlRow {
-                    height: 236px;
-                    row-content-width: HomeState.continue-items.length * 356px - 16px;
+                    height: 250px;
+                    row-content-width: HomeState.continue-items.length * 460px - 20px;
                     for item[i] in HomeState.continue-items: ContinueCard {
                         item: item;
-                        x: parent.content-width - (i + 1) * 340px - i * 16px;
+                        x: parent.content-width - (i + 1) * 440px - i * 20px;
                         clicked(id) => { HomeState.continue-opened(id); }
                     }
                 }
             }
 
-            // بوصلة المزاج + «ماذا يُشاهَد الليلة؟»
+            // بوصلة المزاج: العنوان والشرائح في سطر واحد gap:14،
+            // وشريط الليلة 66 أسفله بـ27.
             VerticalLayout {
-                spacing: 12px;
-                SectionHeader { title: StringsPhase1.home-mood; }
+                spacing: 0px;
                 HorizontalLayout {
-                    spacing: 12px;
+                    spacing: 14px;
                     alignment: end;
-                    // RTL: أول مزاج أقصى اليمين؛ التخطيط LTR فيُعكس
-                    // ترتيب العناصر هنا يدوياً.
-                    Chip { label: StringsPhase1.mood-thoughtful; width: 168px; selected: HomeState.mood-index == 4; clicked => { HomeState.mood-selected(4); } }
-                    Chip { label: StringsPhase1.mood-moving; width: 120px; selected: HomeState.mood-index == 3; clicked => { HomeState.mood-selected(3); } }
-                    Chip { label: StringsPhase1.mood-funny; width: 120px; selected: HomeState.mood-index == 2; clicked => { HomeState.mood-selected(2); } }
-                    Chip { label: StringsPhase1.mood-thrilling; width: 120px; selected: HomeState.mood-index == 1; clicked => { HomeState.mood-selected(1); } }
-                    Chip { label: StringsPhase1.mood-calm; width: 120px; selected: HomeState.mood-index == 0; clicked => { HomeState.mood-selected(0); } }
+                    Chip { label: StringsPhase1.mood-thoughtful; selected: HomeState.mood-index == 4; clicked => { HomeState.mood-selected(4); } }
+                    Chip { label: StringsPhase1.mood-moving; selected: HomeState.mood-index == 3; clicked => { HomeState.mood-selected(3); } }
+                    Chip { label: StringsPhase1.mood-funny; selected: HomeState.mood-index == 2; clicked => { HomeState.mood-selected(2); } }
+                    Chip { label: StringsPhase1.mood-thrilling; selected: HomeState.mood-index == 1; clicked => { HomeState.mood-selected(1); } }
+                    Chip { label: StringsPhase1.mood-calm; selected: HomeState.mood-index == 0; clicked => { HomeState.mood-selected(0); } }
+                    Text {
+                        text: StringsPhase1.home-mood;
+                        color: Theme.ink;
+                        font-size: 22px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
                 }
+                Rectangle { height: 27px; }
                 Rectangle {
-                    height: 76px;
-                    border-radius: 18px;
-                    background: Theme.sea-raised.with-alpha(0.9);
-                    border-color: Theme.gold.with-alpha(0.3);
+                    height: 66px;
+                    border-radius: 16px;
+                    background: @linear-gradient(90deg, Theme.gold.with-alpha(0.10) 0%, Theme.gold.with-alpha(0.03) 100%);
+                    border-color: Theme.gold-deep;
                     border-width: 1px;
-                    VerticalLayout {
-                        padding: 16px;
-                        spacing: 4px;
-                        Text {
-                            text: "✦ " + StringsPhase1.home-tonight;
-                            color: Theme.gold-light;
-                            font-size: 20px;
-                            font-weight: 700;
-                            horizontal-alignment: right;
+                    HorizontalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        spacing: 14px;
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 0px;
+                            Text {
+                                text: StringsPhase1.home-tonight;
+                                color: Theme.ink;
+                                font-size: 15px;
+                                font-weight: 700;
+                                horizontal-alignment: right;
+                            }
+                            Text {
+                                text: StringsPhase1.home-tonight-hint;
+                                color: Theme.faint;
+                                font-size: 13px;
+                                horizontal-alignment: right;
+                            }
                         }
                         Text {
-                            text: StringsPhase1.home-tonight-hint;
-                            color: Theme.muted;
-                            font-size: 15px;
-                            horizontal-alignment: right;
+                            text: "✦";
+                            color: Theme.gold;
+                            font-size: 26px;
+                            vertical-alignment: center;
                         }
                     }
                 }
@@ -398,46 +458,45 @@ export component HomePage inherits Rectangle {
                 spacing: 12px;
                 SectionHeader { title: StringsPhase1.home-islands; }
                 RtlRow {
-                    height: 44px;
+                    height: 38px;
                     // TODO(تحقق): عرض الشريحة ثابت تقريبي؛ الأفضل
                     // قياس النص عند Rust وتمريره مع الشريحة.
-                    row-content-width: HomeState.island-chips.length * 172px - 12px;
+                    row-content-width: HomeState.island-chips.length * 170px - 10px;
                     for chip[i] in HomeState.island-chips: Chip {
                         label: chip;
                         width: 160px;
-                        x: parent.content-width - (i + 1) * 160px - i * 12px;
+                        x: parent.content-width - (i + 1) * 160px - i * 10px;
                         selected: i == HomeState.island-chip-index;
                         clicked => { HomeState.island-chip-selected(i); }
                     }
                 }
+                Rectangle { height: 10px; }
                 RtlRow {
-                    height: 150px;
-                    row-content-width: HomeState.island-cards.length * 236px - 16px;
+                    height: 100px;
+                    row-content-width: HomeState.island-cards.length * 212px - 16px;
                     for card[i] in HomeState.island-cards: Rectangle {
-                        width: 220px;
-                        height: 150px;
-                        x: parent.content-width - (i + 1) * 220px - i * 16px;
+                        width: 196px;
+                        height: 100px;
+                        x: parent.content-width - (i + 1) * 196px - i * 16px;
                         border-radius: 18px;
                         clip: true;
-                        background: Theme.sea-card;
-                        border-color: Theme.gold.with-alpha(0.2);
+                        background: Theme.island-card;
+                        border-color: Theme.line;
                         border-width: 1px;
                         Image {
                             width: parent.width;
                             height: parent.height;
                             source: card.image;
                             image-fit: cover;
-                        }
-                        Rectangle {
-                            background: @linear-gradient(180deg, transparent 40%, Theme.sea.with-alpha(0.88) 100%);
+                            opacity: 0.15;
                         }
                         Text {
                             x: 16px;
                             width: parent.width - 32px;
-                            y: parent.height - 46px;
+                            y: parent.height - 41px;
                             text: card.title;
-                            color: Theme.ink-strong;
-                            font-size: 20px;
+                            color: Theme.ink;
+                            font-size: 19px;
                             font-weight: 700;
                             horizontal-alignment: right;
                             overflow: elide;
@@ -447,33 +506,44 @@ export component HomePage inherits Rectangle {
                 }
             }
 
-            // العد التنازلي
+            // العد التنازلي: عنوان 18، «اختيار» muted و«الكل» ذهبي 13.
             if HomeState.countdown-items.length > 0: VerticalLayout {
-                spacing: 10px;
+                spacing: 8px;
                 HorizontalLayout {
                     spacing: 16px;
                     Text {
-                        text: StringsPhase1.countdown-choose;
+                        text: StringsPhase1.view-all;
                         color: Theme.gold;
-                        font-size: 17px;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                        TouchArea { clicked => { HomeState.countdown-view-all(); } }
+                    }
+                    Text {
+                        text: StringsPhase1.countdown-choose;
+                        color: Theme.muted;
+                        font-size: 13px;
                         vertical-alignment: center;
                         TouchArea { clicked => { HomeState.countdown-choose(); } }
                     }
-                    SectionHeader {
-                        title: StringsPhase1.home-countdown;
-                        action-label: StringsPhase1.view-all;
-                        action-clicked => { HomeState.countdown-view-all(); }
+                    Rectangle { horizontal-stretch: 1; }
+                    Text {
+                        text: StringsPhase1.home-countdown;
+                        color: Theme.ink;
+                        font-size: 18px;
+                        font-weight: 700;
+                        vertical-alignment: center;
                     }
                 }
                 RtlRow {
-                    height: 252px;
-                    row-content-width: HomeState.countdown-items.length * 196px - 16px;
+                    height: 150px;
+                    row-content-width: HomeState.countdown-items.length * 116px - 16px;
                     for item[i] in HomeState.countdown-items: CountdownCard {
                         item: item;
-                        x: parent.content-width - (i + 1) * 180px - i * 16px;
+                        x: parent.content-width - (i + 1) * 100px - i * 16px;
                         clicked(id) => { HomeState.countdown-opened(id); }
                     }
                 }
+            }
             }
         }
     }

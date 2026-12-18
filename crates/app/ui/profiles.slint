@@ -1,4 +1,6 @@
-// «من يشاهد؟» + PIN — بطاقة 02-profiles-pin (HTML 4.2/4.3).
+// «من يشاهد؟» + PIN — HTML 4.2/4.3 بقيمهما: عنوان serif 46
+// عند top:150، صف عند 280 بفجوة 54 وصور 130، البحر من 480؛
+// PIN بطاقة 400 عند top:70 فوق تعتيم .5.
 // PIN يُتحقق منه خادمياً؛ الواجهة ترسل كل رقم ولا تحتفظ بالرمز
 // كاملاً، وRust يردّ بعدّاد النقاط أو الخطأ أو القفل المؤقت.
 // شاشة تعديل الملف (4.4) خارج نطاق هذه الدفعة.
@@ -9,6 +11,8 @@ import { ProfileItem, SeaBackground } from "common.slint";
 export global ProfilesState {
     in property <[ProfileItem]> profiles;
     in property <bool> loading: false;
+    // وضع الإدارة: لمس ملف يفتح تعديله بدل الدخول به.
+    in property <bool> manage-mode: false;
     in property <string> error-text: "";   // من Rust (شبكة/جلب ملفات)
     // PIN
     in property <string> pin-profile-name: "";
@@ -31,21 +35,21 @@ export global ProfilesState {
 component ProfileTile inherits Rectangle {
     in property <ProfileItem> item;
     callback clicked(string);
-    width: 168px;
-    height: 216px;
+    width: 150px;
+    height: 192px;
     VerticalLayout {
-        spacing: 12px;
+        spacing: 0px;
         alignment: start;
         HorizontalLayout {
             alignment: center;
             Rectangle {
-                width: 132px;
-                height: 132px;
-                border-radius: 66px;
+                width: 130px;
+                height: 130px;
+                border-radius: 65px;
                 clip: true;
-                background: Theme.sea-card;
-                border-color: Theme.gold.with-alpha(0.45);
-                border-width: 2px;
+                background: @radial-gradient(circle, Theme.gold-light 0%, Theme.gold-deep 60%, Theme.avatar-dark 100%);
+                border-color: #FFFFFF33;
+                border-width: 1.5px;
                 if root.item.has-avatar: Image {
                     width: parent.width;
                     height: parent.height;
@@ -55,60 +59,56 @@ component ProfileTile inherits Rectangle {
                 if !root.item.has-avatar: Text {
                     text: root.item.initial;
                     color: Theme.gold-light;
-                    font-size: 52px;
+                    font-size: 46px;
                     font-weight: 700;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
             }
         }
+        Rectangle { height: 14px; }
         Text {
             text: root.item.name;
-            color: Theme.ink-strong;
-            font-size: 20px;
-            font-weight: 600;
+            color: Theme.ink;
+            font-size: 18px;
             horizontal-alignment: center;
             overflow: elide;
         }
-        if root.item.locked: HorizontalLayout {
-            alignment: center;
-            Rectangle {
-                width: locked-label.preferred-width + 28px;
-                height: 28px;
-                border-radius: 14px;
-                background: Theme.gold.with-alpha(0.16);
-                border-color: Theme.gold.with-alpha(0.5);
-                border-width: 1px;
-                locked-label := Text {
-                    text: "🔒 " + StringsPhase1.profile-locked;
-                    color: Theme.gold-light;
-                    font-size: 14px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-            }
+        // .sub 13 faint مع أيقونة قفل 14 — بلا شارة.
+        if root.item.locked: Text {
+            text: "🔒 " + StringsPhase1.profile-locked;
+            color: Theme.faint;
+            font-size: 13px;
+            horizontal-alignment: center;
         }
     }
     TouchArea { clicked => { root.clicked(root.item.id); } }
 }
 
 export component ProfilesPage inherits Rectangle {
-    SeaBackground { width: parent.width; height: parent.height; }
+    SeaBackground { width: parent.width; height: parent.height; wave-start: 0.6; }
     VerticalLayout {
-        padding: 48px;
-        spacing: 28px;
-        alignment: center;
+        alignment: start;
+        spacing: 0px;
+        // العنوان عند top:150 في مرجع 800.
+        Rectangle { height: max(16px, root.height - 650px); }
         Text {
             text: StringsPhase1.profiles-title;
-            color: Theme.ink-strong;
-            font-size: 44px;
-            font-weight: 700;
+            color: Theme.ink;
+            font-size: 46px;
             horizontal-alignment: center;
         }
         if ProfilesState.error-text != "": Text {
             text: ProfilesState.error-text;
             color: Theme.gold-light;
-            font-size: 17px;
+            font-size: 14px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if ProfilesState.manage-mode: Text {
+            text: "وضع الإدارة: المس ملفاً لتعديله، أو «إدارة الملفات» مرة أخرى للخروج.";
+            color: Theme.gold-light;
+            font-size: 14px;
             horizontal-alignment: center;
             wrap: word-wrap;
         }
@@ -119,33 +119,79 @@ export component ProfilesPage inherits Rectangle {
             font-size: 28px;
             horizontal-alignment: center;
         }
-        // شبكة RTL: أول ملف أقصى اليمين، 4 أعمدة على التابلت.
-        // TODO(تحقق تابلت): عدد الأعمدة عند تدوير/تضييق الشاشة.
+        // الصف عند top:280: بلاطة 150 وفجوة 54 (خطوة 204)،
+        // أول ملف أقصى اليمين، و«إضافة» بلاطة أخيرة في الصف.
+        Rectangle { height: 54px; }
         Rectangle {
-            height: ceil(max(1, ProfilesState.profiles.length) / 4) * 232px;
+            property <int> cols: min(4, ProfilesState.profiles.length + 1);
+            property <int> rows: ceil((ProfilesState.profiles.length + 1) / 4);
+            height: self.rows * 206px - 14px;
             for item[i] in ProfilesState.profiles: ProfileTile {
                 item: item;
-                x: parent.width / 2 + (2 - mod(i, 4)) * 196px - 84px - 98px;
-                y: floor(i / 4) * 232px;
+                x: (root.width - (parent.cols * 204px - 54px)) / 2
+                    + (parent.cols - 1 - mod(i, 4)) * 204px;
+                y: floor(i / 4) * 206px;
                 clicked(id) => { ProfilesState.profile-selected(id); }
             }
+            // دائرة متقطعة 130 بعلامة + 40، والاسم muted 18.
+            Rectangle {
+                property <int> i: ProfilesState.profiles.length;
+                width: 150px;
+                height: 192px;
+                x: (root.width - (parent.cols * 204px - 54px)) / 2
+                    + (parent.cols - 1 - mod(self.i, 4)) * 204px;
+                y: floor(self.i / 4) * 206px;
+                VerticalLayout {
+                    spacing: 0px;
+                    alignment: start;
+                    HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 130px;
+                            height: 130px;
+                            border-radius: 65px;
+                            border-color: Theme.dashed;
+                            border-width: 2px;
+                            Text {
+                                text: "+";
+                                color: Theme.muted;
+                                font-size: 40px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    Rectangle { height: 14px; }
+                    Text {
+                        text: StringsPhase1.profile-add;
+                        color: Theme.muted;
+                        font-size: 18px;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+                }
+                TouchArea { clicked => { ProfilesState.add-profile(); } }
+            }
         }
+        // شريحة الإدارة عند top:560: padding 10x22.
+        Rectangle { height: 92px; }
         HorizontalLayout {
             alignment: center;
-            spacing: 36px;
-            // RTL: «إضافة ملف شخصي» أولاً (يميناً) ثم «إدارة…».
-            Text {
-                text: StringsPhase1.profiles-manage;
-                color: Theme.muted;
-                font-size: 18px;
+            Rectangle {
+                width: manage-label.preferred-width + 64px;
+                height: 42px;
+                border-radius: 21px;
+                background: Theme.chip-bg;
+                border-color: Theme.line-strong;
+                border-width: 1px;
+                manage-label := Text {
+                    text: "✎ " + StringsPhase1.profiles-manage;
+                    color: Theme.ink;
+                    font-size: 14px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
                 TouchArea { clicked => { ProfilesState.manage-profiles(); } }
-            }
-            Text {
-                text: "+ " + StringsPhase1.profile-add;
-                color: Theme.gold;
-                font-size: 18px;
-                font-weight: 700;
-                TouchArea { clicked => { ProfilesState.add-profile(); } }
             }
         }
     }
@@ -155,18 +201,17 @@ component PinKey inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
     callback clicked;
-    width: 92px;
-    height: 92px;
-    border-radius: 46px;
-    background: Theme.sea-card.with-alpha(0.9);
-    border-color: Theme.gold.with-alpha(0.28);
-    border-width: 1px;
+    width: 76px;
+    height: 76px;
+    border-radius: 38px;
+    background: Theme.sea-card2;
+    border-width: 0px;
     opacity: root.enabled ? 1 : 0.45;
     Text {
         text: root.label;
-        color: Theme.ink-strong;
-        font-size: 34px;
-        font-weight: 600;
+        color: Theme.ink;
+        font-family: "Barlow";
+        font-size: 28px;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -177,85 +222,112 @@ component PinKey inherits Rectangle {
 }
 
 export component PinPage inherits Rectangle {
-    SeaBackground { width: parent.width; height: parent.height; }
-    VerticalLayout {
-        alignment: center;
-        spacing: 26px;
-        Text {
-            text: StringsPhase1.pin-title-prefix + ProfilesState.pin-profile-name;
-            color: Theme.ink-strong;
-            font-size: 34px;
-            font-weight: 700;
-            horizontal-alignment: center;
-        }
-        // نقاط الإدخال
-        HorizontalLayout {
-            alignment: center;
-            spacing: 18px;
-            for i in ProfilesState.pin-length: Rectangle {
-                width: 20px;
-                height: 20px;
-                border-radius: 10px;
-                background: i < ProfilesState.pin-entered ? Theme.gold : transparent;
-                border-color: Theme.gold.with-alpha(0.7);
-                border-width: 2px;
-            }
-        }
-        if ProfilesState.pin-wrong: Text {
-            text: StringsPhase1.pin-wrong;
-            color: Theme.gold-light;
-            font-size: 17px;
-            horizontal-alignment: center;
-        }
-        if ProfilesState.locked-text != "": Text {
-            text: ProfilesState.locked-text;
-            color: Theme.gold-light;
-            font-size: 17px;
-            horizontal-alignment: center;
-        }
-        // لوحة 1-9 ثم 0 و⌫ كما في HTML 4.3 (الأرقام LTR).
+    SeaBackground { width: parent.width; height: parent.height; wave-start: 0.6; }
+    // تعتيم rgba(0,0,0,.5) فوق الصفحة خلف البطاقة.
+    Rectangle { background: #00000080; }
+    // بطاقة 400 عند top:70 left:440، padding 26، radius 28.
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: max(16px, root.height - 730px);
+        width: min(400px, root.width - 32px);
+        background: Theme.sea-raised;
+        border-color: Theme.line;
+        border-width: 1px;
+        border-radius: 28px;
         VerticalLayout {
-            spacing: 16px;
-            alignment: center;
-            for row in 3: HorizontalLayout {
-                alignment: center;
-                spacing: 20px;
-                for col in 3: PinKey {
-                    label: (row * 3 + col + 1);
-                    enabled: !ProfilesState.pin-busy && ProfilesState.locked-text == "";
-                    clicked => { ProfilesState.pin-digit(row * 3 + col + 1); }
-                }
-            }
+            padding: 26px;
+            spacing: 0px;
             HorizontalLayout {
                 alignment: center;
-                spacing: 20px;
-                Rectangle { width: 92px; height: 92px; }
-                PinKey {
-                    label: "0";
-                    enabled: !ProfilesState.pin-busy && ProfilesState.locked-text == "";
-                    clicked => { ProfilesState.pin-digit("0"); }
-                }
-                PinKey {
-                    label: "⌫";
-                    enabled: !ProfilesState.pin-busy;
-                    clicked => { ProfilesState.pin-backspace(); }
+                Rectangle {
+                    width: 84px;
+                    height: 84px;
+                    border-radius: 42px;
+                    background: @radial-gradient(circle, Theme.gold-light 0%, Theme.gold-deep 60%, Theme.avatar-dark 100%);
+                    border-color: #FFFFFF33;
+                    border-width: 1.5px;
                 }
             }
-        }
-        HorizontalLayout {
-            alignment: center;
-            spacing: 44px;
+            Rectangle { height: 12px; }
             Text {
-                text: StringsPhase1.pin-cancel;
-                color: Theme.muted;
-                font-size: 18px;
-                TouchArea { clicked => { ProfilesState.pin-cancel(); } }
+                text: StringsPhase1.pin-title-prefix + ProfilesState.pin-profile-name;
+                color: Theme.ink;
+                font-size: 24px;
+                horizontal-alignment: center;
             }
-            Text {
-                text: StringsPhase1.pin-forgot;
-                color: Theme.gold;
-                font-size: 18px;
-                TouchArea { clicked => { ProfilesState.pin-forgot(); } }
+            Rectangle { height: 20px; }
+            // نقاط 16 بفجوة 16؛ الممتلئة ذهبية والفارغة حد faint.
+            HorizontalLayout {
+                alignment: center;
+                spacing: 16px;
+                for i in ProfilesState.pin-length: Rectangle {
+                    width: 16px;
+                    height: 16px;
+                    border-radius: 8px;
+                    background: i < ProfilesState.pin-entered ? Theme.gold : transparent;
+                    border-color: i < ProfilesState.pin-entered ? Theme.gold : Theme.faint;
+                    border-width: 2px;
+                }
+            }
+            Rectangle { height: 20px; }
+            if ProfilesState.pin-wrong: Text {
+                text: StringsPhase1.pin-wrong;
+                color: Theme.gold-light;
+                font-size: 14px;
+                horizontal-alignment: center;
+            }
+            if ProfilesState.locked-text != "": Text {
+                text: ProfilesState.locked-text;
+                color: Theme.gold-light;
+                font-size: 14px;
+                horizontal-alignment: center;
+            }
+            // شبكة 3x76 بفجوة 14 (الأرقام LTR).
+            VerticalLayout {
+                spacing: 14px;
+                alignment: center;
+                for row in 3: HorizontalLayout {
+                    alignment: center;
+                    spacing: 14px;
+                    for col in 3: PinKey {
+                        label: (row * 3 + col + 1);
+                        enabled: !ProfilesState.pin-busy && ProfilesState.locked-text == "";
+                        clicked => { ProfilesState.pin-digit(row * 3 + col + 1); }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 14px;
+                    Rectangle { width: 76px; height: 76px; }
+                    PinKey {
+                        label: "0";
+                        enabled: !ProfilesState.pin-busy && ProfilesState.locked-text == "";
+                        clicked => { ProfilesState.pin-digit("0"); }
+                    }
+                    PinKey {
+                        label: "⌫";
+                        enabled: !ProfilesState.pin-busy;
+                        clicked => { ProfilesState.pin-backspace(); }
+                    }
+                }
+            }
+            Rectangle { height: 18px; }
+            // space-between: «نسيت» ذهبي يميناً و«إلغاء» sub يساراً.
+            HorizontalLayout {
+                spacing: 0px;
+                Text {
+                    text: StringsPhase1.pin-cancel;
+                    color: Theme.faint;
+                    font-size: 13px;
+                    TouchArea { clicked => { ProfilesState.pin-cancel(); } }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    text: StringsPhase1.pin-forgot;
+                    color: Theme.gold;
+                    font-size: 15px;
+                    TouchArea { clicked => { ProfilesState.pin-forgot(); } }
+                }
             }
         }
     }
