@@ -45,19 +45,19 @@ export global Phase1Nav {
 component NavItem inherits Rectangle {
     in property <string> glyph;
     in property <string> nav-id;
-    height: 56px;
+    height: 46px;
     border-radius: 14px;
     background: Phase1Nav.nav-id == root.nav-id
         ? Theme.gold.with-alpha(0.16) : transparent;
     if Phase1Nav.nav-id == root.nav-id: Rectangle {
-        x: parent.width - 3px; width: 3px; height: 32px;
+        x: parent.width - 3px; width: 3px; height: 22px;
         y: (parent.height - self.height) / 2;
         background: Theme.gold; border-radius: 2px;
     }
     Text {
         text: root.glyph;
         color: Phase1Nav.nav-id == root.nav-id ? Theme.gold-light : Theme.muted;
-        font-size: 24px;
+        font-size: 22px;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -158,21 +158,21 @@ export component Phase1Shell inherits Rectangle {
         border-color: Theme.gold.with-alpha(0.14);
         border-width: 1px;
         VerticalLayout {
-            padding: 10px;
-            spacing: 6px;
+            padding-top: 44px; padding-left: 15px; padding-right: 15px; padding-bottom: 16px;
+            spacing: 14px;
             alignment: start;
             // صورة الحساب: تفتح الإعدادات كما في موج.
             Rectangle {
-                height: 56px;
+                height: 34px;
                 HorizontalLayout {
                     alignment: center;
                     Rectangle {
-                        width: 44px; height: 44px; border-radius: 22px;
+                        width: 34px; height: 34px; border-radius: 17px;
                         background: Theme.gold.with-alpha(0.20);
                         border-color: Theme.gold; border-width: 1.5px;
                         Text {
                             text: "م"; color: Theme.gold-light;
-                            font-size: 20px; font-weight: 700;
+                            font-size: 16px; font-weight: 700;
                             horizontal-alignment: center;
                             vertical-alignment: center;
                         }
@@ -180,7 +180,6 @@ export component Phase1Shell inherits Rectangle {
                 }
                 TouchArea { clicked => { Phase1Nav.nav-selected("settings"); } }
             }
-            Rectangle { height: 10px; }
             NavItem { glyph: "⌂"; nav-id: "home"; }
             NavItem { glyph: "▦"; nav-id: "movies"; }
             NavItem { glyph: "▤"; nav-id: "series"; }
