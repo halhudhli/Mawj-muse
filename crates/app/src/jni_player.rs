@@ -10,7 +10,10 @@
 
 use std::sync::{Arc, Mutex};
 
-use feat_player::{Player, PlayerConfig, PlayerEvent, State};
+use feat_player::{
+    fallback_engine, start_engine, Engine, EngineSetting, ImageEnhancements,
+    Player, PlayerConfig, PlayerEvent, State,
+};
 use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
 use jni::sys::{jboolean, jdouble, jint, JNI_FALSE, JNI_TRUE};
 use jni::{JNIEnv, JavaVM};
@@ -90,6 +93,55 @@ pub fn set_speed(speed: f64) {
     if let Some(p) = PLAYER.lock().unwrap().as_ref() {
         p.set_property_double("speed", speed.clamp(0.25, 3.0));
     }
+}
+
+/// آخر مصدر واختيار محرّك، لتحويل Auto عند فشل ExoPlayer.
+static CURRENT: Mutex<Option<(String, f64, EngineSetting, Engine)>> =
+    Mutex::new(None);
+
+/// تشغيل مصدر بقاعدة موج: Auto يبدأ ExoPlayer (أو mpv إن فُعّلت
+/// تحسينات تتطلبه)، والاختيار الصريح كما هو. يعيد المحرّك البادئ.
+pub fn play_source(
+    url_or_path: &str,
+    start_seconds: f64,
+    setting: EngineSetting,
+    enh: ImageEnhancements,
+) -> Engine {
+    let engine = start_engine(setting, enh);
+    *CURRENT.lock().unwrap() =
+        Some((url_or_path.to_string(), start_seconds, setting, engine));
+    match engine {
+        Engine::ExoPlayer => play_exo(url_or_path, start_seconds),
+        Engine::LibMpv => {
+            if !load(url_or_path, start_seconds) {
+                dispatch(PlayerEvent::Error(
+                    "المشغّل غير مهيأ بعد (libmpv unavailable)".into(),
+                ));
+            }
+        }
+    }
+    engine
+}
+
+/// فشل ExoPlayer من Java: في Auto فقط يتحوّل إلى mpv لنفس
+/// المصدر والموضع؛ غير ذلك يظهر الخطأ ولا تحويل.
+fn on_exo_error(message: String) {
+    let current = CURRENT.lock().unwrap().clone();
+    if let Some((url, start, setting, engine)) = current {
+        if let Some(next) = fallback_engine(setting, engine) {
+            dispatch(PlayerEvent::Log(format!(
+                "ExoPlayer failed ({message}); Auto fallback to libmpv"
+            )));
+            *CURRENT.lock().unwrap() = Some((url.clone(), start, setting, next));
+            if !load(&url, start) {
+                dispatch(PlayerEvent::Error(
+                    "المشغّل غير مهيأ بعد (libmpv unavailable)".into(),
+                ));
+            }
+            return;
+        }
+    }
+    dispatch(PlayerEvent::Error(format!("تعذّر التشغيل: {message}")));
 }
 
 /// تشغيل عبر ExoPlayer/Media3 (Java رقيقة على السطح نفسه).
@@ -356,6 +408,16 @@ pub extern "system" fn Java_com_luxo_stream_rust_PlayerBridge_nativeStop(
     _class: JClass,
 ) {
     stop();
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_luxo_stream_rust_ExoBridge_nativeOnExoError(
+    mut env: JNIEnv,
+    _class: JClass,
+    message: JString,
+) {
+    let message = jstring_to_string(&mut env, &message);
+    on_exo_error(message);
 }
 
 #[no_mangle]

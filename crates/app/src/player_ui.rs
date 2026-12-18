@@ -90,8 +90,17 @@ fn apply(ui: &MainWindow, event: PlayerEvent) {
     }
 }
 
-static USE_EXO: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+/// اختيار المحرّك: 0=Auto (افتراضي موج) 1=ExoPlayer 2=libmpv.
+static ENGINE_IDX: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+fn engine_setting() -> feat_player::EngineSetting {
+    match ENGINE_IDX.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => feat_player::EngineSetting::ExoPlayer,
+        2 => feat_player::EngineSetting::LibMpv,
+        _ => feat_player::EngineSetting::Auto,
+    }
+}
 
 pub fn bind(ui: &MainWindow) {
     let weak = ui.as_weak();
@@ -106,21 +115,18 @@ pub fn bind(ui: &MainWindow) {
 
     let state = ui.global::<PlayerState>();
 
-    let weak = ui.as_weak();
     state.on_play_sample(move || {
         // العيّنة في filesDir/sample.mp4 (تُنسخ من الأصول عند
         // الدمج أو تُوضع يدوياً للتجربة؛ انظر README الدمج).
         jni_player::set_video_visible(true);
         let path = format!("{}/sample.mp4", jni_player::files_dir());
-        if USE_EXO.load(std::sync::atomic::Ordering::Relaxed) {
-            jni_player::play_exo(&path, 0.0);
-        } else if !jni_player::load(&path, 0.0) {
-            if let Some(ui) = weak.upgrade() {
-                ui.global::<PlayerState>().set_error_text(
-                    "المشغّل غير مهيأ بعد (libmpv unavailable)".into(),
-                );
-            }
-        }
+        let _ = &weak;
+        jni_player::play_source(
+            &path,
+            0.0,
+            engine_setting(),
+            feat_player::ImageEnhancements::default(),
+        );
     });
     state.on_pick_file(|| jni_player::open_file_picker());
     state.on_toggle_pause(|| jni_player::toggle_pause());
@@ -138,11 +144,12 @@ pub fn bind(ui: &MainWindow) {
     });
     let weak = ui.as_weak();
     state.on_toggle_engine(move || {
-        let exo = !USE_EXO.load(std::sync::atomic::Ordering::Relaxed);
-        USE_EXO.store(exo, std::sync::atomic::Ordering::Relaxed);
+        let idx = (ENGINE_IDX.load(std::sync::atomic::Ordering::Relaxed) + 1) % 3;
+        ENGINE_IDX.store(idx, std::sync::atomic::Ordering::Relaxed);
         if let Some(ui) = weak.upgrade() {
-            ui.global::<PlayerState>()
-                .set_engine_text(if exo { "ExoPlayer" } else { "mpv" }.into());
+            ui.global::<PlayerState>().set_engine_text(
+                ["Auto", "ExoPlayer", "mpv"][idx].into(),
+            );
         }
     });
     state.on_stop(|| {

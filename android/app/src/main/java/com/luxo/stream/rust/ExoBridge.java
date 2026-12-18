@@ -17,8 +17,9 @@ import java.lang.ref.WeakReference;
 
 /**
  * مشغّل ExoPlayer/Media3 على سطح الفيديو نفسه (SurfaceView).
- * Java رقيقة: تشغيل وإيقاف وتمرير فقط؛ اختيار المحرّك في Rust.
- * TODO(تحقق): قواعد اختيار موج بين mpv وExoPlayer من كود موج.
+ * Java رقيقة: تشغيل وإيقاف وتمرير فقط؛ اختيار المحرّك في Rust
+ * بقاعدة موج (Auto يبدأ هنا، وفشله يحوّل mpv — انظر
+ * feat-player/src/select.rs وبطاقة parity/verify-mawj.md §5).
  */
 public final class ExoBridge {
     private static final String TAG = "MawjPlayer";
@@ -29,6 +30,9 @@ public final class ExoBridge {
 
     private ExoBridge() {
     }
+
+    /** ينفّذها Rust: فشل ExoPlayer (تحويل Auto إلى mpv هناك). */
+    private static native void nativeOnExoError(String message);
 
     static void attach(Context context, SurfaceView surface) {
         appContext = context.getApplicationContext();
@@ -46,6 +50,11 @@ public final class ExoBridge {
                 @Override
                 public void onPlayerError(PlaybackException error) {
                     Log.e(TAG, "exo error", error);
+                    try {
+                        nativeOnExoError(String.valueOf(error.getMessage()));
+                    } catch (UnsatisfiedLinkError e) {
+                        Log.e(TAG, "nativeOnExoError unavailable", e);
+                    }
                 }
             });
         }

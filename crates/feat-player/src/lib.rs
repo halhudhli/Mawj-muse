@@ -16,9 +16,13 @@
 mod engine;
 mod ffi;
 mod options;
+mod select;
 mod watchdog;
 
 pub use engine::{Player, PlayerEvent, State};
+pub use select::{
+    fallback_engine, start_engine, Engine, EngineSetting, ImageEnhancements,
+};
 pub use ffi::init_ffmpeg_jni;
 pub use options::PlayerConfig;
 pub use watchdog::SyncSample;
