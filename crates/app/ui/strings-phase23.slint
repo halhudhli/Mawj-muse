@@ -1,0 +1,123 @@
+// نصوص المراحل 2 و3 و6 حرفياً من بطاقات cards-phase23 (01/02/05/09/10)
+// وHTML mawj-1 (1.3/1.4/1.8) وmawj-2 (2.1–2.11). ما لم يرد حرفياً
+// (نصوص أخطاء/حالات، قوالب عددية، عناوين أعمال/قنوات، نص مصدر
+// الإضافة) يمرّره Rust جاهزاً ولا يُخترع هنا. بنود [تحقق] في
+// البطاقات موسومة TODO عند مواضعها في الشاشات.
+export global StringsPhase23 {
+    // ---- صفحة العمل (بطاقة 01، HTML 1.3/1.4) ----
+    // TODO(تأكيد كود): نصوص/أيقونات أزرار المسرح وحالاتها
+    // (في المكتبة/مفضّلة/شوهد) ونص تشغيل فيلم ومسلسل بلا تالية؛
+    // الأسماء أدناه وصف HTML 1.3 حرفياً حتى التأكيد.
+    out property <string> details-download: "تنزيل";
+    out property <string> details-trailer: "المقطع الدعائي";
+    out property <string> details-watched: "تمّت المشاهدة";
+    out property <string> details-library: "المكتبة";
+    out property <string> details-companion: "✨ رفيق موج";
+    out property <string> details-add-list: "إضافة لقائمة";
+    out property <string> details-favorite: "مفضّلة";
+    out property <string> details-share: "مشاركة";
+    out property <string> details-episode-line: "خط الحلقات";
+    out property <string> details-episode-line-hint: "كل نقطة حلقة، وارتفاعها تقييمها. النقطة الذهبية أقوى حلقة في الموسم.";
+    out property <string> details-episodes: "الحلقات";
+    out property <string> details-why: "لماذا قد يعجب";
+    out property <string> details-channels: "القنوات والمنصات";
+    out property <string> details-channel-kind: "قناة / منصة";
+    out property <string> details-production: "الإنتاج والاستوديوهات";
+    out property <string> details-production-kind: "شركة إنتاج";
+    out property <string> details-cast: "طاقم العمل";
+    out property <string> details-media: "الوسائط";
+    // روابط الوسائط حرفياً (بطاقة 01 قسم 6)؛ شرائح العدّادات
+    // («الإعلانات ٢»…) قوالب عددية يركّبها Rust.
+    out property <string> media-ratings-map: "خريطة تقييم الحلقات";
+    out property <string> media-characters: "دليل الشخصيات";
+    out property <string> media-quote: "أين قيلت هذه العبارة؟";
+    out property <string> media-compare: "مقارنة مع عمل آخر";
+    out property <string> media-music: "الموسيقى";
+    out property <string> details-extra: "عرض التفاصيل";
+    out property <string> details-similar: "مقترحات مشابهة";
+    // عناوين صفوف «عرض التفاصيل» حرفياً؛ القيم من Rust.
+    out property <string> extra-status: "الحالة";
+    out property <string> extra-release: "معلومات الإصدار";
+    out property <string> extra-runtime: "مدة التشغيل";
+    out property <string> extra-age: "التصنيف العمري";
+    out property <string> extra-country: "بلد المنشأ";
+    out property <string> extra-language: "اللغة الأصلية";
+
+    // ---- المصادر (بطاقة 02، HTML 1.8) ----
+    out property <string> streams-all: "الكل";
+    out property <string> streams-extractors: "أدوات الاستخراج النشطة";
+    out property <string> streams-choice: "اختيار موج لهذا الجهاز";
+    // TODO(تأكيد كود): نص حقل تصفية المصادر («شريط البحث» إعداد)
+    // ونصوص لا مصادر/فشل إضافة/تصفية بلا نتائج — من Rust في
+    // StreamsState.state-text حتى التأكيد من strings.
+
+    // ---- المكتبة (بطاقة 05، HTML 2.4–2.7) ----
+    out property <string> library-title: "المكتبة";
+    out property <string> library-week: "هذا الأسبوع";
+    out property <string> library-week-done: "اكتمل هذا الأسبوع";
+    out property <string> library-watching: "قيد المتابعة";
+    out property <string> library-in-library: "في المكتبة";
+    out property <string> library-saved: "محفوظ";
+    out property <string> library-cloud: "سحابي";
+    out property <string> library-servers: "الخوادم";
+    out property <string> library-all-types: "كل الأنواع";
+    out property <string> library-newest: "الأحدث إضافةً";
+    out property <string> library-choose-list: "اختر القائمة";
+    out property <string> library-view-all: "عرض الكل ›";
+    out property <string> library-remove-title: "إزالة من المكتبة؟";
+    out property <string> library-remove: "إزالة";
+    out property <string> library-empty-title: "مكتبتك فارغة";
+    out property <string> library-empty-message: "ستظهر العناوين المحفوظة هنا بعد الضغط على «حفظ» في شاشة التفاصيل.";
+    // جدول المدّ
+    out property <string> tide-title: "جدول المدّ";
+    out property <string> tide-prev-week: "الأسبوع الماضي";
+    out property <string> tide-this-week: "هذا الأسبوع";
+    out property <string> tide-next-week: "الأسبوع القادم";
+    out property <string> tide-month: "عرض الشهر";
+    // TODO(تأكيد كود): أزرار إدارة القوائم/تبديل العرض/التقويم
+    // أيقونات في HTML بلا نصوص؛ التسميات أدناه وصف البطاقة
+    // لأزرار نصية مؤقتة حتى تأكيد الأيقونات/التلميحات، ونص
+    // إلغاء تأكيد الإزالة وعرض الأسبوع من شهر الجدول.
+    out property <string> library-manage-lists: "إدارة القوائم";
+    out property <string> library-toggle-view: "تبديل العرض";
+    out property <string> library-calendar: "التقويم";
+    out property <string> cancel: "إلغاء";
+
+    // ---- البحث «المنارة» (بطاقة 09، HTML 2.1–2.3) ----
+    out property <string> search-beacon: "المنارة";
+    out property <string> search-question: "عمّ يكون البحث الليلة؟";
+    out property <string> search-title: "بحث";
+    out property <string> search-placeholder: "ابحث عن أفلام ومسلسلات...";
+    out property <string> search-describe: "🔮 البحث بالوصف";
+    out property <string> search-voice: "🎙️ البحث بالصوت";
+    out property <string> search-image: "🖼️ البحث بصورة";
+    out property <string> search-recent: "عمليات البحث الأخيرة";
+    out property <string> search-discover: "استكشاف";
+    out property <string> search-view-all: "عرض الكل ›";
+    out property <string> describe-hint: "يُكتب ما يُتذكَّر من القصة أو المشهد، ويُعثر على العمل";
+    out property <string> describe-voice: "🎙️ بالصوت";
+    out property <string> describe-submit: "بحث";
+    out property <string> describe-nearest: "أقرب النتائج";
+    out property <string> describe-error: "لم يُعثر على أعمال مطابقة، يمكن تجربة وصف آخر";
+    // TODO(تأكيد كود): نص بلا نتائج/غير متصل/استعلام قصير من
+    // Rust في SearchState.state-text؛ تسميات قوائم استكشاف
+    // («النوع: مسلسلات»…) قوالب يركّبها Rust.
+
+    // ---- البث المباشر ودليل البرامج (مرحلة 6، HTML 2.8–2.11) ----
+    // لا بطاقة مرحلة 6 في cards-phase23؛ النصوص من HTML وحده
+    // وكل سلوك غير مرسوم TODO(تأكيد كود) في livetv.slint.
+    out property <string> live-title: "البث المباشر";
+    out property <string> live-last: "آخر قناة شوهدت";
+    out property <string> live-now: "الآن";
+    out property <string> live-next: "التالي";
+    out property <string> live-continue: "متابعة";
+    out property <string> live-search-placeholder: "البحث في القنوات";
+    out property <string> live-all: "كل القنوات";
+    out property <string> live-favorites: "★ المفضلة";
+    out property <string> live-channels: "القنوات";
+    out property <string> epg-title: "دليل البرامج";
+    out property <string> live-no-playlist-title: "لا توجد قائمة مضبوطة";
+    out property <string> live-no-playlist-message: "تُضاف قائمة M3U أو أكثر من الإعدادات > التكاملات > البث المباشر لتظهر القنوات هنا.";
+    // «يُعرض الآن · متبقٍ ٢٩ د» قالب يركّبه Rust (العدد) في
+    // EpgProgramme.now-text؛ و«التصنيفات: كوريا» في category-label.
+}
