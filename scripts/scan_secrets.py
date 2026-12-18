@@ -9,16 +9,14 @@ PATTERNS = [
     re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),
     re.compile(r"-----BEGIN (RSA |EC )?PRIVATE KEY-----"),
     re.compile(r"https://[^/@\s]+:[^/@\s]+@"),
-    re.compile(r"(?i)(api[_-]?key|secret|token|password)\s*[:=]\s*['\"][^'\"]{8,}['\"]"),
+    re.compile(r"(?i)(api[_-]?key|secret|token|password)\s*[:=]\s*['\"](?!\$)[^'\"]{8,}['\"]"),
 ]
 SKIP_DIRS = {".git", "target", "build", "dist"}
 SKIP_FILES = {"scan_secrets.py"}
-# استثناء ضيق موثق واحد: مفتاح التوقيع الثابت منشور عمداً في المستودع
-# العام على نمط موج الحالي (لا أداة لضبط GitHub Secrets حالياً)،
-# وكلمة مروره قيمة موثقة غير سرية في ci/versions.conf. المخاطرة
-# والتخفيف في parity/build-ci.md. لا استثناء لأي سر آخر.
-SKIP_PATHS = {"ci/signing/mawj-rust.keystore.b64"}
-ALLOWED_LITERALS = ["mawj-rust-fixed-keystore"]
+# لا استثناءات: مفتاح التوقيع في GitHub Secrets فقط منذ
+# 2026-12-18، وقيم البيئة ($VAR) ليست أسراراً مكتوبة.
+SKIP_PATHS = set()
+ALLOWED_LITERALS = []
 
 bad = []
 for path in pathlib.Path(".").rglob("*"):
