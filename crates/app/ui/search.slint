@@ -1,0 +1,359 @@
+// البحث «المنارة» ونتائجه (مرحلة 3، بطاقة 09، HTML 2.1–2.3):
+// قبل الكتابة المنارة والسؤال والحقل وطرق إضافية و«عمليات البحث
+// الأخيرة» و«استكشاف»؛ بعدها العنوان «بحث» وصفوف حسب كل كتالوج.
+// نافذة «البحث بالوصف» فوق البحث (تنفيذها Gemini مرحلة 8).
+import { Theme } from "theme.slint";
+import { StringsPhase23 } from "strings-phase23.slint";
+import {
+    PosterItem, CatalogRow, SeaBackground, SectionHeader, Chip,
+    GhostButton, GoldButton, RtlRow, PosterCard
+} from "common.slint";
+import { PosterGrid } from "library.slint";
+
+export struct DescribeItem {
+    item: PosterItem,
+    match-text: string,  // «96% تطابق» قالب عند Rust
+}
+
+export global SearchState {
+    in-out property <string> query;
+    in property <bool> show-recent: true;  // إعداد «عمليات البحث الأخيرة»
+    in property <[string]> recent;
+    // استكشاف: تسميات القوائم قوالب عند Rust
+    // («النوع: مسلسلات»/«الكتالوج: Cinemeta · مسلسلات»/«جميع التصنيفات»).
+    in property <string> discover-type-label;
+    in property <string> discover-catalog-label;
+    in property <string> discover-genre-label;
+    in property <[PosterItem]> discover-items;
+    in property <int> discover-columns: 7; // حسب العرض عند Rust
+    // النتائج: صف لكل كتالوج («Cinemeta - مسلسلات») تصل تباعاً.
+    in property <[CatalogRow]> result-rows;
+    in property <bool> loading: false;
+    in property <string> state-text: "";   // بلا نتائج/خطأ من Rust
+    // البحث بالوصف
+    in property <bool> describe-open: false;
+    in-out property <string> describe-text;
+    in property <[DescribeItem]> describe-results;
+    in property <string> describe-state-text: ""; // أو describe-error
+    in property <bool> describe-busy: false;
+    // TODO(تأكيد كود): debounce والحد الأدنى للأحرف وإلغاء
+    // الطلبات، قواعد سجل البحث (حدّ/حذف الكل/حفظ عند الضغط أم
+    // الكتابة)، كتالوجات استكشاف الافتراضية وترقيمها، نصوص
+    // الحالات حرفياً، لوحة المفاتيح والتركيز عند الفتح، محرك
+    // البحث بالصوت ولغته، والتطبيع العربي وموضعه.
+
+    callback query-edited(string);
+    callback query-accepted(string);
+    callback describe-opened();
+    callback voice-search();
+    callback image-search();
+    callback recent-opened(string);
+    callback recent-deleted(string);
+    callback discover-type();
+    callback discover-catalog();
+    callback discover-genre();
+    callback poster-opened(string);
+    callback row-view-all(string);
+    callback describe-closed();
+    callback describe-voice();
+    callback describe-submitted(string);
+}
+
+component MethodChip inherits Chip {
+    height: 52px;
+    width: 250px;
+}
+
+export component SearchPage inherits Rectangle {
+    SeaBackground { width: parent.width; height: parent.height; }
+    property <bool> searching: SearchState.query != "";
+
+    Flickable {
+        width: parent.width;
+        height: parent.height;
+        content-width: self.width;
+        content-height: content.preferred-height;
+        content := VerticalLayout {
+            width: root.width;
+            padding: 36px;
+            spacing: 22px;
+
+            Text {
+                text: StringsPhase23.search-beacon;
+                color: Theme.gold;
+                font-size: 22px;
+                font-weight: 800;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: root.searching
+                    ? StringsPhase23.search-title
+                    : StringsPhase23.search-question;
+                color: Theme.ink-strong;
+                font-size: 44px;
+                font-weight: 800;
+                horizontal-alignment: center;
+            }
+
+            // حقل المنارة: عرض أقصى 920، زوايا 32، إطار ذهبي شفاف.
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: min(920px, root.width - 72px);
+                    height: 72px;
+                    border-radius: 32px;
+                    background: Theme.sea-card.with-alpha(0.92);
+                    border-color: field-input.has-focus
+                        ? Theme.gold : Theme.gold.with-alpha(0.45);
+                    border-width: 1px;
+                    if SearchState.query == "": Text {
+                        x: 28px;
+                        width: parent.width - 56px;
+                        text: StringsPhase23.search-placeholder;
+                        color: Theme.faint;
+                        font-size: 19px;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                    }
+                    field-input := TextInput {
+                        x: 28px;
+                        width: parent.width - 56px;
+                        height: parent.height;
+                        text <=> SearchState.query;
+                        color: Theme.ink;
+                        font-size: 20px;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                        edited => { SearchState.query-edited(SearchState.query); }
+                        accepted => { SearchState.query-accepted(SearchState.query); }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 14px;
+                alignment: center;
+                // RTL: الوصف أقصى اليمين؛ يُعكس الترتيب يدوياً.
+                MethodChip {
+                    label: StringsPhase23.search-image;
+                    clicked => { SearchState.image-search(); }
+                }
+                MethodChip {
+                    label: StringsPhase23.search-voice;
+                    clicked => { SearchState.voice-search(); }
+                }
+                MethodChip {
+                    label: StringsPhase23.search-describe;
+                    clicked => { SearchState.describe-opened(); }
+                }
+            }
+
+            if SearchState.state-text != "": Text {
+                text: SearchState.state-text;
+                color: Theme.muted;
+                font-size: 17px;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+
+            // ---- قبل الكتابة ----
+            if !root.searching && SearchState.show-recent
+                && SearchState.recent.length > 0: VerticalLayout {
+                spacing: 8px;
+                SectionHeader { title: StringsPhase23.search-recent; }
+                for entry in SearchState.recent: Rectangle {
+                    height: 56px;
+                    border-radius: 14px;
+                    background: Theme.sea-card.with-alpha(0.85);
+                    HorizontalLayout {
+                        padding-left: 18px;
+                        padding-right: 18px;
+                        spacing: 14px;
+                        Text {
+                            width: 44px;
+                            text: "✕";
+                            color: Theme.faint;
+                            font-size: 18px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            TouchArea {
+                                clicked => { SearchState.recent-deleted(entry); }
+                            }
+                        }
+                        Text {
+                            text: entry;
+                            color: Theme.ink;
+                            font-size: 17px;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            TouchArea {
+                                clicked => { SearchState.recent-opened(entry); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if !root.searching: VerticalLayout {
+                spacing: 14px;
+                SectionHeader { title: StringsPhase23.search-discover; }
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: end;
+                    GhostButton {
+                        label: SearchState.discover-genre-label;
+                        width: 240px;
+                        clicked => { SearchState.discover-genre(); }
+                    }
+                    GhostButton {
+                        label: SearchState.discover-catalog-label;
+                        width: 360px;
+                        clicked => { SearchState.discover-catalog(); }
+                    }
+                    GhostButton {
+                        label: SearchState.discover-type-label;
+                        width: 240px;
+                        clicked => { SearchState.discover-type(); }
+                    }
+                }
+                PosterGrid {
+                    items: SearchState.discover-items;
+                    columns: SearchState.discover-columns;
+                    opened(id) => { SearchState.poster-opened(id); }
+                }
+            }
+
+            // ---- النتائج: صفوف كتالوج ----
+            if root.searching: VerticalLayout {
+                spacing: 26px;
+                for row in SearchState.result-rows: VerticalLayout {
+                    spacing: 10px;
+                    SectionHeader {
+                        title: row.title;
+                        action-label: row.show-view-all
+                            ? StringsPhase23.search-view-all : "";
+                        action-clicked => { SearchState.row-view-all(row.id); }
+                    }
+                    RtlRow {
+                        height: 140px * 1.5 + 44px;
+                        row-content-width: row.items.length * 156px - 16px;
+                        for item[i] in row.items: PosterCard {
+                            item: item;
+                            x: parent.content-width - (i + 1) * 140px - i * 16px;
+                            clicked(id) => { SearchState.poster-opened(id); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- نافذة البحث بالوصف ----
+    if SearchState.describe-open: Rectangle {
+        background: Theme.sea.with-alpha(0.72);
+        TouchArea { clicked => { SearchState.describe-closed(); } }
+        Rectangle {
+            x: (parent.width - min(980px, parent.width - 80px)) / 2;
+            y: 70px;
+            width: min(980px, parent.width - 80px);
+            height: parent.height - 140px;
+            border-radius: 24px;
+            background: Theme.sea-raised;
+            border-color: Theme.gold.with-alpha(0.35);
+            border-width: 1px;
+            Flickable {
+                width: parent.width;
+                height: parent.height;
+                content-width: self.width;
+                content-height: describe-content.preferred-height;
+                describe-content := VerticalLayout {
+                    width: parent.width;
+                    padding: 30px;
+                    spacing: 16px;
+                    Text {
+                        text: StringsPhase23.search-describe;
+                        color: Theme.ink-strong;
+                        font-size: 30px;
+                        font-weight: 800;
+                        horizontal-alignment: right;
+                    }
+                    Text {
+                        text: StringsPhase23.describe-hint;
+                        color: Theme.muted;
+                        font-size: 16px;
+                        horizontal-alignment: right;
+                        wrap: word-wrap;
+                    }
+                    Rectangle {
+                        height: 110px;
+                        border-radius: 18px;
+                        background: Theme.sea-card;
+                        border-color: describe-input.has-focus
+                            ? Theme.gold : Theme.gold.with-alpha(0.45);
+                        border-width: 1px;
+                        describe-input := TextInput {
+                            x: 20px;
+                            y: 14px;
+                            width: parent.width - 40px;
+                            height: parent.height - 28px;
+                            text <=> SearchState.describe-text;
+                            color: Theme.ink;
+                            font-size: 18px;
+                            horizontal-alignment: right;
+                            wrap: word-wrap;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 14px;
+                        alignment: end;
+                        GhostButton {
+                            label: StringsPhase23.describe-voice;
+                            width: 190px;
+                            clicked => { SearchState.describe-voice(); }
+                        }
+                        GoldButton {
+                            label: StringsPhase23.describe-submit;
+                            width: 200px;
+                            busy: SearchState.describe-busy;
+                            clicked => {
+                                SearchState.describe-submitted(SearchState.describe-text);
+                            }
+                        }
+                    }
+                    if SearchState.describe-state-text != "": Text {
+                        text: SearchState.describe-state-text;
+                        color: Theme.gold-light;
+                        font-size: 16px;
+                        horizontal-alignment: right;
+                        wrap: word-wrap;
+                    }
+                    if SearchState.describe-results.length > 0: VerticalLayout {
+                        spacing: 12px;
+                        SectionHeader { title: StringsPhase23.describe-nearest; }
+                        RtlRow {
+                            height: 140px * 1.5 + 84px;
+                            row-content-width: SearchState.describe-results.length * 156px - 16px;
+                            for result[i] in SearchState.describe-results: VerticalLayout {
+                                width: 140px;
+                                x: parent.content-width - (i + 1) * 140px - i * 16px;
+                                spacing: 4px;
+                                PosterCard {
+                                    item: result.item;
+                                    clicked(id) => { SearchState.poster-opened(id); }
+                                }
+                                Text {
+                                    text: result.match-text;
+                                    color: Theme.gold;
+                                    font-size: 15px;
+                                    font-weight: 700;
+                                    horizontal-alignment: right;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
