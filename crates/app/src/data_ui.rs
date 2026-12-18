@@ -2512,7 +2512,9 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
         let weak2 = ui.as_weak();
         ui.global::<SettingsState>().on_open_page(move |target: SharedString| {
             if let Some(ui) = weak2.upgrade() {
-                if target.as_str() == "lists" {
+                if target.as_str() == "Taste" {
+                    ui.global::<Phase1Nav>().set_screen(Phase1Screen::Taste);
+                } else if target.as_str() == "lists" {
                     ui.global::<Phase1Nav>().set_screen(Phase1Screen::Library);
                 } else if let Some(page) = page_id_from_name(target.as_str()) {
                     open_settings_page(&ui, &dir2, page);

@@ -19,6 +19,8 @@ import { InputDialog } from "inputs.slint";
 export { InputDialogState } from "inputs.slint";
 import { PartyPage } from "party.slint";
 import { CompanionSheet, PersonPage, CompanyPage } from "person.slint";
+import { ProfileEditPage, TastePage, YearPage, JournalPage, RemotePage } from "taste.slint";
+export { ProfileEditState, TasteState, YearState, JournalState, RemoteState, BadgeItem, StatItem, JournalItem } from "taste.slint";
 export { CompanionState, PersonState, CompanyState, DnaItem, EraItem } from "person.slint";
 
 export { AuthState } from "auth.slint";
@@ -30,7 +32,7 @@ export {
     IslandCard, CountdownItem, ProfileItem, AddonItem
 } from "common.slint";
 
-export enum Phase1Screen { auth, profiles, pin, home, addons, details, streams, library, search, livetv, settings, party, person, company }
+export enum Phase1Screen { auth, profiles, pin, home, addons, details, streams, library, search, livetv, settings, party, person, company, profile-edit, taste, year, journal, remote }
 
 export global Phase1Nav {
     in-out property <Phase1Screen> screen: Phase1Screen.auth;
@@ -128,6 +130,21 @@ export component Phase1Shell inherits Rectangle {
         x: 0; y: 0; width: parent.width; height: parent.height;
     }
     if Phase1Nav.screen == Phase1Screen.company: CompanyPage {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+    }
+    if Phase1Nav.screen == Phase1Screen.profile-edit: ProfileEditPage {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+    }
+    if Phase1Nav.screen == Phase1Screen.taste: TastePage {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+    }
+    if Phase1Nav.screen == Phase1Screen.year: YearPage {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+    }
+    if Phase1Nav.screen == Phase1Screen.journal: JournalPage {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+    }
+    if Phase1Nav.screen == Phase1Screen.remote: RemotePage {
         x: 0; y: 0; width: parent.width; height: parent.height;
     }
 
