@@ -58,7 +58,8 @@
 - الخوادم الوسائطية (`B/core/sync/MediaServerSync.kt`): `sync_pull_media_servers {p_profile_id}` → `{servers_json:[…]}`؛ دفع بـ`{p_profile_id, p_servers}`.
 - مصدر التقدم قابل للتبديل (Nuvio Sync افتراضياً، أو Trakt/Simkl كمزوّدَي تقدم/مشاهَد/مكتبة/تقييم) — `B/features/watchprogress/WatchProgressSourceCoordinator.kt`، `B/core/tracking/TrackingProviderBootstrap.kt`.
 
-**غير مؤكد:** قيمة `p_platform` الحرفية (`MOBILE_SYNC_PLATFORM`/`HOME_CATALOG_SHARED_SYNC_PLATFORM` لم تُقرأ قيمتاهما)، نهاية مزامنة الإضافات البرمجية (التنفيذ الفعلي في مصدر flavor غير مقروء؛ الواجهة `B/features/plugins/PluginRepository.kt` فيها `pullFromServer(profileId)` فقط)، وبنية `p_collections_json`/`servers_json` الداخلية بالتفصيل.
+**حُسمت لاحقاً:** `MOBILE_SYNC_PLATFORM = "mobile"` و`HOME_CATALOG_SHARED_SYNC_PLATFORM = "home_catalog_shared"` حرفياً في `B/core/sync/SyncPlatform.kt`.
+**غير مؤكد بعد:** نهاية مزامنة الإضافات البرمجية (التنفيذ الفعلي في مصدر flavor غير مقروء؛ الواجهة `B/features/plugins/PluginRepository.kt` فيها `pullFromServer(profileId)` فقط)، وبنية `p_collections_json`/`servers_json` الداخلية بالتفصيل.
 
 ---
 

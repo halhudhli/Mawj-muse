@@ -16,7 +16,8 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{
     AddonItem, AddonsState, AuthState, CatalogRow, CastItem, ChannelItem,
-    ContinueItem, DetailsState, EpisodeItem, ExtraRow, HomeState, HubEntryItem,
+    ContinueItem, DetailsState, EpisodeItem, ExtraRow, HeroItem, HomeState,
+    HubEntryItem,
     LibraryState, LiveTvState, MainWindow, ModeItem, PartyState, Phase1Nav,
     Phase1Screen,
     PosterItem, SearchState, SettingsState, SourceGroup, SourceItem,
@@ -155,6 +156,32 @@ fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) 
         if let Some(ui) = weak.upgrade() {
             let home = ui.global::<HomeState>();
             home.set_loading(false);
+            // Hero: حتى 8 عناصر من صفوف الكتالوج بلا تكرار.
+            let mut seen: Vec<String> = Vec::new();
+            let mut hero: Vec<HeroItem> = Vec::new();
+            for (_, _, items) in &rows {
+                for (id, _type, title, rating, year) in items {
+                    if hero.len() >= 8 || seen.contains(id) {
+                        continue;
+                    }
+                    seen.push(id.clone());
+                    hero.push(HeroItem {
+                        id: id.clone().into(),
+                        title: title.clone().into(),
+                        kicker_text: "".into(),
+                        meta_text: [rating.clone(), year.clone()]
+                            .into_iter()
+                            .filter(|t| !t.is_empty())
+                            .collect::<Vec<_>>()
+                            .join(" · ")
+                            .into(),
+                        overview: "".into(),
+                        backdrop: Default::default(),
+                    });
+                }
+            }
+            home.set_show_hero(!hero.is_empty());
+            home.set_hero_items(ModelRc::new(VecModel::from(hero)));
             let rows: Vec<CatalogRow> = rows
                 .into_iter()
                 .map(|(id, title, items)| CatalogRow {
