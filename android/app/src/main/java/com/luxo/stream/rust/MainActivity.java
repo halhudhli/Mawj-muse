@@ -29,6 +29,9 @@ public class MainActivity extends NativeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         ExitReader.writeDiagnostics(this);
+        // سياق الحفظ الآمن (Keystore) قبل تحميل مكتبة Rust حتى
+        // تجده جاهزاً عند أول قراءة مفتاح/رابط بث.
+        SecureStore.attach(getApplicationContext());
         super.onCreate(savedInstanceState);
 
         // خلفية نافذة شفافة حتى لا تحجب سطح الفيديو خلفها.

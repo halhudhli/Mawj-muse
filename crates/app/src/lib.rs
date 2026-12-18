@@ -6,6 +6,7 @@ mod data_ui;
 mod images;
 mod jni_player;
 mod player_ui;
+mod secrets;
 
 slint::include_modules!();
 
@@ -30,6 +31,7 @@ fn build_info_text(diag: &core_store::Diagnostics) -> String {
 
 fn run(diag: core_store::Diagnostics, data_dir: std::path::PathBuf) -> Result<(), slint::PlatformError> {
     let ui = MainWindow::new()?;
+    secrets::init(data_dir.clone());
     player_ui::bind(&ui);
     auth_ui::bind(&ui, data_dir.clone());
     data_ui::bind(&ui, data_dir);

@@ -19,10 +19,10 @@ use crate::images::{load_images, ImageRequest, PixelBuffer};
 use crate::{
     AddonItem, AddonsState, AuthState, CatalogRow, CastItem, ChannelItem,
     ContinueItem, DetailsState, EpisodeItem, ExtraRow, HeroItem, HomeState,
-    HubEntryItem,
+    HubEntryItem, InputDialogState,
     LibraryState, LiveTvState, MainWindow, ModeItem, PartyState, Phase1Nav,
     Phase1Screen,
-    PosterItem, SearchState, SettingsState, SourceGroup, SourceItem,
+    PosterItem, SearchState, SettingRowItem, SettingsState, SourceGroup, SourceItem,
     StreamsState, SwitchItem,
 };
 
@@ -729,20 +729,119 @@ fn run_search(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, query
     });
 }
 
-/// بث مباشر: قائمة M3U من رابط محفوظ محلياً (livetv-url.txt)
-/// إن وُجد؛ القنوات تُفتح بالمشغّل نفسه.
+/// رابط صالح للإدخال: http أو https فقط، بلا مسافات داخلية.
+fn valid_http_url(url: &str) -> bool {
+    (url.starts_with("http://") || url.starts_with("https://"))
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control())
+        && url.len() > "https://".len()
+}
+
+/// فك ترميز مئوي لقيمة استعلام (بيانات Xtream)؛ `+` يبقى كما
+/// هو لأن كلمات المرور قد تحمله حرفياً.
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
+            if let Ok(byte) = u8::from_str_radix(hex, 16) {
+                out.push(byte);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn query_param(url: &str, key: &str) -> Option<String> {
+    let query = url.split_once('?')?.1.split('#').next()?;
+    query.split('&').find_map(|pair| {
+        let (name, value) = pair.split_once('=')?;
+        (name == key).then(|| percent_decode(value))
+    })
+}
+
+/// قاعدة الخادم (مخطط + مضيف + منفذ) من رابط كامل.
+fn url_base(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    let authority = rest.split('/').next()?;
+    if authority.is_empty() {
+        return None;
+    }
+    Some(format!("{scheme}://{authority}"))
+}
+
+/// رابط الجلب الفعلي من المدخل: M3U كما هو، وXtream بصيغة
+/// player_api أو قاعدة مع بيانات اعتماد يُحوَّل إلى get.php
+/// (m3u_plus) عبر core-livetv. لا يُسجَّل الرابط أبداً.
+fn livetv_fetch_url(url: &str) -> String {
+    let lower = url.to_ascii_lowercase();
+    if lower.contains("get.php") {
+        return url.to_owned();
+    }
+    if let (Some(username), Some(password), Some(base)) = (
+        query_param(url, "username"),
+        query_param(url, "password"),
+        url_base(url),
+    ) {
+        if !username.is_empty() && !password.is_empty() {
+            return core_livetv::XtreamCredentials::new(&base, &username, &password)
+                .full_m3u_url("ts");
+        }
+    }
+    url.to_owned()
+}
+
+/// بث مباشر: قائمة M3U/Xtream من رابط محفوظ آمناً
+/// (secrets.rs ← AndroidKeyStore)؛ القنوات تُفتح بالمشغّل
+/// نفسه. ملف livetv-url.txt القديم يُرحَّل إلى الحفظ الآمن
+/// ثم يُحذف، وإن تعذّر الترحيل يُستخدم هذه المرة ويبقى.
+/// الجلب بلا كاش قرص عمداً: جسم القائمة قد يحمل بيانات
+/// اعتماد في روابط القنوات فلا يُكتب نصاً صريحاً.
 fn load_livetv(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
+    let weak_loading = weak.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ui) = weak_loading.upgrade() {
+            ui.global::<LiveTvState>().set_loading(true);
+        }
+    });
     std::thread::spawn(move || {
-        let url = std::fs::read_to_string(dir.join("livetv-url.txt"))
-            .map(|t| t.trim().to_owned()).unwrap_or_default();
+        let legacy_path = dir.join("livetv-url.txt");
+        // تهيئة المشغّل (ومعها JavaVM) غير متزامنة بعد حزمة
+        // CA؛ الانتظار هنا على خيط خلفي لا على خيط الواجهة.
+        let mut url = crate::secrets::get_blocking(
+            crate::secrets::names::LIVETV_URL,
+            std::time::Duration::from_secs(15),
+        )
+        .unwrap_or_default();
+        if url.is_empty() {
+            if let Ok(text) = std::fs::read_to_string(&legacy_path) {
+                let legacy = text.trim().to_owned();
+                if !legacy.is_empty() {
+                    if crate::secrets::set(crate::secrets::names::LIVETV_URL, &legacy)
+                        .is_ok()
+                    {
+                        let _ = std::fs::remove_file(&legacy_path);
+                    }
+                    url = legacy;
+                }
+            }
+        } else {
+            // نسخة صريحة قديمة بجانب محفوظة آمنة: تُحذف.
+            let _ = std::fs::remove_file(&legacy_path);
+        }
         let mut channels: Vec<(String, String, String)> = Vec::new();
         let mut urls: Vec<(String, String)> = Vec::new();
         let mut state_text = String::new();
         if url.is_empty() {
             state_text = "لا توجد قائمة بث محفوظة بعد.".into();
         } else {
-            match core_net::get_cached(&dir, &url, 3600) {
-                Ok((body, _)) => {
+            match core_net::get_text(&livetv_fetch_url(&url)) {
+                Ok(body) => {
                     let playlist = core_livetv::parse_m3u(&body);
                     for (i, ch) in playlist.channels.iter().take(500).enumerate() {
                         let id = format!("ch{i}");
@@ -754,6 +853,7 @@ fn load_livetv(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
                         state_text = "القائمة فارغة أو غير صالحة.".into();
                     }
                 }
+                // لا تفاصيل خطأ الشبكة: قد تحمل الرابط باعتماده.
                 Err(_) => state_text = "تعذّر تحميل قائمة البث.".into(),
             }
         }
@@ -761,11 +861,19 @@ fn load_livetv(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
             let mut store = shared.lock().unwrap();
             store.channel_urls = urls.into_iter().collect();
         }
+        let has_saved = !url.is_empty();
+        let masked = if has_saved {
+            crate::secrets::mask_value(&url)
+        } else {
+            String::new()
+        };
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = weak.upgrade() {
                 let s = ui.global::<LiveTvState>();
                 s.set_loading(false);
                 s.set_has_playlist(!channels.is_empty());
+                s.set_has_saved_url(has_saved);
+                s.set_saved_url_masked(masked.into());
                 s.set_state_text(state_text.into());
                 let channels: Vec<ChannelItem> = channels.into_iter()
                     .map(|(id, name, category)| ChannelItem {
@@ -780,6 +888,25 @@ fn load_livetv(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
             }
         });
     });
+}
+
+/// تحديث حالة الرابط المحفوظ في شاشة البث (تقنيع فقط).
+fn refresh_livetv_saved_ui(ui: &MainWindow) {
+    let masked = crate::secrets::masked(crate::secrets::names::LIVETV_URL);
+    let state = ui.global::<LiveTvState>();
+    state.set_has_saved_url(masked.is_some());
+    state.set_saved_url_masked(masked.unwrap_or_default().into());
+}
+
+/// إفراغ قنوات البث من الواجهة والذاكرة بعد حذف الرابط.
+fn clear_livetv_ui(ui: &MainWindow, shared: &Shared) {
+    shared.lock().unwrap().channel_urls.clear();
+    let state = ui.global::<LiveTvState>();
+    state.set_channels(ModelRc::new(VecModel::from(Vec::<ChannelItem>::new())));
+    state.set_has_playlist(false);
+    state.set_has_saved_url(false);
+    state.set_saved_url_masked("".into());
+    state.set_url_input("".into());
 }
 
 /// ملء مدخل الإعدادات ومفاتيح موج من core-settings، والحفظ
@@ -822,6 +949,344 @@ fn refresh_settings_ui(ui: &MainWindow, dir: &PathBuf) {
         }).collect::<Vec<_>>())));
 }
 
+
+// ---------- صفحات الإعدادات وحوار الإدخال الآمن ----------
+
+/// الصفحة الفرعية المفتوحة حالياً لتحديث صفوفها بعد حفظ.
+static CURRENT_SETTINGS_PAGE: Mutex<Option<core_settings::PageId>> = Mutex::new(None);
+
+fn page_id_from_name(name: &str) -> Option<core_settings::PageId> {
+    use core_settings::PageId::*;
+    Some(match name {
+        "Appearance" => Appearance,
+        "Homescreen" => Homescreen,
+        "Meta" => Meta,
+        "ContinueWatching" => ContinueWatching,
+        "PosterStyle" => PosterStyle,
+        "Streams" => Streams,
+        "ContentDiscovery" => ContentDiscovery,
+        "Addons" => Addons,
+        "Plugins" => Plugins,
+        "Playback" => Playback,
+        "Integrations" => Integrations,
+        "Debrid" => Debrid,
+        "LiveTv" => LiveTv,
+        "Tmdb" => Tmdb,
+        "MdbList" => MdbList,
+        "Omdb" => Omdb,
+        "Tracking" => Tracking,
+        "Switches" => Switches,
+        "Fonts" => Fonts,
+        "Splash" => Splash,
+        "Notifications" => Notifications,
+        "Downloads" => Downloads,
+        "Account" => Account,
+        "Advanced" => Advanced,
+        "Updates" => Updates,
+        "About" => About,
+        "Taste" => Taste,
+        _ => return None,
+    })
+}
+
+/// بناء صفوف صفحة إعدادات: أقسام (kind=0) ثم صفوفها. قيم
+/// الإدخال النصي تُعرض مقنّعة من الحفظ الآمن أو «غير مضبوط»؛
+/// القيمة نفسها لا تصل الواجهة.
+fn build_setting_rows(
+    dir: &PathBuf,
+    def: &core_settings::PageDef,
+) -> Vec<SettingRowItem> {
+    use core_settings::{SettingKind, Value};
+    let store = core_settings::SettingsStore::load_from(&dir.join("settings.json"))
+        .unwrap_or_default();
+    let mut rows: Vec<SettingRowItem> = Vec::new();
+    let mut last_section = "";
+    for row in def.rows {
+        if row.section != last_section {
+            last_section = row.section;
+            rows.push(SettingRowItem {
+                id: format!("section:{}", row.section).into(),
+                title: row.section.into(),
+                description: "".into(),
+                kind: 0,
+                value_text: "".into(),
+                on: false,
+                known: true,
+                enabled: true,
+            });
+        }
+        let (kind, value_text, on, known) = match row.kind {
+            SettingKind::Toggle => {
+                let effective = store.effective_bool(row.id);
+                (1, String::new(), effective.unwrap_or(false), effective.is_some())
+            }
+            SettingKind::Choice => {
+                let value = match store.effective(row.id) {
+                    Some(Value::Text(text)) => text,
+                    _ => row.example.unwrap_or_default().to_owned(),
+                };
+                (2, value, false, true)
+            }
+            SettingKind::Navigation => {
+                (3, row.example.unwrap_or_default().to_owned(), false, true)
+            }
+            SettingKind::Action => {
+                (4, row.example.unwrap_or_default().to_owned(), false, true)
+            }
+            SettingKind::TextInput => {
+                // قبل جاهزية Keystore لا يُدّعى الغياب.
+                let value = if !crate::secrets::available() {
+                    "جارٍ التهيئة".to_owned()
+                } else {
+                    crate::secrets::masked(row.id)
+                        .unwrap_or_else(|| "غير مضبوط".to_owned())
+                };
+                (5, value, false, true)
+            }
+            SettingKind::Info => {
+                (6, row.example.unwrap_or_default().to_owned(), false, true)
+            }
+            SettingKind::Number => {
+                let value = match store.effective(row.id) {
+                    Some(Value::Int(number)) => number.to_string(),
+                    _ => row.example.unwrap_or_default().to_owned(),
+                };
+                (7, value, false, true)
+            }
+        };
+        rows.push(SettingRowItem {
+            id: row.id.into(),
+            title: row.title.into(),
+            description: row.description.into(),
+            kind,
+            value_text: value_text.into(),
+            on,
+            known,
+            enabled: true,
+        });
+    }
+    rows
+}
+
+/// فتح صفحة إعدادات فرعية فوق المدخل وملء صفوفها.
+fn open_settings_page(ui: &MainWindow, dir: &PathBuf, page: core_settings::PageId) {
+    let state = ui.global::<SettingsState>();
+    state.set_error_text("".into());
+    if page == core_settings::PageId::Switches {
+        *CURRENT_SETTINGS_PAGE.lock().unwrap() = None;
+        state.set_subpage_open(false);
+        state.set_switches_open(true);
+        refresh_settings_ui(ui, dir);
+        return;
+    }
+    let Some(def) = core_settings::page(page) else {
+        // «ذوقي» بلا صفحة في الكتالوج بعد؛ يُصرَّح ولا يُخترع.
+        *CURRENT_SETTINGS_PAGE.lock().unwrap() = None;
+        state.set_page_title("ذوقي".into());
+        state.set_rows(ModelRc::new(VecModel::from(Vec::<SettingRowItem>::new())));
+        state.set_error_text("لم تُبنَ هذه الصفحة بعد.".into());
+        state.set_switches_open(false);
+        state.set_subpage_open(true);
+        return;
+    };
+    *CURRENT_SETTINGS_PAGE.lock().unwrap() = Some(page);
+    state.set_page_title(def.title.into());
+    state.set_rows(ModelRc::new(VecModel::from(build_setting_rows(dir, def))));
+    state.set_switches_open(false);
+    state.set_subpage_open(true);
+}
+
+/// إعادة بناء صفوف الصفحة المفتوحة بعد حفظ/حذف/تبديل.
+fn refresh_current_settings_page(ui: &MainWindow, dir: &PathBuf) {
+    let current = *CURRENT_SETTINGS_PAGE.lock().unwrap();
+    if let Some(page) = current {
+        if let Some(def) = core_settings::page(page) {
+            ui.global::<SettingsState>()
+                .set_rows(ModelRc::new(VecModel::from(build_setting_rows(dir, def))));
+        }
+    }
+}
+
+/// هدف حوار الإدخال المفتوح؛ القيمة نفسها لا تُحفظ هنا.
+/// العنوان والوصف محفوظان لإعادة فتح الحوار عند الحاجة.
+#[derive(Clone)]
+#[allow(dead_code)]
+enum InputTarget {
+    /// سر بالاسم (مفتاح خدمة أو رابط بث أو نص حساس).
+    Secret {
+        name: &'static str,
+        title: String,
+        description: String,
+        placeholder: &'static str,
+        can_test: bool,
+    },
+    /// رقم عادي في settings.json (ليس سراً).
+    Number { row_id: &'static str, title: String },
+}
+
+static INPUT_TARGET: Mutex<Option<InputTarget>> = Mutex::new(None);
+
+fn input_placeholder(name: &str) -> &'static str {
+    match name {
+        "livetv.url" => "https://…/get.php?username=…&password=…",
+        "livetv.epg_urls" => "https://…/guide.xml",
+        "gemini.api_key" => "الصق المفتاح هنا",
+        "poster.custom_source" => "https://example.com/poster?id={id}",
+        "addons.install_url" => "https://…/manifest.json",
+        _ => "الصق القيمة هنا",
+    }
+}
+
+/// فتح حوار إدخال لسر: تقنيع المحفوظ فقط وحقل فارغ لقيمة
+/// جديدة؛ لا تُعاد القيمة المحفوظة إلى الواجهة أبداً.
+fn open_secret_dialog(
+    ui: &MainWindow,
+    name: &'static str,
+    title: String,
+    description: String,
+    can_test: bool,
+) {
+    *INPUT_TARGET.lock().unwrap() = Some(InputTarget::Secret {
+        name,
+        title: title.clone(),
+        description: description.clone(),
+        placeholder: input_placeholder(name),
+        can_test,
+    });
+    let masked = crate::secrets::masked(name);
+    let state = ui.global::<InputDialogState>();
+    state.set_title(title.into());
+    state.set_description(description.into());
+    state.set_placeholder(input_placeholder(name).into());
+    state.set_has_value(masked.is_some());
+    state.set_masked_text(masked.unwrap_or_default().into());
+    state.set_can_test(can_test);
+    state.set_password(true);
+    state.set_busy(false);
+    state.set_status_text(
+        if crate::secrets::available() {
+            "".into()
+        } else {
+            "لم تُهيأ طبقة الحفظ الآمن بعد؛ يُعاد المحاولة بعد لحظات.".into()
+        },
+    );
+    state.set_input_text("".into());
+    state.set_open(true);
+}
+
+/// فتح حوار رابط البث المباشر (تغيير/اختبار/حذف).
+fn open_livetv_dialog(ui: &MainWindow) {
+    open_secret_dialog(
+        ui,
+        crate::secrets::names::LIVETV_URL,
+        "رابط قائمة البث المباشر".to_owned(),
+        "يُدخل رابط M3U أو رابط Xtream؛ قد يحمل اسم مستخدم وكلمة مرور فيُحفظ مشفّراً على هذا الجهاز فقط.".to_owned(),
+        true,
+    );
+}
+
+/// فتح حوار رقم عادي؛ القيمة الحالية تُعرض لأنها ليست سراً.
+fn open_number_dialog(ui: &MainWindow, dir: &PathBuf, row: &core_settings::RowDef) {
+    *INPUT_TARGET.lock().unwrap() = Some(InputTarget::Number {
+        row_id: row.id,
+        title: row.title.to_owned(),
+    });
+    let store = core_settings::SettingsStore::load_from(&dir.join("settings.json"))
+        .unwrap_or_default();
+    let current = match store.effective(row.id) {
+        Some(core_settings::Value::Int(number)) => Some(number.to_string()),
+        _ => None,
+    };
+    let state = ui.global::<InputDialogState>();
+    state.set_title(row.title.into());
+    state.set_description(row.description.into());
+    state.set_placeholder(row.example.unwrap_or_default().into());
+    state.set_has_value(current.is_some());
+    state.set_masked_text(current.clone().unwrap_or_default().into());
+    state.set_can_test(false);
+    state.set_password(false);
+    state.set_busy(false);
+    state.set_status_text("".into());
+    state.set_input_text(current.unwrap_or_default().into());
+    state.set_open(true);
+}
+
+/// اختبار قيمة مدخلة أو محفوظة؛ يعيد نص حالة عربياً بلا أي
+/// تفاصيل خطأ شبكة قد تحمل المفتاح أو الرابط باعتماده.
+fn test_secret_value(name: &str, value: &str) -> String {
+    match name {
+        "gemini.api_key" => {
+            // اختبار موج حرفياً: «أجب بكلمة واحدة: تمام» (§6).
+            let config = core_services::gemini::GeminiConfig {
+                enabled: true,
+                ..core_services::gemini::GeminiConfig::default()
+            };
+            let key = core_services::Secret::new(value);
+            let Some(spec) = core_services::gemini::generate(
+                &config,
+                &key,
+                "أجب بكلمة واحدة: تمام",
+            ) else {
+                return "تعذّر الاتصال بـ Gemini. يُرجى التأكد من الإنترنت ومن صحة المفتاح."
+                    .to_owned();
+            };
+            let headers: Vec<(&str, &str)> = spec
+                .headers
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect();
+            let body = spec.body.clone().unwrap_or_default();
+            match core_net::post_json(&spec.url, &body, &headers) {
+                Ok(text) => {
+                    let parsed = core_addons::json::Json::parse(&text).ok();
+                    let answer = parsed
+                        .as_ref()
+                        .and_then(core_services::gemini::parse_text)
+                        .unwrap_or_default();
+                    if answer.contains("تمام") {
+                        "المفتاح يعمل ✓".to_owned()
+                    } else {
+                        "تعذّر الاتصال بـ Gemini. يُرجى التأكد من الإنترنت ومن صحة المفتاح."
+                            .to_owned()
+                    }
+                }
+                Err(_) => {
+                    "تعذّر الاتصال بـ Gemini. يُرجى التأكد من الإنترنت ومن صحة المفتاح."
+                        .to_owned()
+                }
+            }
+        }
+        "tmdb.api_key" => {
+            let key = core_services::Secret::new(value);
+            let spec = core_services::tmdb::trending(
+                core_services::MediaKind::Series,
+                &key,
+                "ar",
+            );
+            match core_net::get_text(&spec.url) {
+                Ok(_) => "يعمل المفتاح.".to_owned(),
+                Err(_) => "تعذّر التحقق من المفتاح.".to_owned(),
+            }
+        }
+        "livetv.url" => {
+            if !valid_http_url(value) {
+                return "يُدخل رابط يبدأ بـ http:// أو https://.".to_owned();
+            }
+            match core_net::get_text(&livetv_fetch_url(value)) {
+                Ok(body) => {
+                    let count = core_livetv::parse_m3u(&body).channels.len();
+                    if count > 0 {
+                        format!("وُجدت {count} قناة في القائمة.")
+                    } else {
+                        "لم توجد قنوات في القائمة.".to_owned()
+                    }
+                }
+                Err(_) => "تعذّر تحميل قائمة البث.".to_owned(),
+            }
+        }
+        _ => "لا اختبار متاحاً لهذه القيمة بعد.".to_owned(),
+    }
+}
 
 /// تقدم محلي: سطور `type\tid\ttitle\tposition_s\tduration_s`.
 static PROGRESS_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
@@ -1088,6 +1553,366 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
             }
         });
     }
+    // صفحات الإعدادات الفرعية وصفوفها: تنقّل وتبديل واختيار
+    // وإدخال نصي (مفاتيح وروابط حساسة عبر حوار آمن).
+    {
+        let dir2 = data_dir.clone();
+        let weak2 = ui.as_weak();
+        ui.global::<SettingsState>().on_open_page(move |target: SharedString| {
+            if let Some(ui) = weak2.upgrade() {
+                if target.as_str() == "lists" {
+                    ui.global::<Phase1Nav>().set_screen(Phase1Screen::Library);
+                } else if let Some(page) = page_id_from_name(target.as_str()) {
+                    open_settings_page(&ui, &dir2, page);
+                }
+            }
+        });
+    }
+    {
+        let weak2 = ui.as_weak();
+        ui.global::<SettingsState>().on_back(move || {
+            *CURRENT_SETTINGS_PAGE.lock().unwrap() = None;
+            if let Some(ui) = weak2.upgrade() {
+                let state = ui.global::<SettingsState>();
+                state.set_subpage_open(false);
+                state.set_switches_open(false);
+                state.set_error_text("".into());
+            }
+        });
+    }
+    {
+        let dir2 = data_dir.clone();
+        let weak2 = ui.as_weak();
+        ui.global::<SettingsState>().on_row_toggled(move |id: SharedString| {
+            let path = dir2.join("settings.json");
+            let mut store = core_settings::SettingsStore::load_from(&path)
+                .unwrap_or_default();
+            let next = !store.effective_bool(id.as_str()).unwrap_or(false);
+            store.set(id.as_str(), core_settings::Value::Bool(next));
+            let _ = store.save_to(&path);
+            if let Some(ui) = weak2.upgrade() {
+                refresh_current_settings_page(&ui, &dir2);
+            }
+        });
+    }
+    {
+        let shared2 = shared.clone();
+        let dir2 = data_dir.clone();
+        let weak2 = ui.as_weak();
+        ui.global::<SettingsState>().on_row_selected(move |id: SharedString| {
+            let Some(ui) = weak2.upgrade() else { return };
+            let Some(row) = core_settings::row_def(id.as_str()) else { return };
+            let state = ui.global::<SettingsState>();
+            match row.kind {
+                core_settings::SettingKind::TextInput => {
+                    // كل إدخال نصي يُحفظ مشفّراً: مفاتيح وروابط
+                    // قد تحمل اعتماداً في الاستعلام.
+                    let can_test = matches!(row.id, "tmdb.api_key" | "gemini.api_key");
+                    open_secret_dialog(
+                        &ui,
+                        row.id,
+                        row.title.to_owned(),
+                        row.description.to_owned(),
+                        can_test,
+                    );
+                }
+                core_settings::SettingKind::Number => {
+                    open_number_dialog(&ui, &dir2, row);
+                }
+                core_settings::SettingKind::Choice => {
+                    if row.options.is_empty() {
+                        state.set_error_text("لم تُربط خيارات هذا الصف بعد.".into());
+                    } else {
+                        let path = dir2.join("settings.json");
+                        let mut store =
+                            core_settings::SettingsStore::load_from(&path)
+                                .unwrap_or_default();
+                        let current = match store.effective(row.id) {
+                            Some(core_settings::Value::Text(text)) => Some(text),
+                            _ => None,
+                        };
+                        let next_index = current
+                            .as_deref()
+                            .and_then(|text| {
+                                row.options.iter().position(|option| *option == text)
+                            })
+                            .map(|index| (index + 1) % row.options.len())
+                            .unwrap_or(0);
+                        store.set(
+                            row.id,
+                            core_settings::Value::Text(
+                                row.options[next_index].to_owned(),
+                            ),
+                        );
+                        let _ = store.save_to(&path);
+                        state.set_error_text("".into());
+                        refresh_current_settings_page(&ui, &dir2);
+                    }
+                }
+                core_settings::SettingKind::Navigation => {
+                    use core_settings::PageId::*;
+                    let page = match row.id {
+                        "integrations.debrid" => Some(Debrid),
+                        "integrations.tmdb" => Some(Tmdb),
+                        "integrations.mdblist" => Some(MdbList),
+                        "integrations.omdb" => Some(Omdb),
+                        "integrations.livetv" => Some(LiveTv),
+                        "appearance.fonts" => Some(Fonts),
+                        "appearance.splash" => Some(Splash),
+                        "appearance.switches" => Some(Switches),
+                        "appearance.homescreen" => Some(Homescreen),
+                        "appearance.continue_watching" => Some(ContinueWatching),
+                        "appearance.poster_style" => Some(PosterStyle),
+                        "appearance.streams" => Some(Streams),
+                        "appearance.meta" => Some(Meta),
+                        "content.addons" => Some(Addons),
+                        "content.plugins" => Some(Plugins),
+                        _ => None,
+                    };
+                    if let Some(page) = page {
+                        open_settings_page(&ui, &dir2, page);
+                    } else if matches!(row.id, "livetv.xtream" | "livetv.m3u_lists") {
+                        open_livetv_dialog(&ui);
+                    } else {
+                        state.set_error_text("لم تُربط وجهة هذا الصف بعد.".into());
+                    }
+                }
+                core_settings::SettingKind::Action => {
+                    if matches!(
+                        row.id,
+                        "livetv.channels_refresh"
+                            | "livetv.guide_refresh"
+                            | "livetv.epg_refresh"
+                    ) {
+                        state.set_error_text("يُعاد تحميل القنوات.".into());
+                        load_livetv(dir2.clone(), shared2.clone(), weak2.clone());
+                    } else {
+                        state.set_error_text("لم يُربط هذا الإجراء بعد.".into());
+                    }
+                }
+                _ => {}
+            }
+        });
+    }
+
+    // حوار الإدخال الآمن: حفظ/حذف/اختبار/إغلاق. الحقل يُفرَّغ
+    // بعد الحفظ والإغلاق فلا تبقى قيمة في حالة الواجهة.
+    {
+        let shared2 = shared.clone();
+        let dir2 = data_dir.clone();
+        let weak2 = ui.as_weak();
+        ui.global::<InputDialogState>().on_save(move || {
+            let Some(ui) = weak2.upgrade() else { return };
+            let Some(target) = INPUT_TARGET.lock().unwrap().clone() else { return };
+            let state = ui.global::<InputDialogState>();
+            let input = state.get_input_text().to_string();
+            match target {
+                InputTarget::Secret { name, .. } => {
+                    let value = input.trim();
+                    if name == crate::secrets::names::LIVETV_URL
+                        && !valid_http_url(value)
+                    {
+                        state.set_status_text(
+                            "يُدخل رابط يبدأ بـ http:// أو https://.".into(),
+                        );
+                        return;
+                    }
+                    match crate::secrets::set(name, value) {
+                        Ok(()) => {
+                            state.set_input_text("".into());
+                            let masked = crate::secrets::masked(name);
+                            state.set_has_value(masked.is_some());
+                            state.set_masked_text(masked.unwrap_or_default().into());
+                            state.set_status_text(
+                                if name == crate::secrets::names::GEMINI_API_KEY {
+                                    "حُفظ المفتاح ✓".into()
+                                } else {
+                                    "حُفظ.".into()
+                                },
+                            );
+                            refresh_current_settings_page(&ui, &dir2);
+                            if name == crate::secrets::names::LIVETV_URL {
+                                refresh_livetv_saved_ui(&ui);
+                                load_livetv(
+                                    dir2.clone(),
+                                    shared2.clone(),
+                                    weak2.clone(),
+                                );
+                            }
+                        }
+                        Err(message) => state.set_status_text(message.into()),
+                    }
+                }
+                InputTarget::Number { row_id, .. } => {
+                    match input.trim().parse::<i64>() {
+                        Ok(number) => {
+                            let path = dir2.join("settings.json");
+                            let mut store =
+                                core_settings::SettingsStore::load_from(&path)
+                                    .unwrap_or_default();
+                            store.set(row_id, core_settings::Value::Int(number));
+                            let _ = store.save_to(&path);
+                            state.set_has_value(true);
+                            state.set_masked_text(number.to_string().into());
+                            state.set_status_text("حُفظ.".into());
+                            refresh_current_settings_page(&ui, &dir2);
+                        }
+                        Err(_) => state
+                            .set_status_text("يُدخل رقم صحيح.".into()),
+                    }
+                }
+            }
+        });
+    }
+    {
+        let shared2 = shared.clone();
+        let dir2 = data_dir.clone();
+        let weak2 = ui.as_weak();
+        ui.global::<InputDialogState>().on_delete_value(move || {
+            let Some(ui) = weak2.upgrade() else { return };
+            let Some(target) = INPUT_TARGET.lock().unwrap().clone() else { return };
+            let state = ui.global::<InputDialogState>();
+            match target {
+                InputTarget::Secret { name, .. } => {
+                    match crate::secrets::delete(name) {
+                        Ok(()) => {
+                            state.set_input_text("".into());
+                            state.set_has_value(false);
+                            state.set_masked_text("".into());
+                            state.set_status_text(
+                                if name == crate::secrets::names::GEMINI_API_KEY {
+                                    "حُذف المفتاح".into()
+                                } else {
+                                    "حُذف.".into()
+                                },
+                            );
+                            refresh_current_settings_page(&ui, &dir2);
+                            if name == crate::secrets::names::LIVETV_URL {
+                                let _ = std::fs::remove_file(
+                                    dir2.join("livetv-url.txt"),
+                                );
+                                clear_livetv_ui(&ui, &shared2);
+                                ui.global::<LiveTvState>().set_state_text(
+                                    "لا توجد قائمة بث محفوظة بعد.".into(),
+                                );
+                            }
+                        }
+                        Err(message) => state.set_status_text(message.into()),
+                    }
+                }
+                InputTarget::Number { row_id, .. } => {
+                    let path = dir2.join("settings.json");
+                    let mut store = core_settings::SettingsStore::load_from(&path)
+                        .unwrap_or_default();
+                    store.clear(row_id);
+                    let _ = store.save_to(&path);
+                    state.set_input_text("".into());
+                    state.set_has_value(false);
+                    state.set_masked_text("".into());
+                    state.set_status_text("حُذف.".into());
+                    refresh_current_settings_page(&ui, &dir2);
+                }
+            }
+        });
+    }
+    {
+        let weak2 = ui.as_weak();
+        ui.global::<InputDialogState>().on_test_value(move || {
+            let Some(ui) = weak2.upgrade() else { return };
+            let Some(target) = INPUT_TARGET.lock().unwrap().clone() else { return };
+            let InputTarget::Secret { name, .. } = target else { return };
+            let state = ui.global::<InputDialogState>();
+            let input = state.get_input_text().to_string();
+            let value = if input.trim().is_empty() {
+                crate::secrets::get(name).unwrap_or_default()
+            } else {
+                input.trim().to_owned()
+            };
+            if value.is_empty() {
+                state.set_status_text("لم يُدخل شيء للاختبار بعد.".into());
+                return;
+            }
+            state.set_busy(true);
+            state.set_status_text("يُختبر…".into());
+            let weak3 = weak2.clone();
+            std::thread::spawn(move || {
+                let status = test_secret_value(name, &value);
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak3.upgrade() {
+                        let state = ui.global::<InputDialogState>();
+                        state.set_busy(false);
+                        state.set_status_text(status.into());
+                    }
+                });
+            });
+        });
+    }
+    {
+        let weak2 = ui.as_weak();
+        ui.global::<InputDialogState>().on_close(move || {
+            *INPUT_TARGET.lock().unwrap() = None;
+            if let Some(ui) = weak2.upgrade() {
+                let state = ui.global::<InputDialogState>();
+                state.set_input_text("".into());
+                state.set_busy(false);
+                state.set_open(false);
+            }
+        });
+    }
+
+    // إدخال رابط البث من شاشته: حفظ مباشر أو حوار تغيير أو حذف.
+    {
+        let shared2 = shared.clone();
+        let dir2 = data_dir.clone();
+        let weak2 = ui.as_weak();
+        ui.global::<LiveTvState>().on_url_save(move |input: SharedString| {
+            let Some(ui) = weak2.upgrade() else { return };
+            let value = input.trim();
+            let state = ui.global::<LiveTvState>();
+            if !valid_http_url(value) {
+                state.set_state_text(
+                    "يُدخل رابط يبدأ بـ http:// أو https://.".into(),
+                );
+                return;
+            }
+            match crate::secrets::set(crate::secrets::names::LIVETV_URL, value) {
+                Ok(()) => {
+                    state.set_url_input("".into());
+                    refresh_livetv_saved_ui(&ui);
+                    load_livetv(dir2.clone(), shared2.clone(), weak2.clone());
+                }
+                Err(message) => state.set_state_text(message.into()),
+            }
+        });
+    }
+    {
+        let weak2 = ui.as_weak();
+        ui.global::<LiveTvState>().on_url_change(move || {
+            if let Some(ui) = weak2.upgrade() {
+                open_livetv_dialog(&ui);
+            }
+        });
+    }
+    {
+        let shared2 = shared.clone();
+        let dir2 = data_dir.clone();
+        let weak2 = ui.as_weak();
+        ui.global::<LiveTvState>().on_url_delete(move || {
+            let Some(ui) = weak2.upgrade() else { return };
+            match crate::secrets::delete(crate::secrets::names::LIVETV_URL) {
+                Ok(()) => {
+                    let _ = std::fs::remove_file(dir2.join("livetv-url.txt"));
+                    clear_livetv_ui(&ui, &shared2);
+                    ui.global::<LiveTvState>()
+                        .set_state_text("حُذف رابط قائمة البث.".into());
+                }
+                Err(message) => {
+                    ui.global::<LiveTvState>().set_state_text(message.into());
+                }
+            }
+        });
+    }
+
     refresh_settings_ui(ui, &data_dir);
     {
         let mut store = shared.lock().unwrap();

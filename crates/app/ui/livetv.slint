@@ -41,6 +41,11 @@ export global LiveTvState {
     in property <[ChannelItem]> channels;
     in property <bool> loading: false;
     in property <string> state-text: ""; // خطأ قائمة/مزوّد من Rust
+    // رابط القائمة المحفوظ آمناً (secrets.rs): الرابط نفسه لا
+    // يصل الواجهة؛ حالة الحفظ وتقنيعه فقط، وحقل إدخال جديد.
+    in property <bool> has-saved-url: false;
+    in property <string> saved-url-masked: "";
+    in-out property <string> url-input;
     // دليل البرامج (نافذة من الأسفل)
     in property <bool> epg-open: false;
     in property <string> epg-channel-name;
@@ -65,6 +70,10 @@ export global LiveTvState {
     callback channel-epg(string);
     callback epg-closed();
     callback programme-opened(string);
+    // إدخال رابط M3U/Xtream عند غياب قائمة، وتغييره/حذفه.
+    callback url-save(string);
+    callback url-change();
+    callback url-delete();
 }
 
 component ChannelLogo inherits Rectangle {
@@ -249,8 +258,8 @@ export component LiveTvPage inherits Rectangle {
             }
 
             if !LiveTvState.has-playlist: VerticalLayout {
-                spacing: 10px;
-                padding-top: 80px;
+                spacing: 14px;
+                padding-top: 60px;
                 Text {
                     text: StringsPhase23.live-no-playlist-title;
                     color: Theme.ink-strong;
@@ -264,6 +273,47 @@ export component LiveTvPage inherits Rectangle {
                     font-size: 17px;
                     horizontal-alignment: center;
                     wrap: word-wrap;
+                }
+                // إدخال رابط M3U أو Xtream (get.php)؛ قد يحمل
+                // اسم مستخدم وكلمة مرور فيُحفظ مشفّراً ولا يُعرض.
+                // TODO(تحقق): نصوص هذا الإدخال وشكله في موج.
+                SeaTextField {
+                    text <=> LiveTvState.url-input;
+                    placeholder: "https://…/get.php?username=…&password=…";
+                    password: true;
+                    ltr: true;
+                    accepted => { LiveTvState.url-save(LiveTvState.url-input); }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    GoldButton {
+                        label: "حفظ وتحميل القائمة";
+                        width: 280px;
+                        busy: LiveTvState.loading;
+                        clicked => { LiveTvState.url-save(LiveTvState.url-input); }
+                    }
+                }
+            }
+
+            if LiveTvState.has-saved-url: HorizontalLayout {
+                spacing: 12px;
+                GhostButton {
+                    label: "حذف الرابط";
+                    width: 180px;
+                    clicked => { LiveTvState.url-delete(); }
+                }
+                GhostButton {
+                    label: "تغيير الرابط";
+                    width: 200px;
+                    clicked => { LiveTvState.url-change(); }
+                }
+                Text {
+                    text: "رابط قائمة محفوظ: " + LiveTvState.saved-url-masked;
+                    color: Theme.muted;
+                    font-size: 16px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    overflow: elide;
                 }
             }
 

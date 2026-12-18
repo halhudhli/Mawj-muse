@@ -64,6 +64,10 @@ export global SettingsState {
 
     // صفحة إعدادات عامة + صفحة المفاتيح.
     in property <string> page-title: "";
+    // صفحة فرعية مفتوحة فوق المدخل (يضبطها Rust)؛ صفوفها
+    // ومنها صفوف الإدخال النصي للمفاتيح تُملأ من Rust.
+    in property <bool> subpage-open: false;
+    in property <bool> switches-open: false;
     in property <[SettingRowItem]> rows;
     in property <[SwitchItem]> switches;
     in property <string> error-text: "";   // يمرّره Rust؛ لا نص مخترع

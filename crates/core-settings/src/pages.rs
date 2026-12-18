@@ -182,11 +182,18 @@ const INTEGRATIONS_ROWS: &[RowDef] = &[
     row("integrations.mdblist", "الخدمات المرتبطة", "تقييمات MDBList", "مصادر التقييمات الخارجية", SettingKind::Navigation, &[], None, None),
     row("integrations.omdb", "الخدمات المرتبطة", "تقييمات OMDb", "مفتاح شخصي لتقييمات IMDb الدقيقة للحلقات", SettingKind::Navigation, &[], None, None),
     row("integrations.livetv", "الخدمات المرتبطة", "البث المباشر", "إضافة قوائم M3U للقنوات المباشرة.", SettingKind::Navigation, &[], None, None),
+    // مفتاح Gemini: النص حرفياً من موج (verify-mawj §6، بلوك
+    // «🔑 مفتاح Gemini» في الإعدادات ← «المزايا»)؛ موضعه هنا
+    // في التكاملات مؤقت TODO(تحقق) حتى تُبنى صفحة المزايا.
+    row("gemini.api_key", "الخدمات المرتبطة", "🔑 مفتاح Gemini", "يُنشأ مجاناً من aistudio.google.com ← Get API key، ويُحفظ على هذا الجهاز فقط.", SettingKind::TextInput, &[], None, None),
     row("integrations.discord", "الخدمات المرتبطة", "Discord", "عرض ما يُشاهَد الآن في حالة Discord", SettingKind::Navigation, &[], None, None),
     row("integrations.media_servers", "الخدمات المرتبطة", "خوادم الوسائط", "Jellyfin و Plex و Emby", SettingKind::Navigation, &[], None, None),
 ];
 
 const DEBRID_ROWS: &[RowDef] = &[
+    // مفتاح عام واحد مؤقتاً؛ موج يحفظ لكل مزوّد (`debrid:<id>`).
+    // TODO(تحقق): صفوف المزوّدين ونصوصها من كود موج.
+    row("debrid.api_key", "الخدمات المرتبطة", "مفتاح خدمة الديبريد", "يُحفظ مشفّراً على هذا الجهاز فقط.", SettingKind::TextInput, &[], None, None),
     row("debrid.cloud_library", "الخدمات المرتبطة", "المكتبة السحابية", "تصفّح وشغّل الملفات الموجودة بالفعل في حساباتك المرتبطة.", SettingKind::Toggle, &[], None, None), // TODO(تحقق): الافتراضي
     row("debrid.resolve_links", "الخدمات المرتبطة", "تجهيز الروابط القابلة للتشغيل", "اطلب من خدمة مرتبطة تجهيز رابط قابل للتشغيل عند الحاجة.", SettingKind::Toggle, &[], None, None), // TODO(تحقق): الافتراضي
     row("debrid.max_results", "إدارة النتائج", "الحد الأقصى للنتائج", "تحديد عدد النتائج التي تظهر.", SettingKind::Number, &[], None, Some("20")), // TODO(تحقق): الافتراضي
@@ -228,6 +235,9 @@ const TMDB_ROWS: &[RowDef] = &[
 
 const MDBLIST_ROWS: &[RowDef] = &[
     row("mdblist.enabled", "تقييمات MDBList", "تفعيل تقييمات MDBList", "جلب التقييمات من مصادر خارجية في شاشة التفاصيل", SettingKind::Toggle, &[], None, None), // TODO(تحقق): الافتراضي
+    // TODO(تحقق): موضع مفتاح MDBList ونصه في موج (بيانات
+    // اعتماده تُزامَن في موج، verify-mawj §2).
+    row("mdblist.api_key", "تقييمات MDBList", "مفتاح API شخصي", "يُحفظ مشفّراً على هذا الجهاز فقط.", SettingKind::TextInput, &[], None, None),
     row("mdblist.sources", "تقييمات MDBList", "مصادر التقييمات الخارجية", "", SettingKind::Choice, &["IMDb", "TMDB", "Rotten Tomatoes", "Metacritic", "Trakt", "Letterboxd", "MyAnimeList"], None, None), // TODO(تحقق): الافتراضي
 ];
 
@@ -241,6 +251,13 @@ const TRACKING_ROWS: &[RowDef] = &[
     row("tracking.suggestions_source", "المصادر", "الاقتراحات", "استخدام عناوين ذات صلة مخصصة من Trakt.", SettingKind::Choice, &["TMDB", "Trakt", "Simkl"], None, None), // TODO(تحقق): الافتراضي
     row("tracking.anime_id", "ميزات Simkl", "تفضيل معرّف الأنمي", "اختر المعرّف الخارجي الذي يُستخدم كمعرّف أساسي لإدخالات الأنمي.", SettingKind::Choice, &[], None, Some("IMDB")), // TODO(تحقق): الافتراضي
     row("tracking.in_app_rating", "التقييمات", "التقييم داخل التطبيق", "إظهار التقييم في صفحة العمل وزر تقييم في المشغل، ويُحفظ التقييم في خدمات التتبع المرتبطة.", SettingKind::Toggle, &[], None, None), // TODO(تحقق): الافتراضي
+    // مفاتيح إدخال يدوي بطلب دفعة الإدخال الآمن؛ TODO(تحقق):
+    // تدفقات OAuth ومواضعها ونصوصها في موج لم تُتحقق من الكود.
+    row("trakt.client_id", "مفاتيح الخدمات", "معرّف عميل Trakt", "يُحفظ مشفّراً على هذا الجهاز فقط.", SettingKind::TextInput, &[], None, None),
+    row("trakt.access_token", "مفاتيح الخدمات", "رمز وصول Trakt", "يُحفظ مشفّراً على هذا الجهاز فقط.", SettingKind::TextInput, &[], None, None),
+    row("simkl.client_id", "مفاتيح الخدمات", "معرّف عميل Simkl", "يُحفظ مشفّراً على هذا الجهاز فقط.", SettingKind::TextInput, &[], None, None),
+    row("simkl.access_token", "مفاتيح الخدمات", "رمز وصول Simkl", "يُحفظ مشفّراً على هذا الجهاز فقط.", SettingKind::TextInput, &[], None, None),
+    row("anilist.access_token", "مفاتيح الخدمات", "رمز وصول AniList", "يُحفظ مشفّراً على هذا الجهاز فقط.", SettingKind::TextInput, &[], None, None),
 ];
 
 const SWITCHES_ROWS: &[RowDef] = &[

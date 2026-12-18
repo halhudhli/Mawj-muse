@@ -1,0 +1,132 @@
+// حوار إدخال موحّد للمفاتيح والروابط الحساسة (رابط البث
+// المباشر ومفاتيح الخدمات). القيمة المحفوظة لا تُعاد إلى
+// الواجهة أبداً: يُعرض تقنيعها فقط (أول 4 وآخر 4 كما بلوك
+// مفتاح Gemini في موج)، والحقل فارغ دائماً لقيمة جديدة،
+// ويُفرَّغ عند الإغلاق والحفظ من Rust. الحفظ الآمن نفسه
+// عند Rust (secrets.rs ← AndroidKeyStore)؛ هنا العرض فقط.
+// TODO(تحقق): شكل حوار الإدخال في موج لكل خدمة؛ هذا شكل
+// موحّد بثيم «بحر موج» حتى يُطابَق مع الكود.
+import { Theme } from "theme.slint";
+import { SeaTextField, GoldButton, GhostButton } from "common.slint";
+
+export global InputDialogState {
+    in property <bool> open: false;
+    in property <string> title;
+    in property <string> description;
+    in property <string> placeholder;
+    // تقنيع المحفوظ الحالي؛ فارغ إن لم يُحفظ شيء بعد.
+    in property <string> masked-text: "";
+    in property <bool> has-value: false;
+    in property <bool> can-test: false;
+    in property <bool> busy: false;
+    // true للمفاتيح والروابط الحساسة، false للنصوص العادية.
+    in property <bool> password: true;
+    in property <string> status-text: "";
+    in-out property <string> input-text;
+
+    callback save();
+    callback delete-value();
+    callback test-value();
+    callback close();
+}
+
+export component InputDialog inherits Rectangle {
+    if InputDialogState.open: Rectangle {
+        background: Theme.sea.with-alpha(0.72);
+        // الضغط خارج البطاقة يُغلق؛ البطاقة تحجب ضغطها.
+        TouchArea { clicked => { InputDialogState.close(); } }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(760px, parent.width - 80px);
+            height: 470px;
+            border-radius: 24px;
+            background: Theme.sea-raised;
+            border-color: Theme.gold.with-alpha(0.35);
+            border-width: 1px;
+            TouchArea { }
+            VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                padding: 30px;
+                spacing: 16px;
+                Text {
+                    text: InputDialogState.title;
+                    color: Theme.ink-strong;
+                    font-size: 27px;
+                    font-weight: 800;
+                    horizontal-alignment: right;
+                    overflow: elide;
+                }
+                if InputDialogState.description != "": Text {
+                    text: InputDialogState.description;
+                    color: Theme.muted;
+                    font-size: 16px;
+                    horizontal-alignment: right;
+                    wrap: word-wrap;
+                }
+                if InputDialogState.has-value: HorizontalLayout {
+                    spacing: 12px;
+                    Text {
+                        text: InputDialogState.masked-text;
+                        color: Theme.gold-light;
+                        font-size: 17px;
+                        horizontal-alignment: left;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: "المحفوظ حالياً:";
+                        color: Theme.muted;
+                        font-size: 16px;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                    }
+                }
+                SeaTextField {
+                    text <=> InputDialogState.input-text;
+                    placeholder: InputDialogState.placeholder;
+                    password: InputDialogState.password;
+                    ltr: true;
+                    accepted => { InputDialogState.save(); }
+                }
+                if InputDialogState.status-text != "": Text {
+                    text: InputDialogState.status-text;
+                    color: Theme.gold-light;
+                    font-size: 16px;
+                    horizontal-alignment: right;
+                    wrap: word-wrap;
+                }
+                Rectangle { vertical-stretch: 1; }
+                // التخطيط LTR فيُعكس الترتيب: إلغاء يميناً
+                // والحفظ يساراً كما أزرار RTL عادةً.
+                HorizontalLayout {
+                    spacing: 12px;
+                    GoldButton {
+                        label: "حفظ";
+                        width: 170px;
+                        busy: InputDialogState.busy;
+                        clicked => { InputDialogState.save(); }
+                    }
+                    if InputDialogState.can-test: GhostButton {
+                        label: "اختبار";
+                        width: 150px;
+                        enabled: !InputDialogState.busy;
+                        clicked => { InputDialogState.test-value(); }
+                    }
+                    if InputDialogState.has-value: GhostButton {
+                        label: "حذف";
+                        width: 150px;
+                        enabled: !InputDialogState.busy;
+                        clicked => { InputDialogState.delete-value(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    GhostButton {
+                        label: "إلغاء";
+                        width: 150px;
+                        clicked => { InputDialogState.close(); }
+                    }
+                }
+            }
+        }
+    }
+}

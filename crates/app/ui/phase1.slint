@@ -14,7 +14,9 @@ import { StreamsPage } from "streams.slint";
 import { LibraryPage } from "library.slint";
 import { SearchPage } from "search.slint";
 import { LiveTvPage } from "livetv.slint";
-import { SettingsHubPage } from "settings.slint";
+import { SettingsHubPage, SettingsPage, SwitchesPage, SettingsState } from "settings.slint";
+import { InputDialog } from "inputs.slint";
+export { InputDialogState } from "inputs.slint";
 import { PartyPage } from "party.slint";
 
 export { AuthState } from "auth.slint";
@@ -102,7 +104,13 @@ export component Phase1Shell inherits Rectangle {
     if Phase1Nav.screen == Phase1Screen.livetv: LiveTvPage {
         x: 0; y: 0; width: parent.width - 132px; height: parent.height;
     }
-    if Phase1Nav.screen == Phase1Screen.settings: SettingsHubPage {
+    if Phase1Nav.screen == Phase1Screen.settings && !SettingsState.subpage-open && !SettingsState.switches-open: SettingsHubPage {
+        x: 0; y: 0; width: parent.width - 132px; height: parent.height;
+    }
+    if Phase1Nav.screen == Phase1Screen.settings && SettingsState.subpage-open: SettingsPage {
+        x: 0; y: 0; width: parent.width - 132px; height: parent.height;
+    }
+    if Phase1Nav.screen == Phase1Screen.settings && SettingsState.switches-open: SwitchesPage {
         x: 0; y: 0; width: parent.width - 132px; height: parent.height;
     }
     if Phase1Nav.screen == Phase1Screen.party: PartyPage {
@@ -140,4 +148,6 @@ export component Phase1Shell inherits Rectangle {
             NavItem { label: "سهرة جماعية"; nav-id: "party"; }
         }
     }
+    // حوار إدخال المفاتيح والروابط فوق كل الشاشات.
+    InputDialog { width: parent.width; height: parent.height; }
 }

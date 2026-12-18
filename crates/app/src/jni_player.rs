@@ -32,6 +32,12 @@ pub fn set_event_sink(sink: EventSink) {
     *SINK.lock().unwrap() = Some(sink);
 }
 
+/// JavaVM لاستدعاءات Java الرقيقة الأخرى (SecureStore في
+/// secrets.rs)؛ تُضبط في nativeInit وتبقى بعدها.
+pub fn java_vm() -> Option<Arc<JavaVM>> {
+    VM.lock().unwrap().clone()
+}
+
 pub fn files_dir() -> String {
     FILES_DIR.lock().unwrap().clone()
 }
