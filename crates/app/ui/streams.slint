@@ -1,0 +1,265 @@
+// المصادر و«اختيار موج لهذا الجهاز» (مرحلة 2، بطاقة 02، HTML 1.8).
+// الخلفية بوستر العمل والقائمة لوحة شبه شفافة: شرائح الإضافات
+// («الكل» ذهبية)، «أدوات الاستخراج النشطة»، المرشّح بإطار ذهبي،
+// ثم بقية المصادر مجمّعة باسم الإضافة. نص المصدر كما ترسله
+// الإضافة حرفياً، أو أربعة أسطر مختصرة خلف مفتاح العرض المختصر
+// (يقرره Rust ويملأ lines في الحالين).
+import { Theme } from "theme.slint";
+import { StringsPhase23 } from "strings-phase23.slint";
+import { Chip, RtlRow, SeaTextField } from "common.slint";
+
+export struct SourceItem {
+    id: string,
+    badge-text: string,      // «[TB] ⚡» / «Torz» كما من الإضافة
+    resolution-text: string, // «4k» / «4K»
+    lines: [string],         // نص الإضافة أو المختصر (دقة/صورة/صوت/حجم)
+    ready: bool,             // جاهز ⚡ على خدمة التخزين
+}
+
+export struct SourceGroup {
+    id: string,              // معرّف الإضافة عند Rust
+    title: string,           // اسم الإضافة كما هو
+    loading: bool,           // لم ترد بعد (النتائج تصل تباعاً)
+    state-text: string,      // فشل هذه الإضافة حرفياً من Rust
+    items: [SourceItem],
+}
+
+export global StreamsState {
+    in property <string> title;            // اسم العمل (HTML 1.8)
+    in property <string> subtitle;         // الحلقة/الفيلم عند Rust
+    in property <image> backdrop;
+    in property <[string]> addon-chips;    // أولها «الكل» عند Rust
+    in property <int> addon-chip-index: 0;
+    in property <[string]> extractor-chips;
+    in property <bool> has-choice: false;
+    in property <SourceItem> choice;       // «اختيار موج لهذا الجهاز»
+    in property <[SourceGroup]> groups;
+    in property <bool> show-filter: false; // إعداد «شريط البحث»
+    in-out property <string> filter-text;
+    in property <bool> loading: false;
+    in property <string> state-text: "";   // لا مصادر/كلها فشلت من Rust
+    // TODO(تأكيد كود): خوارزمية الاختيار والمصدر الذكي، تجميع/
+    // ترتيب/حدّ المصادر وإزالة المكرر، تحليل النص المختصر
+    // وشارات Fusion، كاش الروابط/bingeGroup، مؤشر تحميل كل
+    // إضافة وشكله، الضغط المطوّل على مصدر، تبديل مصدر من
+    // داخل المشغّل، وسلوك الرجوع أثناء التحميل.
+
+    callback back();
+    callback addon-chip-selected(int);
+    callback extractor-selected(int);
+    callback source-opened(string);
+    callback filter-edited(string);
+}
+
+component SourceCard inherits Rectangle {
+    in property <SourceItem> item;
+    in property <bool> highlighted: false;
+    callback clicked(string);
+    height: 44px + root.item.lines.length * 30px;
+    border-radius: 16px;
+    background: Theme.sea-card.with-alpha(0.92);
+    border-color: Theme.gold.with-alpha(root.highlighted ? 0.95 : 0.16);
+    border-width: root.highlighted ? 2px : 1px;
+    VerticalLayout {
+        padding: 14px;
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                text: root.item.resolution-text;
+                color: Theme.gold;
+                font-size: 18px;
+                font-weight: 800;
+                vertical-alignment: center;
+            }
+            Rectangle { }
+            Text {
+                text: root.item.badge-text;
+                color: Theme.gold-light;
+                font-size: 16px;
+                font-weight: 700;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+        for line in root.item.lines: Text {
+            text: line;
+            color: Theme.ink;
+            font-size: 16px;
+            horizontal-alignment: right;
+            overflow: elide;
+        }
+    }
+    TouchArea { clicked => { root.clicked(root.item.id); } }
+}
+
+export component StreamsPage inherits Rectangle {
+    background: Theme.sea;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: StreamsState.backdrop;
+        image-fit: cover;
+        opacity: 0.35;
+    }
+    Rectangle { background: Theme.sea.with-alpha(0.55); }
+
+    Flickable {
+        width: parent.width;
+        height: parent.height;
+        content-width: self.width;
+        content-height: content.preferred-height;
+        content := VerticalLayout {
+            width: root.width;
+            padding: 32px;
+            padding-right: 40px;
+            spacing: 20px;
+
+            HorizontalLayout {
+                spacing: 16px;
+                VerticalLayout {
+                    spacing: 2px;
+                    Text {
+                        text: StreamsState.subtitle;
+                        color: Theme.muted;
+                        font-size: 16px;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+                }
+                Text {
+                    text: StreamsState.title;
+                    color: Theme.ink-strong;
+                    font-size: 34px;
+                    font-weight: 800;
+                    horizontal-alignment: right;
+                    overflow: elide;
+                }
+                Rectangle {
+                    width: 56px;
+                    height: 56px;
+                    border-radius: 28px;
+                    background: Theme.sea.with-alpha(0.65);
+                    border-color: Theme.gold.with-alpha(0.35);
+                    border-width: 1px;
+                    Text {
+                        text: "→";
+                        color: Theme.gold-light;
+                        font-size: 26px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea { clicked => { StreamsState.back(); } }
+                }
+            }
+
+            if StreamsState.show-filter: SeaTextField {
+                text <=> StreamsState.filter-text;
+                // TODO(تأكيد كود): نص الإرشاد حرفياً من strings.
+                placeholder: "";
+                edited => { StreamsState.filter-edited(StreamsState.filter-text); }
+            }
+
+            if StreamsState.addon-chips.length > 0: RtlRow {
+                height: 44px;
+                row-content-width: StreamsState.addon-chips.length * 252px - 12px;
+                for chip[i] in StreamsState.addon-chips: Chip {
+                    label: chip;
+                    width: 240px;
+                    x: parent.content-width - (i + 1) * 240px - i * 12px;
+                    selected: i == StreamsState.addon-chip-index;
+                    clicked => { StreamsState.addon-chip-selected(i); }
+                }
+            }
+
+            if StreamsState.extractor-chips.length > 0: VerticalLayout {
+                spacing: 10px;
+                Text {
+                    text: StringsPhase23.streams-extractors;
+                    color: Theme.gold-light;
+                    font-size: 18px;
+                    font-weight: 700;
+                    horizontal-alignment: right;
+                }
+                RtlRow {
+                    height: 44px;
+                    row-content-width: StreamsState.extractor-chips.length * 192px - 12px;
+                    for chip[i] in StreamsState.extractor-chips: Chip {
+                        label: chip;
+                        width: 180px;
+                        x: parent.content-width - (i + 1) * 180px - i * 12px;
+                        clicked => { StreamsState.extractor-selected(i); }
+                    }
+                }
+            }
+
+            if StreamsState.state-text != "": Rectangle {
+                height: 96px;
+                border-radius: 18px;
+                background: Theme.sea-raised.with-alpha(0.92);
+                border-color: Theme.gold.with-alpha(0.25);
+                border-width: 1px;
+                Text {
+                    x: 24px;
+                    width: parent.width - 48px;
+                    text: StreamsState.state-text;
+                    color: Theme.ink;
+                    font-size: 17px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
+            if StreamsState.has-choice: VerticalLayout {
+                spacing: 10px;
+                Text {
+                    text: StringsPhase23.streams-choice;
+                    color: Theme.gold;
+                    font-size: 21px;
+                    font-weight: 800;
+                    horizontal-alignment: right;
+                }
+                SourceCard {
+                    item: StreamsState.choice;
+                    highlighted: true;
+                    clicked(id) => { StreamsState.source-opened(id); }
+                }
+            }
+
+            for group in StreamsState.groups: VerticalLayout {
+                spacing: 10px;
+                HorizontalLayout {
+                    spacing: 14px;
+                    if group.loading: Text {
+                        text: "…";
+                        color: Theme.gold;
+                        font-size: 20px;
+                        font-weight: 800;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: group.title;
+                        color: Theme.ink-strong;
+                        font-size: 21px;
+                        font-weight: 700;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+                }
+                if group.state-text != "": Text {
+                    text: group.state-text;
+                    color: Theme.muted;
+                    font-size: 15px;
+                    horizontal-alignment: right;
+                    wrap: word-wrap;
+                }
+                for item in group.items: SourceCard {
+                    item: item;
+                    clicked(id) => { StreamsState.source-opened(id); }
+                }
+            }
+        }
+    }
+}
