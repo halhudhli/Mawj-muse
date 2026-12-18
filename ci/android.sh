@@ -33,7 +33,7 @@ echo "::group::Rust"
 rustup toolchain install "${RUST_TOOLCHAIN}" --profile minimal
 rustup default "${RUST_TOOLCHAIN}"
 rustup target add aarch64-linux-android
-cargo test -p core-model -p core-store
+cargo test -p core-model -p core-store -p feat-player
 if ! command -v cargo-ndk >/dev/null; then
   cargo install cargo-ndk --version "${CARGO_NDK_VERSION}" --locked
 fi
