@@ -46,6 +46,7 @@ if ! (cd crates/app && cargo ndk -t arm64-v8a --platform "${ANDROID_API}" \
   exit 1
 fi
 tail -n 20 /tmp/cargo-ndk.log
+bash ci/fetch-mpv.sh
 ls -lh android/app/build/rust-jniLibs/arm64-v8a/
 echo "::endgroup::"
 
