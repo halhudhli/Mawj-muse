@@ -49,6 +49,9 @@ export global LibraryState {
     in property <bool> calendar-open: false;
     in property <bool> calendar-month: false;
     in property <[TideDay]> tide-days;   // 7 أسبوعاً أو شبكة شهر
+    // سطر حالة المدّ من Rust: مصدر المواعيد (إصدارات TMDB عامة
+    // لا حلقات محفوظة) أو غياب المفتاح/فشل الجلب صراحة.
+    in property <string> tide-state-text: "";
     // TODO(تأكيد كود): حساب أرقام الأسبوع وحدوده، ترتيب الرفوف
     // وخيارات الفرز، حفظ اختيار العرض وأعمدة الشبكة، حدّ نطاق
     // «سحابي»، تراجع الإزالة، مصدر مواعيد الجدول وأول يوم
@@ -332,6 +335,13 @@ export component LibraryPage inherits Rectangle {
                         horizontal-alignment: right;
                         vertical-alignment: center;
                     }
+                }
+                if LibraryState.tide-state-text != "": Text {
+                    text: LibraryState.tide-state-text;
+                    color: Theme.muted;
+                    font-size: 15px;
+                    horizontal-alignment: right;
+                    wrap: word-wrap;
                 }
                 // شبكة أيام: 7 أعمدة، أول يوم أقصى اليمين (RTL).
                 Rectangle {

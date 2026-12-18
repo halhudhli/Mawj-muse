@@ -52,8 +52,12 @@ export global LiveTvState {
     in property <image> epg-logo;
     in property <bool> epg-has-logo: false;
     in property <[EpgProgramme]> epg-programmes;
-    // لوحة القنوات داخل المشغّل (HTML 2.10، تقريبية)
+    // حالة الدليل من Rust صراحة: غياب رابط/فشل جلب/دليل مضغوط.
+    in property <string> epg-state-text: "";
+    // لوحة القنوات داخل المشغّل (HTML 2.10)
     in property <string> panel-category;
+    // القناة الجارية في اللوحة (صف ذهبي)؛ تُضبط عند الضغط هنا.
+    in-out property <string> panel-current-id: "";
     // TODO(تأكيد كود): كل سلوك غير مرسوم في HTML — ترتيب
     // القنوات وتصنيفاتها، بحث/تصفية، مفضلة وحفظها، آخر قناة
     // وحفظها، فتح الدليل (مطوّل/سطر الآن) ومداه الزمني،
@@ -395,6 +399,14 @@ export component LiveTvPage inherits Rectangle {
                 wrap: word-wrap;
             }
 
+            if LiveTvState.has-playlist && LiveTvState.epg-state-text != "": Text {
+                text: LiveTvState.epg-state-text;
+                color: Theme.faint;
+                font-size: 15px;
+                horizontal-alignment: right;
+                wrap: word-wrap;
+            }
+
             if LiveTvState.has-playlist: VerticalLayout {
                 spacing: 12px;
                 SectionHeader { title: StringsPhase23.live-channels; }
@@ -459,6 +471,13 @@ export component LiveTvPage inherits Rectangle {
                             }
                         }
                     }
+                    if LiveTvState.epg-state-text != "": Text {
+                        text: LiveTvState.epg-state-text;
+                        color: Theme.faint;
+                        font-size: 15px;
+                        horizontal-alignment: right;
+                        wrap: word-wrap;
+                    }
                     for programme in LiveTvState.epg-programmes: Rectangle {
                         height: 76px;
                         border-radius: 14px;
@@ -510,13 +529,17 @@ export component LiveTvPage inherits Rectangle {
     }
 }
 
-// لوحة القنوات داخل المشغّل (HTML 2.10 — تقريبية، تُطابق مع
-// PlayerLiveChannelsPanel قبل الاعتماد). خلفية شفافة فوق الفيديو.
+// لوحة القنوات داخل المشغّل (HTML 2.10): عرض 360، زوايا 22،
+// خلفية #0D1620 (sea-raised) بشفافية 0.92 فوق الفيديو، حشو 16،
+// صفوف بشعار 46 وزوايا 12، والصف الحالي ذهبي الخلفية والإطار.
+// موضعها (يميناً بهامش 20) عند المستدعي في المشغّل.
 export component LiveChannelsPanel inherits Rectangle {
-    width: 430px;
-    background: Theme.sea.with-alpha(0.88);
+    width: 360px;
+    border-radius: 22px;
+    background: Theme.sea-raised.with-alpha(0.92);
     border-color: Theme.gold.with-alpha(0.25);
     border-width: 1px;
+    clip: true;
     Flickable {
         width: parent.width;
         height: parent.height;
@@ -524,56 +547,62 @@ export component LiveChannelsPanel inherits Rectangle {
         content-height: panel-content.preferred-height;
         panel-content := VerticalLayout {
             width: parent.width;
-            padding: 22px;
-            spacing: 12px;
+            padding: 16px;
+            spacing: 8px;
             HorizontalLayout {
                 spacing: 12px;
-                Text {
-                    text: LiveTvState.panel-category;
-                    color: Theme.muted;
-                    font-size: 16px;
-                    horizontal-alignment: left;
-                    vertical-alignment: center;
+                padding-bottom: 4px;
+                if LiveTvState.panel-category != "": Chip {
+                    label: LiveTvState.panel-category;
+                    width: 120px;
                 }
+                Rectangle { }
                 Text {
                     text: StringsPhase23.live-channels;
                     color: Theme.ink-strong;
-                    font-size: 24px;
+                    font-size: 22px;
                     font-weight: 800;
                     horizontal-alignment: right;
                     vertical-alignment: center;
                 }
             }
             for channel in LiveTvState.channels: Rectangle {
-                height: 84px;
+                property <bool> current: channel.id == LiveTvState.panel-current-id
+                    && LiveTvState.panel-current-id != "";
+                height: 66px;
                 border-radius: 14px;
-                background: Theme.sea-card.with-alpha(0.9);
+                background: current ? Theme.gold.with-alpha(0.14) : transparent;
+                border-color: current ? Theme.gold : transparent;
+                border-width: 1px;
                 HorizontalLayout {
-                    padding: 12px;
+                    padding: 10px;
                     spacing: 12px;
                     VerticalLayout {
-                        spacing: 3px;
+                        spacing: 2px;
                         alignment: center;
                         Text {
                             text: channel.name;
                             color: Theme.ink-strong;
-                            font-size: 17px;
+                            font-size: 16px;
                             font-weight: 700;
                             horizontal-alignment: right;
                             overflow: elide;
                         }
-                        Text {
+                        if channel.now-text != "": Text {
                             text: channel.now-text;
                             color: Theme.muted;
-                            font-size: 14px;
+                            font-size: 12px;
                             horizontal-alignment: right;
                             overflow: elide;
                         }
                     }
-                    ChannelLogo { channel: channel; size: 56px; }
+                    ChannelLogo { channel: channel; size: 46px; }
                 }
                 TouchArea {
-                    clicked => { LiveTvState.channel-opened(channel.id); }
+                    clicked => {
+                        LiveTvState.panel-current-id = channel.id;
+                        LiveTvState.channel-opened(channel.id);
+                    }
                 }
             }
         }

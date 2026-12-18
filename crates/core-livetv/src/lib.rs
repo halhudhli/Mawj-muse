@@ -1261,6 +1261,177 @@ pub fn programme_progress(programme: &Programme, now_unix: i64) -> Option<f64> {
     Some(ratio.clamp(0.0, 1.0))
 }
 
+// -------------------------------------------------- مصادر الدليل
+
+/// أقصى عدد مصادر دليل تُجلب في المرة الواحدة (2.9): المحفوظ
+/// أولاً، ثم ترويسة القائمة، ثم المشتق من Xtream.
+pub const MAX_EPG_SOURCES: usize = 3;
+
+fn valid_http_url(url: &str) -> bool {
+    (url.starts_with("http://") || url.starts_with("https://"))
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control())
+        && url.len() > "https://".len()
+}
+
+/// روابط الدليل المحفوظة (`livetv.epg_urls`): قد تحمل أكثر من
+/// رابط مفصولاً بفاصلة أو سطر أو مسافة (صيغة الإدخال حرة).
+pub fn split_saved_epg_urls(saved: &str) -> Vec<String> {
+    saved
+        .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+        .map(str::trim)
+        .filter(|u| valid_http_url(u))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// فكّ ترميز مئوي لقيمة استعلام؛ `+` يبقى حرفياً لأن كلمات
+/// المرور قد تحمله.
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
+            if let Ok(byte) = u8::from_str_radix(hex, 16) {
+                out.push(byte);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn query_param(url: &str, key: &str) -> Option<String> {
+    let query = url.split_once('?')?.1.split('#').next()?;
+    query.split('&').find_map(|pair| {
+        let (name, value) = pair.split_once('=')?;
+        (name == key).then(|| percent_decode(value))
+    })
+}
+
+/// رابط `xmltv.php` مشتق من رابط Xtream المحفوظ (بصيغة
+/// `get.php`/`player_api.php` أو قاعدة مع بيانات اعتماد في
+/// الاستعلام). الناتج يحمل بيانات الاعتماد: سرّ لا يُسجَّل.
+pub fn derive_xmltv_url(livetv_url: &str) -> Option<String> {
+    let username = query_param(livetv_url, "username")?;
+    let password = query_param(livetv_url, "password")?;
+    if username.is_empty() || password.is_empty() {
+        return None;
+    }
+    let (scheme, rest) = livetv_url.split_once("://")?;
+    let authority = rest.split('/').next()?;
+    if authority.is_empty() {
+        return None;
+    }
+    let base = format!("{scheme}://{authority}");
+    Some(XtreamCredentials::new(&base, &username, &password).xmltv_url())
+}
+
+/// تجميع مصادر الدليل بترتيب الأولوية، بلا تكرار، وبحدّ
+/// `MAX_EPG_SOURCES`: ١) المحفوظ `livetv.epg_urls`
+/// ٢) ترويسة `url-tvg` من القائمة ٣) `xmltv.php` المشتق.
+pub fn collect_epg_sources(
+    saved: Option<&str>,
+    header_urls: &[String],
+    livetv_url: Option<&str>,
+) -> Vec<String> {
+    let mut sources: Vec<String> = Vec::new();
+    let mut push = |url: String| {
+        if valid_http_url(&url) && !sources.contains(&url) && sources.len() < MAX_EPG_SOURCES {
+            sources.push(url);
+        }
+    };
+    if let Some(saved) = saved {
+        for url in split_saved_epg_urls(saved) {
+            push(url);
+        }
+    }
+    for url in header_urls {
+        push(url.trim().to_owned());
+    }
+    if let Some(url) = livetv_url.and_then(derive_xmltv_url) {
+        push(url);
+    }
+    sources
+}
+
+/// دليل مضغوط gzip؟ بالامتداد (قبل الاستعلام) أو بالبصمة.
+/// لا فكّ ضغط هنا ولا في الطبقة الأعلى بعد (لا تبعية flate2)،
+/// فيُصرَّح للمستخدم بدل عرض فراغ صامت.
+pub fn is_gzip_guide(url: &str, bytes: &[u8]) -> bool {
+    let path = url.split(['?', '#']).next().unwrap_or(url).to_ascii_lowercase();
+    path.ends_with(".gz") || bytes.starts_with(&[0x1F, 0x8B])
+}
+
+/// مراجع مطابقة قنوات القائمة (tvg-id ثم tvg-name ثم الاسم)
+/// بحدّ عدد القنوات المعروضة نفسه.
+pub fn channel_refs(playlist: &M3uPlaylist, limit: usize) -> Vec<ChannelRef> {
+    playlist
+        .channels
+        .iter()
+        .take(limit)
+        .map(|ch| ChannelRef {
+            epg_id: ch.tvg_id.clone(),
+            name: ch.name.clone(),
+            tvg_name: ch.tvg_name.clone(),
+        })
+        .collect()
+}
+
+/// دمج أدلة مصادر متعددة: قنوات بلا تكرار معرّف، وبرامج بلا
+/// تكرار (قناة، بدء، عنوان)، مرتبة بالقناة ثم البدء.
+pub fn merge_guides(guides: Vec<Guide>) -> Guide {
+    let mut merged = Guide::default();
+    for guide in guides {
+        for channel in guide.channels {
+            if !merged.channels.iter().any(|c| c.id == channel.id) {
+                merged.channels.push(channel);
+            }
+        }
+        for programme in guide.programmes {
+            let duplicate = merged.programmes.iter().any(|p| {
+                p.channel_id == programme.channel_id
+                    && p.start_unix == programme.start_unix
+                    && p.title == programme.title
+            });
+            if !duplicate {
+                merged.programmes.push(programme);
+            }
+        }
+    }
+    merged
+        .programmes
+        .sort_by(|a, b| a.channel_id.cmp(&b.channel_id).then(a.start_unix.cmp(&b.start_unix)));
+    merged
+}
+
+/// برامج قناة دليل متقاطعة مع نافذة [from, to)، مرتبة بالبدء،
+/// بحدّ أقصى لورقة الدليل.
+pub fn programmes_for<'a>(
+    guide: &'a Guide,
+    guide_channel_id: &str,
+    from_unix: i64,
+    to_unix: i64,
+    limit: usize,
+) -> Vec<&'a Programme> {
+    let mut list: Vec<&Programme> = guide
+        .programmes
+        .iter()
+        .filter(|p| {
+            p.channel_id == guide_channel_id
+                && p.start_unix < to_unix
+                && p.stop_unix.unwrap_or(p.start_unix) >= from_unix
+        })
+        .collect();
+    list.sort_by_key(|p| p.start_unix);
+    list.truncate(limit);
+    list
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1449,6 +1620,78 @@ https://example.com/live/bare.m3u8\r\n";
         let progress = programme_progress(now.expect("برنامج حالي"), during)
             .expect("تقدّم محسوب");
         assert!(progress > 0.4 && progress < 0.5);
+    }
+
+    #[test]
+    fn collects_epg_sources_in_priority_order_capped() {
+        let header = vec![
+            "https://example.com/a.xml".to_owned(),
+            "https://example.com/b.xml".to_owned(),
+        ];
+        let sources = collect_epg_sources(
+            Some("https://example.com/saved.xml, https://example.com/a.xml"),
+            &header,
+            Some("http://host:8080/get.php?username=u%20ser&password=p%40ss&type=m3u_plus"),
+        );
+        assert_eq!(sources.len(), MAX_EPG_SOURCES);
+        assert_eq!(sources[0], "https://example.com/saved.xml");
+        assert_eq!(sources[1], "https://example.com/a.xml");
+        assert_eq!(sources[2], "https://example.com/b.xml");
+        // بلا محفوظ/ترويسة: المشتق من Xtream وحده، باعتماد مرمّز.
+        let derived = collect_epg_sources(
+            None,
+            &[],
+            Some("http://host:8080/get.php?username=u%20ser&password=p%40ss"),
+        );
+        assert_eq!(
+            derived,
+            vec!["http://host:8080/xmltv.php?username=u%20ser&password=p%40ss".to_owned()]
+        );
+        // قائمة M3U عادية بلا اعتماد: لا مصدر.
+        assert!(collect_epg_sources(None, &[], Some("https://example.com/list.m3u")).is_empty());
+        assert!(collect_epg_sources(Some("ليس رابطاً"), &[], None).is_empty());
+    }
+
+    #[test]
+    fn detects_gzip_guides_and_merges_sources() {
+        assert!(is_gzip_guide("https://example.com/guide.xml.gz?x=1", b""));
+        assert!(is_gzip_guide("https://example.com/guide.xml", &[0x1F, 0x8B, 8]));
+        assert!(!is_gzip_guide("https://example.com/guide.xml", b"<?xml"));
+        let one = parse_xmltv(
+            "<tv><channel id=\"a\"><display-name>A</display-name></channel>\
+             <programme start=\"20261218210000 +0300\" stop=\"20261218220000 +0300\" channel=\"a\">\
+             <title>أول</title></programme></tv>",
+            None,
+            None,
+        );
+        let two = parse_xmltv(
+            "<tv><channel id=\"a\"><display-name>A2</display-name></channel>\
+             <programme start=\"20261218210000 +0300\" stop=\"20261218220000 +0300\" channel=\"a\">\
+             <title>أول</title></programme>\
+             <programme start=\"20261218220000 +0300\" stop=\"20261218230000 +0300\" channel=\"a\">\
+             <title>ثانٍ</title></programme></tv>",
+            None,
+            None,
+        );
+        let merged = merge_guides(vec![one, two]);
+        assert_eq!(merged.channels.len(), 1);
+        assert_eq!(merged.programmes.len(), 2);
+        let from = parse_xmltv_time("20261218213000 +0300").expect("وقت");
+        let to = parse_xmltv_time("20261219000000 +0300").expect("وقت");
+        let list = programmes_for(&merged, "a", from, to, 10);
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].title, "أول");
+        assert!(programmes_for(&merged, "missing", from, to, 10).is_empty());
+    }
+
+    #[test]
+    fn channel_refs_keep_tvg_id_for_matching() {
+        let playlist = parse_m3u(M3U);
+        let refs = channel_refs(&playlist, 2);
+        assert_eq!(refs.len(), 2);
+        assert_eq!(refs[0].epg_id.as_deref(), Some("kbs2.kr"));
+        assert_eq!(refs[0].tvg_name.as_deref(), Some("KBS2"));
+        assert_eq!(refs[1].epg_id, None);
     }
 
     #[test]
