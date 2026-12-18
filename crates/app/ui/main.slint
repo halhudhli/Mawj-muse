@@ -1,5 +1,4 @@
 import { Theme } from "theme.slint";
-// خطوط موج نفسها من composeResources/font عند 28fa0ca.
 import { Strings } from "strings.slint";
 import { MawjLogo8 } from "logo.slint";
 import { PlayerTestPage } from "player-test.slint";
@@ -22,5 +21,145 @@ export component MainWindow inherits Window {
     property <bool> show-splash: true;
     in-out property <bool> show-player: false;
 
-    // البحر يُرسم مرة واحدة داخل كل صفحة (SeaBackground في
-    // common.slint) لا هنا أيضاً؛ التفاصيل والمشغّل بلا بحر.
+    // البحر يُرسم مرة واحدة داخل كل صفحة (SeaBackground) لا هنا.
+
+    if false: VerticalLayout {
+        alignment: center;
+        spacing: 22px;
+        padding: 48px;
+        HorizontalLayout {
+            alignment: center;
+            MawjLogo8 { size: 132px; }
+        }
+        Text {
+            text: Strings.app-name;
+            color: Theme.ink-strong;
+            font-size: 60px;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: Strings.app-name-latin;
+            color: Theme.gold;
+            font-size: 15px;
+            letter-spacing: 6px;
+            horizontal-alignment: center;
+        }
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: min(560px, root.width - 96px);
+                background: Theme.sea-raised;
+                border-color: Theme.gold.with-alpha(0.12);
+                border-width: 1px;
+                border-radius: 20px;
+                VerticalLayout {
+                    padding: 22px;
+                    spacing: 10px;
+                    Text {
+                        text: Strings.build-info;
+                        color: Theme.gold-light;
+                        font-size: 15px;
+                        font-weight: 600;
+                        horizontal-alignment: right;
+                    }
+                    Text {
+                        text: root.build-info;
+                        color: Theme.muted;
+                        font-size: 13px;
+                        horizontal-alignment: right;
+                        wrap: word-wrap;
+                    }
+                    Rectangle { height: 1px; background: Theme.gold.with-alpha(0.18); }
+                    Text {
+                        text: Strings.crash-reader;
+                        color: Theme.gold-light;
+                        font-size: 15px;
+                        font-weight: 600;
+                        horizontal-alignment: right;
+                    }
+                    Text {
+                        text: root.exit-summary;
+                        color: Theme.muted;
+                        font-size: 13px;
+                        horizontal-alignment: right;
+                        wrap: word-wrap;
+                    }
+                    Rectangle {
+                        height: 48px;
+                        background: Theme.sea-card;
+                        border-color: Theme.gold.with-alpha(0.35);
+                        border-width: 1px;
+                        border-radius: 12px;
+                        Text {
+                            text: "تجربة المشغّل";
+                            color: Theme.gold-light;
+                            font-size: 16px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            clicked => { root.show-player = true; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if !root.show-player && !root.show-splash: Phase1Shell { width: parent.width; height: parent.height; }
+    if !root.show-player && !root.show-splash: Rectangle {
+        x: 12px; y: 12px; width: 150px; height: 40px; border-radius: 20px;
+        background: Theme.gold.with-alpha(0.16);
+        Text { text: "تجربة المشغّل"; color: Theme.gold; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
+        TouchArea { clicked => { root.show-player = true; } }
+    }
+    if root.show-player: PlayerTestPage {
+        close => { root.show-player = false; }
+    }
+
+    // افتتاحية «طلوع الشمس» بشعار 8 الأساسي اللامع 5 ثوانٍ، تُتخطى باللمس (بطاقة splash).
+    if root.show-splash: Rectangle {
+        background: Theme.splash-bg;
+        property <float> rise: 0;
+        init => { rise = 1; }
+        animate rise {
+            duration: 4200ms;
+            easing: cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        MawjLogo8 {
+            size: 150px;
+            x: (parent.width - self.width) / 2;
+            y: parent.height * 0.62 - parent.height * 0.34 * parent.rise;
+            opacity: 0.25 + 0.75 * parent.rise;
+        }
+        Text {
+            text: Strings.app-name;
+            color: Theme.ink-strong;
+            font-size: 60px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            width: parent.width;
+            y: parent.height * 0.62;
+            opacity: parent.rise;
+        }
+        Text {
+            text: Strings.app-name-latin;
+            color: Theme.gold;
+            font-size: 15px;
+            letter-spacing: 6px;
+            horizontal-alignment: center;
+            width: parent.width;
+            y: parent.height * 0.62 + 84px;
+            opacity: parent.rise;
+        }
+        TouchArea {
+            clicked => { root.show-splash = false; }
+        }
+        Timer {
+            interval: 5s;
+            running: root.show-splash;
+            triggered => { root.show-splash = false; }
+        }
+    }
+}
