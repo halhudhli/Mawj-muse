@@ -2,7 +2,7 @@
 // في موج الحالي بالإنجليزية). الغرفة والمزامنة في core-party،
 // والاتصال اللحظي بالخادم عند Rust.
 import { Theme } from "theme.slint";
-import { SeaBackground, GoldButton, GhostButton, SeaTextField, ToggleSwitch } from "common.slint";
+import { SeaBackground, SeaTextField } from "common.slint";
 
 export global PartyState {
     in property <string> room-code: "";
@@ -25,117 +25,374 @@ export global PartyState {
     callback send-message(string);
 }
 
+// أزرار/مفتاح بأرقام مرجع 4.9-4.10 (common خارج النطاق).
+component RefToggle inherits Rectangle {
+    in property <bool> on: false;
+    callback toggled;
+    width: 46px;
+    height: 26px;
+    border-radius: 13px;
+    background: root.on
+        ? @linear-gradient(90deg, #E9CF92, #B8954F)
+        : #2A3542;
+    Rectangle {
+        x: root.on ? 3px : parent.width - 23px;
+        y: 3px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: root.on ? #FFFFFF : Theme.faint;
+        animate x { duration: 160ms; easing: ease-out; }
+    }
+    TouchArea { clicked => { root.toggled(); } }
+}
+
+component GoldPill inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> busy: false;
+    in property <length> pill-height: 52px;
+    callback clicked;
+    height: root.pill-height;
+    border-radius: root.pill-height / 2;
+    background: @linear-gradient(90deg, #E9CF92, #C9A560);
+    opacity: root.enabled ? 1 : 0.55;
+    Text {
+        text: root.busy ? "…" : root.label;
+        color: Theme.on-gold;
+        font-size: 15px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        enabled: root.enabled && !root.busy;
+        clicked => { root.clicked(); }
+    }
+}
+
+component RefChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> danger: false;
+    in property <bool> small: false;
+    callback clicked;
+    height: root.small ? 28px : 38px;
+    width: label-text.preferred-width + (root.small ? 22px : 32px);
+    border-radius: self.height / 2;
+    background: Theme.sea-raised.with-alpha(0.55);
+    border-color: root.danger
+        ? #7A3238 : Theme.muted.with-alpha(0.28);
+    border-width: 1px;
+    opacity: root.enabled ? 1 : 0.5;
+    label-text := Text {
+        text: root.label;
+        color: root.danger ? #FF8F8F : Theme.ink;
+        font-size: root.small ? 12px : 14px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
 export component PartyPage inherits Rectangle {
     SeaBackground { width: parent.width; height: parent.height; }
-    VerticalLayout {
-        padding: 48px;
-        spacing: 20px;
-        alignment: start;
-        Text {
-            text: "المشاهدة الجماعية";
-            color: Theme.ink-strong;
-            font-size: 40px;
-            font-weight: 800;
-            horizontal-alignment: right;
-        }
-        if PartyState.room-code == "": VerticalLayout {
-            spacing: 16px;
-            GoldButton {
-                label: "إنشاء غرفة";
-                busy: PartyState.busy;
-                clicked => { PartyState.create-room(); }
-            }
-            SeaTextField {
-                text <=> PartyState.join-code;
-                placeholder: "رمز الغرفة";
-                ltr: true;
-            }
-            GhostButton {
-                label: "الانضمام إلى غرفة";
-                enabled: !PartyState.busy;
-                clicked => { PartyState.join-room(PartyState.join-code); }
-            }
-        }
-        if PartyState.room-code != "": VerticalLayout {
-            spacing: 14px;
-            Text {
-                text: "رمز الغرفة: " + PartyState.room-code;
-                color: Theme.gold-light;
-                font-size: 28px;
-                font-weight: 700;
-                horizontal-alignment: right;
-            }
-            Text {
-                text: PartyState.hosted-text;
-                color: Theme.muted;
-                font-size: 17px;
-                horizontal-alignment: right;
-            }
-            if PartyState.media-text != "": Text {
-                text: PartyState.media-text;
-                color: Theme.gold-light;
-                font-size: 18px;
-                horizontal-alignment: right;
-            }
-            for member[idx] in PartyState.members: HorizontalLayout {
-                spacing: 12px;
-                if PartyState.is-host && idx > 0: GhostButton {
-                    label: "إزالة";
-                    width: 90px;
-                    clicked => { PartyState.remove-member(idx); }
-                }
+    Flickable {
+        width: parent.width;
+        height: parent.height;
+        content-width: self.width;
+        content-height: content.preferred-height;
+        content := VerticalLayout {
+            width: root.width;
+            padding: 40px;
+            padding-top: 16px;
+            padding-bottom: 40px;
+            spacing: 34px;
+            // رأس 4.9: مربع 46 وعنوان 32 (بلا رجوع في النموذج).
+            HorizontalLayout {
+                spacing: 14px;
+                alignment: end;
                 Text {
-                    text: member;
+                    text: "المشاهدة الجماعية";
                     color: Theme.ink;
-                    font-size: 18px;
-                    horizontal-alignment: right;
+                    font-size: 32px;
                     vertical-alignment: center;
                 }
-            }
-            if PartyState.is-host: HorizontalLayout {
-                spacing: 12px;
-                ToggleSwitch {
-                    on: PartyState.host-only;
-                    toggled => { PartyState.toggle-host-only(); }
-                }
-                Text {
-                    text: "يقتصر التحكم بالتشغيل على المضيف";
-                    color: Theme.ink;
-                    font-size: 16px;
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
-                }
-            }
-            for message in PartyState.messages: Text {
-                text: message;
-                color: Theme.ink;
-                font-size: 16px;
-                horizontal-alignment: right;
-                wrap: word-wrap;
-            }
-            SeaTextField {
-                text <=> PartyState.message-text;
-                placeholder: "رسالة";
-                accepted => {
-                    PartyState.send-message(PartyState.message-text);
-                    PartyState.message-text = "";
+                Rectangle {
+                    width: 46px;
+                    height: 46px;
+                    border-radius: 12px;
+                    background: #16222E.with-alpha(0.9);
+                    border-color: Theme.muted.with-alpha(0.14);
+                    border-width: 1px;
+                    Text {
+                        text: "›";
+                        color: Theme.ink;
+                        font-size: 26px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
                 }
             }
-            GhostButton {
-                label: "مغادرة الغرفة";
-                clicked => { PartyState.leave-room(); }
+            // بطاقة انضمام 580 يميناً وبطاقة غرفة 560 يساراً.
+            HorizontalLayout {
+                spacing: 20px;
+                // بطاقة الغرفة (يساراً في التخطيط LTR).
+                Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: 18px;
+                    clip: true;
+                    background: Theme.sea-raised.with-alpha(0.96);
+                    border-color: Theme.muted.with-alpha(0.14);
+                    border-width: 1px;
+                    VerticalLayout {
+                        // ترويسة صورة 200 بتدرّج نحو البطاقة؛
+                        // صورة العمل الفعلية غير موجودة في النموذج.
+                        Rectangle {
+                            height: 200px;
+                            background: @linear-gradient(180deg, Theme.sea-crest, Theme.sea-raised);
+                        }
+                        VerticalLayout {
+                            padding: 22px;
+                            padding-top: 0px;
+                            spacing: 12px;
+                            HorizontalLayout {
+                                spacing: 10px;
+                                if PartyState.room-code != "": RefChip {
+                                    label: PartyState.room-code;
+                                    small: true;
+                                }
+                                Text {
+                                    text: PartyState.room-code != ""
+                                        ? "أنت داخل الغرفة"
+                                        : "لا غرفة بعد";
+                                    color: Theme.ink;
+                                    font-size: 24px;
+                                    font-weight: 700;
+                                    horizontal-stretch: 1;
+                                    horizontal-alignment: right;
+                                }
+                            }
+                            if PartyState.hosted-text != "": Text {
+                                text: PartyState.hosted-text;
+                                color: Theme.faint;
+                                font-size: 13px;
+                                horizontal-alignment: right;
+                            }
+                            if PartyState.media-text != "": Text {
+                                text: PartyState.media-text;
+                                color: Theme.ink;
+                                font-size: 26px;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                            }
+                            // أعضاء: دائرة 54 والاسم 11 تحتها.
+                            HorizontalLayout {
+                                spacing: 12px;
+                                alignment: end;
+                                for member[idx] in PartyState.members:
+                                    VerticalLayout {
+                                        width: 72px;
+                                        spacing: 4px;
+                                        HorizontalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                                width: 54px;
+                                                height: 54px;
+                                                border-radius: 27px;
+                                                background: @linear-gradient(135deg, #8E8AC9, #3A3767 60%, #1B1A33);
+                                                border-color: idx == 0
+                                                    ? Theme.gold
+                                                    : #FFFFFF.with-alpha(0.2);
+                                                border-width: idx == 0
+                                                    ? 2px : 1.5px;
+                                            }
+                                        }
+                                        Text {
+                                            text: member;
+                                            color: Theme.faint;
+                                            font-size: 11px;
+                                            horizontal-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        if PartyState.is-host && idx > 0:
+                                            RefChip {
+                                                label: "إزالة";
+                                                small: true;
+                                                clicked => {
+                                                    PartyState.remove-member(idx);
+                                                }
+                                            }
+                                    }
+                            }
+                            if PartyState.is-host: HorizontalLayout {
+                                spacing: 12px;
+                                RefToggle {
+                                    on: PartyState.host-only;
+                                    toggled => {
+                                        PartyState.toggle-host-only();
+                                    }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 1px;
+                                    Text {
+                                        text: "يقتصر التحكم بالتشغيل على المضيف";
+                                        color: Theme.ink;
+                                        font-size: 15px;
+                                        horizontal-alignment: right;
+                                    }
+                                    Text {
+                                        text: "ما زال بإمكان الآخرين الإيقاف أو الإرجاع لأنفسهم.";
+                                        color: Theme.faint;
+                                        font-size: 12px;
+                                        horizontal-alignment: right;
+                                    }
+                                }
+                            }
+                            // فقاعات محادثة 4.10.
+                            for message in PartyState.messages:
+                                HorizontalLayout {
+                                    alignment: end;
+                                    Rectangle {
+                                        width: min(
+                                            bubble.preferred-width + 24px,
+                                            260px);
+                                        height: 38px;
+                                        border-radius: 14px;
+                                        background: #1B2733;
+                                        bubble := Text {
+                                            x: 12px;
+                                            width: parent.width - 24px;
+                                            height: parent.height;
+                                            text: message;
+                                            color: Theme.ink;
+                                            font-size: 14px;
+                                            horizontal-alignment: right;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                    }
+                                }
+                            if PartyState.room-code != "": SeaTextField {
+                                height: 40px;
+                                border-radius: 12px;
+                                background: #0A121A;
+                                text <=> PartyState.message-text;
+                                placeholder: "رسالة";
+                                accepted => {
+                                    PartyState.send-message(
+                                        PartyState.message-text);
+                                    PartyState.message-text = "";
+                                }
+                            }
+                            if PartyState.state-text != "": Text {
+                                text: PartyState.state-text;
+                                color: Theme.faint;
+                                font-size: 13px;
+                                horizontal-alignment: right;
+                                wrap: word-wrap;
+                            }
+                            if PartyState.room-code != "": HorizontalLayout {
+                                spacing: 10px;
+                                if PartyState.is-host: RefChip {
+                                    label: "إنهاء للجميع";
+                                    danger: true;
+                                    clicked => { PartyState.end-room(); }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                RefChip {
+                                    label: "مغادرة الغرفة";
+                                    clicked => { PartyState.leave-room(); }
+                                }
+                            }
+                        }
+                    }
+                }
+                // بطاقة الانضمام (يميناً).
+                Rectangle {
+                    width: 540px;
+                    border-radius: 18px;
+                    background: Theme.sea-raised.with-alpha(0.96);
+                    border-color: Theme.muted.with-alpha(0.14);
+                    border-width: 1px;
+                    VerticalLayout {
+                        padding: 26px;
+                        spacing: 14px;
+                        Text {
+                            text: "الانضمام إلى مشاهدة جماعية";
+                            color: Theme.ink;
+                            font-size: 26px;
+                            font-weight: 700;
+                            horizontal-alignment: right;
+                        }
+                        Text {
+                            text: "أدخل الرمز المكوّن من 6 أحرف الذي شاركه صديقك.";
+                            color: Theme.faint;
+                            font-size: 15px;
+                            horizontal-alignment: right;
+                            wrap: word-wrap;
+                        }
+                        // صندوق رمز 76 radius 14 وحدّ ذهبي وخط 32؛
+                        // المرجع ست خانات 64×76 ولا فهرسة نص في Slint.
+                        Rectangle {
+                            height: 76px;
+                            border-radius: 14px;
+                            background: #0A121A;
+                            border-color: Theme.gold;
+                            border-width: 1px;
+                            code-input := TextInput {
+                                width: parent.width;
+                                height: parent.height;
+                                text <=> PartyState.join-code;
+                                color: Theme.ink;
+                                font-size: 32px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                accepted => {
+                                    PartyState.join-room(
+                                        PartyState.join-code);
+                                }
+                            }
+                            if PartyState.join-code == "": Text {
+                                width: parent.width;
+                                height: parent.height;
+                                text: "رمز الغرفة";
+                                color: Theme.faint;
+                                font-size: 20px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                        GoldPill {
+                            label: "انضمام";
+                            busy: PartyState.busy;
+                            enabled: !PartyState.busy;
+                            clicked => {
+                                PartyState.join-room(PartyState.join-code);
+                            }
+                        }
+                        Text {
+                            text: "لاستضافة غرفة، ابدأ المشاهدة الجماعية من المشغّل.";
+                            color: Theme.faint;
+                            font-size: 13px;
+                            horizontal-alignment: center;
+                        }
+                        HorizontalLayout {
+                            alignment: center;
+                            RefChip {
+                                label: "إنشاء غرفة";
+                                enabled: !PartyState.busy;
+                                clicked => { PartyState.create-room(); }
+                            }
+                        }
+                    }
+                }
             }
-            if PartyState.is-host: GhostButton {
-                label: "إنهاء للجميع";
-                clicked => { PartyState.end-room(); }
-            }
-        }
-        Text {
-            text: PartyState.state-text;
-            color: Theme.muted;
-            font-size: 16px;
-            horizontal-alignment: right;
-            wrap: word-wrap;
         }
     }
 }

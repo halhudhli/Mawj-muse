@@ -7,7 +7,7 @@
 // TODO(تحقق): شكل حوار الإدخال في موج لكل خدمة؛ هذا شكل
 // موحّد بثيم «بحر موج» حتى يُطابَق مع الكود.
 import { Theme } from "theme.slint";
-import { SeaTextField, GoldButton, GhostButton } from "common.slint";
+import { SeaTextField } from "common.slint";
 
 export global InputDialogState {
     in property <bool> open: false;
@@ -24,10 +24,72 @@ export global InputDialogState {
     in property <string> status-text: "";
     in-out property <string> input-text;
 
+    // حوار ربط OAuth برمز جهاز (3.16، services_ui::bind):
+    // يعرض رمز المستخدم ورابط التفعيل والحالة فقط؛ رمز الجهاز
+    // السري ورموز الوصول لا تصل الواجهة أبداً.
+    in property <bool> oauth-open: false;
+    in property <string> oauth-title: "";
+    in property <string> oauth-user-code: "";
+    in property <string> oauth-url: "";
+    in property <string> oauth-status: "";
+    in property <bool> oauth-busy: false;
+
     callback save();
     callback delete-value();
     callback test-value();
     callback close();
+    callback oauth-cancel();
+}
+
+// أزرار بأرقام المرجع: كبسولة ذهب padding ‏8/20 وشريحة حدّ
+// padding ‏7/16 خط 14 (common خارج النطاق وأزراره radius 14).
+component GoldPill inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> busy: false;
+    callback clicked;
+    height: 42px;
+    width: label-text.preferred-width + 44px;
+    border-radius: 21px;
+    background: @linear-gradient(90deg, #E9CF92, #C9A560);
+    opacity: root.enabled ? 1 : 0.55;
+    label-text := Text {
+        text: root.busy ? "…" : root.label;
+        color: Theme.on-gold;
+        font-size: 14px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        enabled: root.enabled && !root.busy;
+        clicked => { root.clicked(); }
+    }
+}
+
+component OutlineChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> danger: false;
+    callback clicked;
+    height: 38px;
+    width: label-text.preferred-width + 36px;
+    border-radius: 19px;
+    background: Theme.sea-raised.with-alpha(0.55);
+    border-color: root.danger ? #7A3238 : Theme.muted.with-alpha(0.28);
+    border-width: 1px;
+    opacity: root.enabled ? 1 : 0.5;
+    label-text := Text {
+        text: root.label;
+        color: root.danger ? #FF8F8F : Theme.ink;
+        font-size: 14px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
 }
 
 export component InputDialog inherits Rectangle {
@@ -38,30 +100,30 @@ export component InputDialog inherits Rectangle {
         Rectangle {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: min(760px, parent.width - 80px);
-            height: 470px;
-            border-radius: 24px;
+            width: min(680px, parent.width - 80px);
+            height: 420px;
+            border-radius: 20px;
             background: Theme.sea-raised;
-            border-color: Theme.gold.with-alpha(0.35);
+            border-color: Theme.muted.with-alpha(0.14);
             border-width: 1px;
             TouchArea { }
             VerticalLayout {
                 width: parent.width;
                 height: parent.height;
-                padding: 30px;
-                spacing: 16px;
+                padding: 26px;
+                spacing: 14px;
                 Text {
                     text: InputDialogState.title;
-                    color: Theme.ink-strong;
-                    font-size: 27px;
-                    font-weight: 800;
+                    color: Theme.ink;
+                    font-size: 24px;
+                    font-weight: 700;
                     horizontal-alignment: right;
                     overflow: elide;
                 }
                 if InputDialogState.description != "": Text {
                     text: InputDialogState.description;
-                    color: Theme.muted;
-                    font-size: 16px;
+                    color: Theme.faint;
+                    font-size: 13px;
                     horizontal-alignment: right;
                     wrap: word-wrap;
                 }
@@ -70,19 +132,22 @@ export component InputDialog inherits Rectangle {
                     Text {
                         text: InputDialogState.masked-text;
                         color: Theme.gold-light;
-                        font-size: 17px;
+                        font-size: 15px;
                         horizontal-alignment: left;
                         vertical-alignment: center;
                     }
                     Text {
                         text: "المحفوظ حالياً:";
-                        color: Theme.muted;
-                        font-size: 16px;
+                        color: Theme.faint;
+                        font-size: 13px;
                         horizontal-alignment: right;
                         vertical-alignment: center;
                     }
                 }
                 SeaTextField {
+                    height: 50px;
+                    border-radius: 16px;
+                    background: #0A121A;
                     text <=> InputDialogState.input-text;
                     placeholder: InputDialogState.placeholder;
                     password: InputDialogState.password;
@@ -92,7 +157,7 @@ export component InputDialog inherits Rectangle {
                 if InputDialogState.status-text != "": Text {
                     text: InputDialogState.status-text;
                     color: Theme.gold-light;
-                    font-size: 16px;
+                    font-size: 14px;
                     horizontal-alignment: right;
                     wrap: word-wrap;
                 }
@@ -100,30 +165,105 @@ export component InputDialog inherits Rectangle {
                 // التخطيط LTR فيُعكس الترتيب: إلغاء يميناً
                 // والحفظ يساراً كما أزرار RTL عادةً.
                 HorizontalLayout {
-                    spacing: 12px;
-                    GoldButton {
+                    spacing: 10px;
+                    GoldPill {
                         label: "حفظ";
-                        width: 170px;
                         busy: InputDialogState.busy;
                         clicked => { InputDialogState.save(); }
                     }
-                    if InputDialogState.can-test: GhostButton {
+                    if InputDialogState.can-test: OutlineChip {
                         label: "اختبار";
-                        width: 150px;
                         enabled: !InputDialogState.busy;
                         clicked => { InputDialogState.test-value(); }
                     }
-                    if InputDialogState.has-value: GhostButton {
+                    if InputDialogState.has-value: OutlineChip {
                         label: "حذف";
-                        width: 150px;
+                        danger: true;
                         enabled: !InputDialogState.busy;
                         clicked => { InputDialogState.delete-value(); }
                     }
                     Rectangle { horizontal-stretch: 1; }
-                    GhostButton {
+                    OutlineChip {
                         label: "إلغاء";
-                        width: 150px;
                         clicked => { InputDialogState.close(); }
+                    }
+                }
+            }
+        }
+    }
+    // حوار رمز جهاز OAuth فوق حوار الإدخال إن تزامنا.
+    // ملاحظة 3.16: «الدخول برمز» والرمز كبيراً؛ زرّا نسخ الرمز
+    // وفتح الصفحة بلا callback فلا يُخترعان هنا.
+    if InputDialogState.oauth-open: Rectangle {
+        background: Theme.sea.with-alpha(0.72);
+        TouchArea { }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(680px, parent.width - 80px);
+            height: 460px;
+            border-radius: 20px;
+            background: Theme.sea-raised;
+            border-color: Theme.muted.with-alpha(0.14);
+            border-width: 1px;
+            TouchArea { }
+            VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                padding: 26px;
+                spacing: 14px;
+                Text {
+                    text: InputDialogState.oauth-title;
+                    color: Theme.ink;
+                    font-size: 24px;
+                    font-weight: 700;
+                    horizontal-alignment: right;
+                    overflow: elide;
+                }
+                Text {
+                    text: "افتح رابط التفعيل على هاتفك أو حاسوبك وأدخل الرمز التالي:";
+                    color: Theme.faint;
+                    font-size: 13px;
+                    horizontal-alignment: right;
+                    wrap: word-wrap;
+                }
+                if InputDialogState.oauth-user-code != "": Rectangle {
+                    height: 96px;
+                    border-radius: 16px;
+                    background: #0A121A;
+                    border-color: Theme.muted.with-alpha(0.14);
+                    border-width: 1px;
+                    Text {
+                        text: InputDialogState.oauth-user-code;
+                        color: Theme.gold-light;
+                        font-size: 44px;
+                        font-weight: 700;
+                        letter-spacing: 6px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                if InputDialogState.oauth-url != "": Text {
+                    text: InputDialogState.oauth-url;
+                    color: Theme.ink;
+                    font-size: 17px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                if InputDialogState.oauth-status != "": Text {
+                    text: InputDialogState.oauth-status;
+                    color: Theme.faint;
+                    font-size: 13px;
+                    horizontal-alignment: right;
+                    wrap: word-wrap;
+                }
+                Rectangle { vertical-stretch: 1; }
+                HorizontalLayout {
+                    spacing: 10px;
+                    Rectangle { horizontal-stretch: 1; }
+                    OutlineChip {
+                        label: InputDialogState.oauth-busy ? "إلغاء الربط" : "إغلاق";
+                        clicked => { InputDialogState.oauth-cancel(); }
                     }
                 }
             }

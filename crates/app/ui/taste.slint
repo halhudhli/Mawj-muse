@@ -1,38 +1,139 @@
 // تعديل الملف 4.4 وذوقي 4.5-4.6 والسنة في موج 4.7
 // ومذكراتي 4.8 والتحكم بالشاشة 4.11 من مرجع HTML.
 // النصوص حرفياً من المرجع؛ الأرقام من Rust (حساب/مكتبة).
+// الأبعاد بأرقام CSS المرجع؛ مكوّنات common (مفتاح 56×32
+// وشريحة 44 وأزرار radius 14) لا تطابقها فتُبنى محلياً.
 import { Theme } from "theme.slint";
-import {
-    SeaBackground, SectionHeader, Chip, GhostButton, GoldButton,
-    ToggleSwitch, SeaTextField
-} from "common.slint";
+import { SeaBackground, SeaTextField } from "common.slint";
 
+// رأس: مربع رجوع 46 radius 12 يميناً وعنوان 32 (34 مذكرات).
 component BackTitle inherits HorizontalLayout {
     in property <string> title;
+    in property <length> title-size: 32px;
     callback back();
-    spacing: 16px;
+    spacing: 14px;
     alignment: end;
     Text {
         text: root.title;
-        color: Theme.ink-strong; font-size: 40px; font-weight: 800;
-        horizontal-alignment: right;
+        color: Theme.ink;
+        font-size: root.title-size;
+        vertical-alignment: center;
     }
     Rectangle {
-        width: 52px; height: 52px; border-radius: 14px;
-        background: Theme.sea-card;
-        border-color: Theme.gold.with-alpha(0.35); border-width: 1px;
+        width: 46px;
+        height: 46px;
+        border-radius: 12px;
+        background: #16222E.with-alpha(0.9);
+        border-color: Theme.muted.with-alpha(0.14);
+        border-width: 1px;
         Text {
-            text: "→"; color: Theme.gold-light; font-size: 24px;
-            horizontal-alignment: center; vertical-alignment: center;
+            text: "›";
+            color: Theme.ink;
+            font-size: 26px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
         }
         TouchArea { clicked => { root.back(); } }
     }
 }
 
+// بطاقة صفوف المرجع: radius 20، elev .94، حدّ line.
 component SettingCard inherits Rectangle {
     border-radius: 20px;
-    background: Theme.sea-card.with-alpha(0.92);
-    border-color: Theme.gold.with-alpha(0.16); border-width: 1px;
+    background: Theme.sea-raised.with-alpha(0.94);
+    border-color: Theme.muted.with-alpha(0.14);
+    border-width: 1px;
+}
+
+// مفتاح المرجع 46×26 دائرة 20.
+component RefToggle inherits Rectangle {
+    in property <bool> on: false;
+    callback toggled;
+    width: 46px;
+    height: 26px;
+    border-radius: 13px;
+    background: root.on
+        ? @linear-gradient(90deg, #E9CF92, #B8954F)
+        : #2A3542;
+    Rectangle {
+        x: root.on ? 3px : parent.width - 23px;
+        y: 3px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: root.on ? #FFFFFF : Theme.faint;
+        animate x { duration: 160ms; easing: ease-out; }
+    }
+    TouchArea { clicked => { root.toggled(); } }
+}
+
+// شريحة المرجع padding ‏7/16 خط 14.
+component RefChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected: false;
+    in property <bool> gold-outline: false;
+    in property <bool> danger: false;
+    in property <length> pad-x: 16px;
+    in property <length> chip-height: 36px;
+    callback clicked;
+    height: root.chip-height;
+    width: label-text.preferred-width + root.pad-x * 2;
+    border-radius: root.chip-height / 2;
+    background: root.selected
+        ? Theme.gold
+        : Theme.sea-raised.with-alpha(0.55);
+    border-color: root.danger
+        ? #7A3238
+        : (root.selected
+            ? Theme.gold
+            : (root.gold-outline
+                ? Theme.gold-deep
+                : Theme.muted.with-alpha(0.28)));
+    border-width: 1px;
+    label-text := Text {
+        text: root.label;
+        color: root.danger
+            ? #FF8F8F
+            : (root.selected
+                ? Theme.on-gold
+                : (root.gold-outline ? Theme.gold-light : Theme.ink));
+        font-size: 14px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+// كبسولة ذهب padding ‏8/20 (حفظ 12/40).
+component GoldPill inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <length> pad-x: 20px;
+    in property <length> pill-height: 38px;
+    callback clicked;
+    height: root.pill-height;
+    width: label-text.preferred-width + root.pad-x * 2;
+    border-radius: root.pill-height / 2;
+    background: @linear-gradient(90deg, #E9CF92, #C9A560);
+    opacity: root.enabled ? 1 : 0.55;
+    label-text := Text {
+        text: root.label;
+        color: Theme.on-gold;
+        font-size: 14px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// فاصل line داخل بطاقة.
+component RowDivider inherits Rectangle {
+    height: 1px;
+    background: Theme.muted.with-alpha(0.14);
 }
 
 // ---------- تعديل الملف الشخصي 4.4 ----------
@@ -43,10 +144,16 @@ export global ProfileEditState {
     in property <bool> main-addons: false;
     in property <bool> delete-confirm: false;
     in property <string> state-text;
+    // PIN: الحقول تُمسح من Rust بعد كل عملية؛ لا يُحتفظ بالرمز.
+    in property <bool> pin-enabled: false;
+    in property <bool> busy: false;
+    in-out property <string> pin-current;
+    in-out property <string> pin-new;
     callback back();
     callback avatar();
     callback bg-selected(bool);
-    callback pin();
+    callback pin-set(string, string);   // الحالي (قد يفرغ)، الجديد
+    callback pin-clear(string);         // الحالي
     callback biometric-toggled();
     callback main-addons-toggled();
     callback delete();
@@ -55,121 +162,250 @@ export global ProfileEditState {
     callback save(string);
 }
 
+
 export component ProfileEditPage inherits Rectangle {
     SeaBackground { width: parent.width; height: parent.height; }
     Flickable {
-        width: parent.width; height: parent.height;
+        width: parent.width;
+        height: parent.height;
         content-width: self.width;
         content-height: content.preferred-height;
         content := VerticalLayout {
             width: root.width;
-            padding: 36px; spacing: 20px;
+            padding: 40px;
+            padding-top: 16px;
+            spacing: 34px;
             BackTitle {
                 title: "تعديل الملف الشخصي";
                 back => { ProfileEditState.back(); }
             }
-            SeaTextField {
-                text <=> ProfileEditState.name;
-                placeholder: "اسم الملف الشخصي";
-            }
-            SettingCard {
+            // يميناً عمود 300: صورة 160 وحقل اسم 54؛ يساراً
+            // شبكة صور رمزية 18 دائرة 72 بفجوة 16 (9 أعمدة).
+            HorizontalLayout {
+                spacing: 40px;
                 VerticalLayout {
-                    padding: 22px; spacing: 10px;
+                    horizontal-stretch: 1;
+                    spacing: 4px;
                     Text {
                         text: "اختر صورة رمزية";
-                        color: Theme.ink-strong; font-size: 20px; font-weight: 700;
+                        color: Theme.ink;
+                        font-size: 18px;
                         horizontal-alignment: right;
                     }
                     Text {
                         text: "اختر صورة رمزية لهذا الملف الشخصي.";
-                        color: Theme.muted; font-size: 15px;
+                        color: Theme.faint;
+                        font-size: 13px;
                         horizontal-alignment: right;
                     }
-                    HorizontalLayout {
-                        alignment: end;
-                        GhostButton {
-                            label: "اختر صورة رمزية"; width: 240px;
-                            clicked => { ProfileEditState.avatar(); }
+                    Rectangle { height: 10px; }
+                    GridLayout {
+                        spacing: 16px;
+                        for c[i] in [
+                            #8E8AC9, #F1DDA6, #8FD3C1, #F3A6B5,
+                            #8E8AC9, #F1DDA6, #8FD3C1, #F3A6B5,
+                            #8E8AC9, #F1DDA6, #8FD3C1, #F3A6B5,
+                            #8E8AC9, #F1DDA6, #8FD3C1, #F3A6B5,
+                            #8E8AC9, #F1DDA6
+                        ]: Rectangle {
+                            row: i / 9;
+                            col: 8 - mod(i, 9);
+                            width: 72px;
+                            height: 72px;
+                            border-radius: 36px;
+                            background: @linear-gradient(135deg, c, Theme.sea);
+                            border-color: i == 0 ? Theme.gold : transparent;
+                            border-width: 3px;
+                            TouchArea {
+                                clicked => { ProfileEditState.avatar(); }
+                            }
                         }
                     }
                 }
-            }
-            SettingCard {
                 VerticalLayout {
-                    padding: 22px; spacing: 12px;
-                    Text {
-                        text: "اختيار خلفية الملف";
-                        color: Theme.ink-strong; font-size: 20px; font-weight: 700;
-                        horizontal-alignment: right;
-                    }
+                    width: 300px;
+                    spacing: 16px;
                     HorizontalLayout {
-                        spacing: 12px; alignment: end;
-                        Chip {
-                            width: 160px; label: "مخصصة";
-                            selected: ProfileEditState.custom-bg;
-                            clicked => { ProfileEditState.bg-selected(true); }
+                        alignment: center;
+                        Rectangle {
+                            width: 160px;
+                            height: 160px;
+                            border-radius: 80px;
+                            background: @linear-gradient(135deg, #8E8AC9, #3A3767 60%, #1B1A33);
+                            border-color: Theme.gold;
+                            border-width: 2px;
                         }
-                        Chip {
-                            width: 160px; label: "عادية";
-                            selected: !ProfileEditState.custom-bg;
-                            clicked => { ProfileEditState.bg-selected(false); }
-                        }
+                    }
+                    SeaTextField {
+                        height: 54px;
+                        border-radius: 16px;
+                        background: #0A121A;
+                        text <=> ProfileEditState.name;
+                        placeholder: "اسم الملف الشخصي";
                     }
                 }
             }
-            SectionHeader { title: "الأمان"; }
+            // بطاقة واحدة صفوفها padding ‏16/22 بفواصل line.
             SettingCard {
                 VerticalLayout {
-                    padding: 22px; spacing: 14px;
-                    Text {
-                        text: "أضف رمز PIN إذا أردت قفل هذا الملف الشخصي قبل التبديل إليه.";
-                        color: Theme.muted; font-size: 15px;
-                        horizontal-alignment: right; wrap: word-wrap;
-                    }
                     HorizontalLayout {
-                        alignment: end;
-                        GhostButton {
-                            label: "تعيين قفل PIN"; width: 240px;
-                            clicked => { ProfileEditState.pin(); }
+                        padding: 16px;
+                        padding-left: 22px;
+                        padding-right: 22px;
+                        spacing: 20px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            RefChip {
+                                label: "مخصصة";
+                                selected: ProfileEditState.custom-bg;
+                                clicked => { ProfileEditState.bg-selected(true); }
+                            }
+                            RefChip {
+                                label: "عادية";
+                                selected: !ProfileEditState.custom-bg;
+                                clicked => { ProfileEditState.bg-selected(false); }
+                            }
+                        }
+                        Text {
+                            text: "اختيار خلفية الملف";
+                            color: Theme.ink;
+                            font-size: 16px;
+                            horizontal-stretch: 1;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
                         }
                     }
+                    RowDivider { }
                     HorizontalLayout {
-                        spacing: 14px;
-                        ToggleSwitch {
+                        padding: 16px;
+                        padding-left: 22px;
+                        padding-right: 22px;
+                        spacing: 20px;
+                        RefChip {
+                            label: ProfileEditState.pin-enabled
+                                ? "تغيير قفل PIN" : "تعيين قفل PIN";
+                            gold-outline: true;
+                            clicked => {
+                                ProfileEditState.pin-set(
+                                    ProfileEditState.pin-current,
+                                    ProfileEditState.pin-new);
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            Text {
+                                text: "الأمان";
+                                color: Theme.ink;
+                                font-size: 16px;
+                                horizontal-alignment: right;
+                            }
+                            Text {
+                                text: "أضف رمز PIN إذا أردت قفل هذا الملف الشخصي قبل التبديل إليه.";
+                                color: Theme.faint;
+                                font-size: 13px;
+                                horizontal-alignment: right;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                    // حقول PIN وحالتها (محلية) داخل البطاقة.
+                    VerticalLayout {
+                        padding-left: 22px;
+                        padding-right: 22px;
+                        padding-bottom: 16px;
+                        spacing: 10px;
+                        Text {
+                            text: ProfileEditState.pin-enabled
+                                ? "قفل PIN مفعّل على هذا الملف."
+                                : "قفل PIN غير مفعّل على هذا الملف.";
+                            color: Theme.gold-light;
+                            font-size: 13px;
+                            horizontal-alignment: right;
+                        }
+                        if ProfileEditState.pin-enabled: SeaTextField {
+                            height: 50px;
+                            border-radius: 16px;
+                            background: #0A121A;
+                            text <=> ProfileEditState.pin-current;
+                            placeholder: "رمز PIN الحالي";
+                            password: true;
+                            ltr: true;
+                        }
+                        SeaTextField {
+                            height: 50px;
+                            border-radius: 16px;
+                            background: #0A121A;
+                            text <=> ProfileEditState.pin-new;
+                            placeholder: "رمز PIN جديد (4 أرقام)";
+                            password: true;
+                            ltr: true;
+                        }
+                        if ProfileEditState.pin-enabled: HorizontalLayout {
+                            alignment: end;
+                            RefChip {
+                                label: "إزالة قفل PIN";
+                                gold-outline: true;
+                                clicked => {
+                                    ProfileEditState.pin-clear(
+                                        ProfileEditState.pin-current);
+                                }
+                            }
+                        }
+                    }
+                    RowDivider { }
+                    HorizontalLayout {
+                        padding: 16px;
+                        padding-left: 22px;
+                        padding-right: 22px;
+                        spacing: 20px;
+                        RefToggle {
                             on: ProfileEditState.biometric;
                             toggled => { ProfileEditState.biometric-toggled(); }
                         }
                         VerticalLayout {
-                            horizontal-stretch: 1; spacing: 2px;
+                            horizontal-stretch: 1;
+                            spacing: 2px;
                             Text {
                                 text: "الفتح بالبصمة";
-                                color: Theme.ink; font-size: 18px; font-weight: 600;
+                                color: Theme.ink;
+                                font-size: 16px;
                                 horizontal-alignment: right;
                             }
                             Text {
                                 text: "استخدام البصمة أو الوجه لفتح الملف الرئيسي بدل الرمز السري.";
-                                color: Theme.muted; font-size: 14px;
-                                horizontal-alignment: right; wrap: word-wrap;
+                                color: Theme.faint;
+                                font-size: 13px;
+                                horizontal-alignment: right;
+                                wrap: word-wrap;
                             }
                         }
                     }
+                    RowDivider { }
                     HorizontalLayout {
-                        spacing: 14px;
-                        ToggleSwitch {
+                        padding: 16px;
+                        padding-left: 22px;
+                        padding-right: 22px;
+                        spacing: 20px;
+                        RefToggle {
                             on: ProfileEditState.main-addons;
                             toggled => { ProfileEditState.main-addons-toggled(); }
                         }
                         VerticalLayout {
-                            horizontal-stretch: 1; spacing: 2px;
+                            horizontal-stretch: 1;
+                            spacing: 2px;
                             Text {
                                 text: "استخدام الإضافات الأساسية";
-                                color: Theme.ink; font-size: 18px; font-weight: 600;
+                                color: Theme.ink;
+                                font-size: 16px;
                                 horizontal-alignment: right;
                             }
                             Text {
                                 text: "استخدام إعدادات إضافات الملف الشخصي الرئيسي بدل إدارة قائمة مستقلة.";
-                                color: Theme.muted; font-size: 14px;
-                                horizontal-alignment: right; wrap: word-wrap;
+                                color: Theme.faint;
+                                font-size: 13px;
+                                horizontal-alignment: right;
+                                wrap: word-wrap;
                             }
                         }
                     }
@@ -177,17 +413,25 @@ export component ProfileEditPage inherits Rectangle {
             }
             if ProfileEditState.state-text != "": Text {
                 text: ProfileEditState.state-text;
-                color: Theme.gold-light; font-size: 16px;
-                horizontal-alignment: right; wrap: word-wrap;
+                color: Theme.gold-light;
+                font-size: 14px;
+                horizontal-alignment: right;
+                wrap: word-wrap;
             }
+            // حذف يساراً وحفظ يميناً (space-between).
             HorizontalLayout {
-                spacing: 14px; alignment: end;
-                GhostButton {
-                    label: "حذف الملف الشخصي"; width: 260px;
+                alignment: space-between;
+                RefChip {
+                    label: "حذف الملف الشخصي";
+                    danger: true;
+                    pad-x: 22px;
+                    chip-height: 46px;
                     clicked => { ProfileEditState.delete(); }
                 }
-                GoldButton {
-                    label: "حفظ"; width: 200px;
+                GoldPill {
+                    label: "حفظ";
+                    pad-x: 40px;
+                    pill-height: 46px;
                     clicked => { ProfileEditState.save(ProfileEditState.name); }
                 }
             }
@@ -198,24 +442,38 @@ export component ProfileEditPage inherits Rectangle {
         Rectangle {
             x: (parent.width - 560px) / 2;
             y: (parent.height - 300px) / 2;
-            width: 560px; height: 300px; border-radius: 24px;
+            width: 560px;
+            height: 300px;
+            border-radius: 20px;
             background: Theme.sea-raised;
-            border-color: Theme.gold.with-alpha(0.35); border-width: 1px;
+            border-color: Theme.muted.with-alpha(0.14);
+            border-width: 1px;
             VerticalLayout {
-                padding: 30px; spacing: 18px; alignment: center;
+                padding: 30px;
+                spacing: 18px;
+                alignment: center;
                 Text {
                     text: "سيتم حذف جميع بيانات «" + ProfileEditState.name + "» نهائيًا.";
-                    color: Theme.ink-strong; font-size: 22px; font-weight: 700;
-                    horizontal-alignment: center; wrap: word-wrap;
+                    color: Theme.ink;
+                    font-size: 20px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
                 }
                 HorizontalLayout {
-                    spacing: 14px; alignment: center;
-                    GhostButton {
-                        label: "إلغاء"; width: 180px;
+                    spacing: 12px;
+                    alignment: center;
+                    RefChip {
+                        label: "إلغاء";
+                        pad-x: 22px;
+                        chip-height: 44px;
                         clicked => { ProfileEditState.delete-cancelled(); }
                     }
-                    GoldButton {
-                        label: "حذف الملف الشخصي"; width: 240px;
+                    RefChip {
+                        label: "حذف الملف الشخصي";
+                        danger: true;
+                        pad-x: 22px;
+                        chip-height: 44px;
                         clicked => { ProfileEditState.delete-confirmed(); }
                     }
                 }
@@ -247,129 +505,400 @@ export global TasteState {
     in property <[string]> top-actors;
     in property <string> state-text;
     callback back();
+    callback refresh();
     callback share();
     callback open-year();
     callback open-journal();
     callback challenge();
 }
 
+
+// لافتة 4.6 بعرض كامل: أيقونة 30 وعنوان 18 ووصف 13.
+component TasteBanner inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <bool> tinted: true;
+    callback clicked;
+    height: 76px;
+    border-radius: 20px;
+    background: root.tinted
+        ? Theme.gold.with-alpha(0.08)
+        : Theme.sea-raised.with-alpha(0.94);
+    border-color: Theme.muted.with-alpha(0.14);
+    border-width: 1px;
+    HorizontalLayout {
+        padding-left: 22px;
+        padding-right: 22px;
+        spacing: 16px;
+        Text {
+            text: "‹";
+            color: Theme.muted;
+            font-size: 24px;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                color: Theme.ink;
+                font-size: 18px;
+                font-weight: 700;
+                horizontal-alignment: right;
+            }
+            Text {
+                text: root.subtitle;
+                color: Theme.faint;
+                font-size: 13px;
+                horizontal-alignment: right;
+                overflow: elide;
+            }
+        }
+        Text {
+            text: root.icon;
+            font-size: 30px;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
 export component TastePage inherits Rectangle {
     SeaBackground { width: parent.width; height: parent.height; }
     Flickable {
-        width: parent.width; height: parent.height;
+        width: parent.width;
+        height: parent.height;
         content-width: self.width;
         content-height: content.preferred-height;
         content := VerticalLayout {
             width: root.width;
-            padding: 36px; spacing: 22px;
-            BackTitle { title: "ذوقي"; back => { TasteState.back(); } }
-            // بطاقة العضوية
-            Rectangle {
-                height: 240px; border-radius: 26px; clip: true;
-                background: @linear-gradient(120deg, #2A2118, #4A3A1E 55%, #2A2118);
-                border-color: Theme.gold; border-width: 1.5px;
+            // المرجع right ‏100/left ‏40؛ الصفحة بلا شريط في
+            // phase1 حالياً فحشوة يمين 24 تحسّباً لعرض ناقص 76.
+            padding-left: 40px;
+            padding-right: 24px;
+            padding-top: 16px;
+            padding-bottom: 40px;
+            spacing: 20px;
+            BackTitle {
+                title: "ذوقي";
+                back => { TasteState.back(); }
+            }
+            // بطاقة عضوية 520×300 يميناً وعمود أرقام 500 يساراً.
+            HorizontalLayout {
+                spacing: 40px;
                 VerticalLayout {
-                    padding: 28px; spacing: 8px; alignment: center;
+                    width: 500px;
+                    spacing: 8px;
                     Text {
-                        text: TasteState.tier-text;
-                        color: Theme.gold-light; font-size: 18px; font-weight: 700;
+                        text: "إجمالي المشاهدة";
+                        color: Theme.faint;
+                        font-size: 13px;
                         horizontal-alignment: right;
                     }
                     Text {
-                        text: TasteState.user-name;
-                        color: #FFFFFF; font-size: 40px; font-weight: 800;
+                        text: TasteState.hours-text;
+                        color: Theme.ink;
+                        font-size: 40px;
+                        font-weight: 700;
                         horizontal-alignment: right;
                     }
-                    Text {
-                        text: TasteState.member-text;
-                        color: Theme.gold-light; font-size: 16px;
-                        horizontal-alignment: right;
+                    // درجات مقسّمة radius 12 (برونزية يميناً).
+                    HorizontalLayout {
+                        spacing: 8px;
+                        for t in ["ماسية", "ذهبية", "فضية", "برونزية"]:
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 38px;
+                                border-radius: 12px;
+                                background: TasteState.tier-text == t
+                                    ? @linear-gradient(90deg, #C9A560, #8D6D34)
+                                    : #141D27;
+                                Text {
+                                    text: t;
+                                    color: TasteState.tier-text == t
+                                        ? #FFFFFF : Theme.faint;
+                                    font-size: 14px;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
                     }
-                    Text {
-                        text: "إجمالي المشاهدة · " + TasteState.hours-text;
-                        color: #FFFFFF; font-size: 20px; font-weight: 700;
-                        horizontal-alignment: right;
-                    }
-                }
-            }
-            HorizontalLayout {
-                spacing: 12px; alignment: end;
-                for t in ["برونزية", "فضية", "ذهبية", "ماسية"]: Chip {
-                    width: 150px; label: t;
-                    selected: TasteState.tier-text == t;
-                }
-            }
-            SectionHeader { title: "لوحة الذوق"; }
-            HorizontalLayout {
-                spacing: 14px; alignment: end;
-                for s in TasteState.stats: SettingCard {
-                    width: 170px; height: 120px;
-                    VerticalLayout {
-                        padding: 16px; spacing: 4px; alignment: center;
-                        Text {
-                            text: s.value; color: Theme.gold-light;
-                            font-size: 32px; font-weight: 800;
-                            horizontal-alignment: center;
+                    GridLayout {
+                        spacing: 10px;
+                        for s[i] in TasteState.stats: Rectangle {
+                            row: i / 3;
+                            col: 2 - mod(i, 3);
+                            height: 76px;
+                            border-radius: 18px;
+                            background: Theme.sea-card;
+                            border-color: Theme.muted.with-alpha(0.14);
+                            border-width: 1px;
+                            VerticalLayout {
+                                x: 16px;
+                                width: parent.width - 32px;
+                                height: parent.height;
+                                alignment: center;
+                                spacing: 1px;
+                                Text {
+                                    text: s.value;
+                                    color: Theme.ink;
+                                    font-size: 24px;
+                                    font-weight: 700;
+                                    horizontal-alignment: right;
+                                }
+                                Text {
+                                    text: s.label;
+                                    color: Theme.faint;
+                                    font-size: 13px;
+                                    horizontal-alignment: right;
+                                }
+                            }
                         }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: 300px;
+                    border-radius: 26px;
+                    clip: true;
+                    background: @linear-gradient(160deg, #2C4A70, #3B3C78 55%, #5A3A7A);
+                    // لمعة قطرية وشريط موج سفلي تقريبيان.
+                    Rectangle {
+                        width: parent.width;
+                        height: parent.height;
+                        background: @linear-gradient(115deg, transparent 30%, #FFFFFF.with-alpha(0.18) 45%, transparent 60%);
+                    }
+                    Rectangle {
+                        y: parent.height - 80px;
+                        width: parent.width;
+                        height: 80px;
+                        background: @linear-gradient(180deg, transparent, Theme.sea.with-alpha(0.55));
+                    }
+                    HorizontalLayout {
+                        x: 24px;
+                        width: parent.width - 48px;
+                        y: 20px;
+                        spacing: 10px;
+                        alignment: end;
                         Text {
-                            text: s.label; color: Theme.muted; font-size: 15px;
-                            horizontal-alignment: center;
+                            text: TasteState.tier-text;
+                            color: Theme.ink;
+                            font-size: 28px;
+                            vertical-alignment: center;
+                        }
+                        Rectangle {
+                            width: 50px;
+                            height: 50px;
+                            border-radius: 25px;
+                            background: @linear-gradient(135deg, Theme.gold-light, Theme.gold-deep);
+                            Text {
+                                text: "◆";
+                                color: Theme.on-gold;
+                                font-size: 20px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        x: 24px;
+                        width: parent.width - 48px;
+                        y: 112px;
+                        spacing: 16px;
+                        alignment: end;
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 2px;
+                            Text {
+                                text: TasteState.user-name;
+                                color: #FFFFFF;
+                                font-size: 40px;
+                                font-weight: 700;
+                                horizontal-alignment: right;
+                            }
+                            Text {
+                                text: TasteState.member-text;
+                                color: Theme.ink;
+                                font-size: 13px;
+                                horizontal-alignment: right;
+                            }
+                        }
+                        Rectangle {
+                            width: 76px;
+                            height: 76px;
+                            border-radius: 38px;
+                            background: @linear-gradient(135deg, #8E8AC9, #3A3767 60%, #1B1A33);
+                            border-color: #FFFFFF.with-alpha(0.2);
+                            border-width: 1.5px;
                         }
                     }
                 }
             }
             if TasteState.state-text != "": Text {
                 text: TasteState.state-text;
-                color: Theme.gold-light; font-size: 16px;
-                horizontal-alignment: right; wrap: word-wrap;
+                color: Theme.gold-light;
+                font-size: 14px;
+                horizontal-alignment: right;
+                wrap: word-wrap;
             }
+            // «لوحة الذوق» 22 يميناً ومشاركة كبسولة يساراً.
             HorizontalLayout {
-                spacing: 14px; alignment: end;
-                GhostButton {
-                    label: "مشاركة"; width: 180px;
+                spacing: 12px;
+                GoldPill {
+                    label: "مشاركة";
                     clicked => { TasteState.share(); }
                 }
-                GhostButton {
-                    label: "✨ السنة في موج"; width: 260px;
-                    clicked => { TasteState.open-year(); }
+                RefChip {
+                    label: "تحديث من الحساب";
+                    clicked => { TasteState.refresh(); }
                 }
-                GhostButton {
-                    label: "مذكراتي 📔"; width: 220px;
-                    clicked => { TasteState.open-journal(); }
-                }
-                GhostButton {
-                    label: "تحدي الشهر 🎯"; width: 240px;
-                    clicked => { TasteState.challenge(); }
+                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    text: "لوحة الذوق";
+                    color: Theme.ink;
+                    font-size: 22px;
+                    font-weight: 700;
+                    vertical-alignment: center;
                 }
             }
-            SectionHeader { title: "الأوسمة 🏅 " + TasteState.badges-text; }
-            HorizontalLayout {
-                spacing: 14px; alignment: end;
-                for b in TasteState.badges: SettingCard {
-                    width: 190px; height: 150px;
-                    opacity: b.unlocked ? 1 : 0.45;
+            TasteBanner {
+                icon: "✨";
+                title: "السنة في موج 🎬";
+                subtitle: "ملخص السنة على شكل ستوريز، وكل صفحة قابلة للمشاركة";
+                clicked => { TasteState.open-year(); }
+            }
+            // تحدي الشهر 100 ودائرة 70 بحدّ 6 يساراً.
+            Rectangle {
+                height: 100px;
+                border-radius: 20px;
+                background: Theme.sea-raised.with-alpha(0.94);
+                border-color: Theme.muted.with-alpha(0.14);
+                border-width: 1px;
+                HorizontalLayout {
+                    padding-left: 22px;
+                    padding-right: 22px;
+                    spacing: 16px;
+                    Rectangle {
+                        width: 70px;
+                        height: 70px;
+                        border-radius: 35px;
+                        border-color: #1E2A36;
+                        border-width: 6px;
+                        Text {
+                            text: "🎯";
+                            font-size: 22px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
                     VerticalLayout {
-                        padding: 14px; spacing: 4px; alignment: center;
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
                         Text {
-                            text: b.unlocked ? b.icon : "🔒";
-                            font-size: 34px; horizontal-alignment: center;
+                            text: "تحدي الشهر 🎯";
+                            color: Theme.ink;
+                            font-size: 18px;
+                            font-weight: 700;
+                            horizontal-alignment: right;
                         }
                         Text {
-                            text: b.title; color: Theme.ink-strong;
-                            font-size: 17px; font-weight: 700;
-                            horizontal-alignment: center;
+                            text: "حط هدف لهالشهر، مثل 6 أفلام";
+                            color: Theme.faint;
+                            font-size: 13px;
+                            horizontal-alignment: right;
+                        }
+                    }
+                }
+                TouchArea { clicked => { TasteState.challenge(); } }
+            }
+            TasteBanner {
+                icon: "🗓️";
+                title: "مذكراتي 📔";
+                subtitle: "مشاهداتك مرتبة بالتاريخ مع التقييم والملاحظات";
+                clicked => { TasteState.open-journal(); }
+            }
+            // الأوسمة: بطاقة padding ‏16/20 ووسام 94×118.
+            Rectangle {
+                border-radius: 18px;
+                background: Theme.sea-card;
+                border-color: Theme.muted.with-alpha(0.14);
+                border-width: 1px;
+                VerticalLayout {
+                    padding: 16px;
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    spacing: 12px;
+                    HorizontalLayout {
+                        alignment: space-between;
+                        Text {
+                            text: TasteState.badges-text;
+                            color: Theme.faint;
+                            font-size: 13px;
+                            vertical-alignment: center;
                         }
                         Text {
-                            text: b.sub-text; color: Theme.muted; font-size: 14px;
-                            horizontal-alignment: center;
+                            text: "الأوسمة 🏅";
+                            color: Theme.ink;
+                            font-size: 18px;
+                            vertical-alignment: center;
+                        }
+                    }
+                    Flickable {
+                        height: 118px;
+                        content-width: badges-row.preferred-width;
+                        content-height: self.height;
+                        badges-row := HorizontalLayout {
+                            spacing: 10px;
+                            for b in TasteState.badges: Rectangle {
+                                width: 94px;
+                                height: 118px;
+                                border-radius: 16px;
+                                background: b.unlocked ? #1A2430 : #10171F;
+                                border-color: b.unlocked
+                                    ? Theme.gold-deep : transparent;
+                                border-width: 1px;
+                                opacity: b.unlocked ? 1 : 0.6;
+                                VerticalLayout {
+                                    padding-top: 12px;
+                                    spacing: 4px;
+                                    Text {
+                                        text: b.unlocked ? b.icon : "🔒";
+                                        font-size: 28px;
+                                        horizontal-alignment: center;
+                                    }
+                                    Text {
+                                        text: b.title;
+                                        color: Theme.ink;
+                                        font-size: 13px;
+                                        horizontal-alignment: center;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: b.sub-text;
+                                        color: Theme.faint;
+                                        font-size: 10px;
+                                        horizontal-alignment: center;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
-            if TasteState.top-actors.length > 0: SectionHeader { title: "الممثلون الأكثر حضوراً"; }
-            HorizontalLayout {
-                spacing: 10px; alignment: end;
-                for a in TasteState.top-actors: Chip { width: 220px; label: a; }
+            if TasteState.top-actors.length > 0: Text {
+                text: "الممثلون الأكثر حضوراً";
+                color: Theme.ink;
+                font-size: 18px;
+                horizontal-alignment: right;
+            }
+            if TasteState.top-actors.length > 0: HorizontalLayout {
+                spacing: 10px;
+                alignment: end;
+                for a in TasteState.top-actors: RefChip { label: a; }
             }
         }
     }
@@ -386,65 +915,113 @@ export global YearState {
     callback share();
 }
 
+
+// ستوري: أسود وعمود 450 بتدرّج بنفسجي وشرائح تقدّم أعلى.
 export component YearPage inherits Rectangle {
-    background: #241B42;
-    VerticalLayout {
-        padding: 40px; spacing: 20px; alignment: center;
-        Text {
-            text: "السنة في موج";
-            color: #FFFFFF; font-size: 56px; font-weight: 800;
-            horizontal-alignment: center;
-        }
-        Text {
-            text: YearState.year-text;
-            color: Theme.gold-light; font-size: 34px; font-weight: 700;
-            horizontal-alignment: center;
-        }
-        Text {
-            text: "MAWJ";
-            color: #B9A8E8; font-size: 16px; letter-spacing: 6px;
-            horizontal-alignment: center;
-        }
-        for p[i] in YearState.pages: Rectangle {
-            height: i == YearState.page-index ? 170px : 0px;
-            clip: true;
-            VerticalLayout {
-                spacing: 6px; alignment: center;
-                Text {
-                    text: p.value; color: #FFFFFF;
-                    font-size: 44px; font-weight: 800;
-                    horizontal-alignment: center;
-                }
-                Text {
-                    text: p.label; color: #D9CFF5; font-size: 19px;
-                    horizontal-alignment: center; wrap: word-wrap;
-                }
-            }
-        }
+    background: #000000;
+    Rectangle {
+        x: (parent.width - 450px) / 2;
+        width: 450px;
+        height: parent.height;
+        clip: true;
+        background: @linear-gradient(160deg, #3A2A6E, #6A2F8F);
         HorizontalLayout {
-            spacing: 14px; alignment: center;
-            GhostButton {
-                label: "السابق"; width: 180px;
-                clicked => { YearState.prev(); }
+            x: 14px;
+            width: parent.width - 28px;
+            y: 36px;
+            height: 3px;
+            spacing: 4px;
+            for p[i] in YearState.pages: Rectangle {
+                horizontal-stretch: 1;
+                height: 3px;
+                border-radius: 2px;
+                background: i <= YearState.page-index
+                    ? #FFFFFF : #FFFFFF.with-alpha(0.35);
             }
-            GoldButton {
-                label: "التالي"; width: 180px;
-                clicked => { YearState.next(); }
+        }
+        VerticalLayout {
+            width: parent.width;
+            height: parent.height;
+            padding: 40px;
+            padding-top: 120px;
+            spacing: 14px;
+            alignment: center;
+            Text {
+                text: "السنة في";
+                color: #E5DCF5;
+                font-size: 18px;
+                horizontal-alignment: center;
             }
-            GhostButton {
-                label: "مشاركة"; width: 180px;
-                clicked => { YearState.share(); }
+            Text {
+                text: "موج";
+                color: Theme.gold-light;
+                font-size: 72px;
+                horizontal-alignment: center;
             }
-            GhostButton {
-                label: "إغلاق"; width: 180px;
-                clicked => { YearState.back(); }
+            Text {
+                text: YearState.year-text;
+                color: #E5DCF5;
+                font-size: 18px;
+                horizontal-alignment: center;
             }
+            for p[i] in YearState.pages: Rectangle {
+                height: i == YearState.page-index ? 150px : 0px;
+                clip: true;
+                VerticalLayout {
+                    spacing: 6px;
+                    alignment: center;
+                    Text {
+                        text: p.value;
+                        color: #FFFFFF;
+                        font-size: 44px;
+                        font-weight: 800;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: p.label;
+                        color: #D9CFF5;
+                        font-size: 17px;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: center;
+                RefChip {
+                    label: "السابق";
+                    clicked => { YearState.prev(); }
+                }
+                GoldPill {
+                    label: "التالي";
+                    clicked => { YearState.next(); }
+                }
+                RefChip {
+                    label: "مشاركة";
+                    clicked => { YearState.share(); }
+                }
+                RefChip {
+                    label: "إغلاق";
+                    clicked => { YearState.back(); }
+                }
+            }
+        }
+        Text {
+            y: parent.height - 52px;
+            width: parent.width;
+            text: "MAWJ";
+            color: #E5DCF5;
+            font-size: 13px;
+            letter-spacing: 5px;
+            horizontal-alignment: center;
         }
     }
 }
 
 // ---------- مذكراتي 4.8 ----------
 export struct JournalItem {
+    id: string,
     date-text: string,
     title: string,
     sub-text: string,
@@ -454,56 +1031,155 @@ export struct JournalItem {
 export global JournalState {
     in property <string> summary-text;
     in property <[JournalItem]> items;
+    // ملاحظة ومزاج محليان على الجهاز فقط (لا مزامنة لهما).
+    in property <string> selected-title;
+    in-out property <string> note-text;
     callback back();
+    callback item-selected(string);
+    callback note-save();
+    callback mood-cycle();
 }
 
+
 export component JournalPage inherits Rectangle {
-    background: #101820;
+    background: Theme.sea;
+    SeaBackground { width: parent.width; height: parent.height; }
     Flickable {
-        width: parent.width; height: parent.height;
+        width: parent.width;
+        height: parent.height;
         content-width: self.width;
         content-height: content.preferred-height;
         content := VerticalLayout {
             width: root.width;
-            padding: 36px; spacing: 16px;
-            BackTitle { title: "مذكراتي"; back => { JournalState.back(); } }
+            padding-left: 40px;
+            padding-right: 24px;
+            padding-top: 16px;
+            padding-bottom: 40px;
+            spacing: 16px;
+            BackTitle {
+                title: "مذكراتي";
+                title-size: 34px;
+                back => { JournalState.back(); }
+            }
             Text {
                 text: JournalState.summary-text;
-                color: Theme.muted; font-size: 16px;
+                color: Theme.faint;
+                font-size: 13px;
                 horizontal-alignment: right;
             }
-            for item in JournalState.items: HorizontalLayout {
-                spacing: 18px;
+            if JournalState.selected-title != "": SettingCard {
                 VerticalLayout {
-                    horizontal-stretch: 1; spacing: 3px;
+                    padding: 18px;
+                    spacing: 10px;
                     Text {
-                        text: item.title + "  " + item.mood;
-                        color: Theme.ink-strong; font-size: 20px; font-weight: 700;
+                        text: "ملاحظة محلية على: " + JournalState.selected-title
+                            + " (تُحفظ على هذا الجهاز فقط، لا تُزامَن)";
+                        color: Theme.gold-light;
+                        font-size: 13px;
                         horizontal-alignment: right;
+                        wrap: word-wrap;
                     }
+                    SeaTextField {
+                        height: 50px;
+                        border-radius: 16px;
+                        background: #0A121A;
+                        text <=> JournalState.note-text;
+                        placeholder: "اكتب ملاحظتك…";
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: end;
+                        RefChip {
+                            label: "المزاج 🙂";
+                            clicked => { JournalState.mood-cycle(); }
+                        }
+                        GoldPill {
+                            label: "حفظ الملاحظة";
+                            clicked => { JournalState.note-save(); }
+                        }
+                    }
+                }
+            }
+            // صف دفتر: تاريخ 30 بهامش أحمر، صورة 130×74،
+            // عنوان 17 ووصف 13 وملاحظة #d8cfb8، مزاج 28.
+            for item in JournalState.items: VerticalLayout {
+                spacing: 0px;
+                HorizontalLayout {
+                    height: 100px;
+                    spacing: 18px;
                     Text {
-                        text: item.sub-text;
-                        color: Theme.muted; font-size: 15px;
-                        horizontal-alignment: right;
+                        text: item.mood;
+                        font-size: 28px;
+                        vertical-alignment: center;
                     }
-                    if item.note != "": Text {
-                        text: "📝 " + item.note;
-                        color: Theme.gold-light; font-size: 15px;
-                        horizontal-alignment: right; wrap: word-wrap;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: item.title;
+                            color: Theme.ink;
+                            font-size: 17px;
+                            horizontal-alignment: right;
+                            overflow: elide;
+                            TouchArea {
+                                clicked => {
+                                    JournalState.item-selected(item.id);
+                                }
+                            }
+                        }
+                        Text {
+                            text: item.sub-text;
+                            color: Theme.faint;
+                            font-size: 13px;
+                            horizontal-alignment: right;
+                            overflow: elide;
+                        }
+                        if item.note != "": Text {
+                            text: "📝 " + item.note;
+                            color: #D8CFB8;
+                            font-size: 13px;
+                            horizontal-alignment: right;
+                            wrap: word-wrap;
+                            overflow: elide;
+                        }
+                    }
+                    Rectangle {
+                        width: 130px;
+                        height: 74px;
+                        border-radius: 10px;
+                        background: @linear-gradient(135deg, Theme.sea-crest, Theme.sea-raised);
+                    }
+                    Rectangle {
+                        width: 72px;
+                        Rectangle {
+                            x: 0;
+                            width: 2px;
+                            height: parent.height;
+                            background: #7A3238;
+                        }
+                        Text {
+                            x: 10px;
+                            width: parent.width - 10px;
+                            height: parent.height;
+                            text: item.date-text;
+                            color: Theme.ink;
+                            font-size: 30px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
                     }
                 }
                 Rectangle {
-                    width: 2px; background: #B84A4A.with-alpha(0.7);
-                }
-                Text {
-                    text: item.date-text;
-                    color: Theme.gold; font-size: 22px; font-weight: 800;
-                    width: 70px; horizontal-alignment: center;
+                    height: 1px;
+                    background: Theme.muted.with-alpha(0.25);
                 }
             }
             if JournalState.items.length == 0: Text {
                 text: "لا مشاهدات مسجلة بعد في المذكرات.";
-                color: Theme.muted; font-size: 17px;
+                color: Theme.faint;
+                font-size: 15px;
                 horizontal-alignment: center;
             }
         }
@@ -522,79 +1198,221 @@ export global RemoteState {
     callback key(string);
 }
 
+
 export component RemotePage inherits Rectangle {
     SeaBackground { width: parent.width; height: parent.height; }
     Flickable {
-        width: parent.width; height: parent.height;
+        width: parent.width;
+        height: parent.height;
         content-width: self.width;
         content-height: content.preferred-height;
         content := VerticalLayout {
             width: root.width;
-            padding: 36px; spacing: 20px;
-            BackTitle { title: "التحكم بالشاشة"; back => { RemoteState.back(); } }
-            Text {
-                text: "الجوال أو التابلت يتحكم بشاشة موج على نفس الشبكة: اكتشاف الشاشات، رمز تحقق يظهر على الشاشة، لوحة لمس، وأزرار التشغيل والترجمة والصوت.";
-                color: Theme.muted; font-size: 16px;
-                horizontal-alignment: right; wrap: word-wrap;
+            padding: 40px;
+            padding-top: 16px;
+            spacing: 34px;
+            BackTitle {
+                title: "التحكم بالشاشة";
+                back => { RemoteState.back(); }
             }
+            // بحث 520 يميناً وتحكّم 620 يساراً، بطاقتان radius 18.
             HorizontalLayout {
-                alignment: end;
-                GoldButton {
-                    label: "اكتشاف الشاشات"; width: 260px;
-                    clicked => { RemoteState.discover(); }
-                }
-            }
-            for s in RemoteState.screens: SettingCard {
-                height: 84px;
-                HorizontalLayout {
-                    padding: 18px; spacing: 14px;
-                    GhostButton {
-                        label: "اتصال"; width: 160px;
-                        clicked => { RemoteState.connect(s, RemoteState.code); }
+                spacing: 40px;
+                SettingCard {
+                    horizontal-stretch: 1;
+                    border-radius: 18px;
+                    background: Theme.sea-raised.with-alpha(0.96);
+                    VerticalLayout {
+                        padding: 22px;
+                        spacing: 14px;
+                        HorizontalLayout {
+                            spacing: 12px;
+                            RefChip {
+                                label: "الحلقة التالية ⏭";
+                                clicked => { RemoteState.key("next"); }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                Text {
+                                    text: RemoteState.connected-text != ""
+                                        ? RemoteState.connected-text
+                                        : "التحكم بالتشغيل";
+                                    color: Theme.ink;
+                                    font-size: 18px;
+                                    horizontal-alignment: right;
+                                    overflow: elide;
+                                }
+                                if RemoteState.state-text != "": Text {
+                                    text: RemoteState.state-text;
+                                    color: Theme.faint;
+                                    font-size: 13px;
+                                    horizontal-alignment: right;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 220px;
+                            border-radius: 22px;
+                            background: #0A121A;
+                            border-color: Theme.muted.with-alpha(0.14);
+                            border-width: 1px;
+                            Text {
+                                text: "السحب للتنقل · النقر للاختيار";
+                                color: Theme.faint;
+                                font-size: 15px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            TouchArea {
+                                clicked => { RemoteState.key("tap"); }
+                            }
+                        }
+                        // أزرار دائرية 64/76/64 باتجاه LTR.
+                        HorizontalLayout {
+                            spacing: 22px;
+                            alignment: center;
+                            Rectangle {
+                                width: 64px;
+                                height: 64px;
+                                border-radius: 32px;
+                                background: #1E2A38.with-alpha(0.85);
+                                Text {
+                                    text: "⏮";
+                                    color: Theme.ink;
+                                    font-size: 22px;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                TouchArea {
+                                    clicked => { RemoteState.key("prev"); }
+                                }
+                            }
+                            Rectangle {
+                                width: 76px;
+                                height: 76px;
+                                border-radius: 38px;
+                                background: #F2F2F2;
+                                Text {
+                                    text: "⏯";
+                                    color: #111111;
+                                    font-size: 26px;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                TouchArea {
+                                    clicked => {
+                                        RemoteState.key("play-pause");
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                width: 64px;
+                                height: 64px;
+                                border-radius: 32px;
+                                background: #1E2A38.with-alpha(0.85);
+                                Text {
+                                    text: "⏭";
+                                    color: Theme.ink;
+                                    font-size: 22px;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                TouchArea {
+                                    clicked => { RemoteState.key("next"); }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: end;
+                            RefChip {
+                                label: "رجوع";
+                                clicked => { RemoteState.key("back"); }
+                            }
+                            RefChip {
+                                label: "الصوت";
+                                clicked => { RemoteState.key("audio"); }
+                            }
+                            RefChip {
+                                label: "الترجمة";
+                                clicked => { RemoteState.key("subtitle"); }
+                            }
+                        }
                     }
-                    Text {
-                        text: s; color: Theme.ink-strong;
-                        font-size: 19px; font-weight: 700;
-                        horizontal-stretch: 1;
-                        horizontal-alignment: right; vertical-alignment: center;
+                }
+                SettingCard {
+                    width: 520px;
+                    border-radius: 18px;
+                    background: Theme.sea-raised.with-alpha(0.96);
+                    VerticalLayout {
+                        padding: 20px;
+                        spacing: 12px;
+                        HorizontalLayout {
+                            spacing: 12px;
+                            GoldPill {
+                                label: "اكتشاف الشاشات";
+                                clicked => { RemoteState.discover(); }
+                            }
+                            Text {
+                                text: "البحث عن شاشات «موج»";
+                                color: Theme.ink;
+                                font-size: 18px;
+                                horizontal-stretch: 1;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Text {
+                            text: "الجوال أو التابلت يتحكم بشاشة موج على نفس الشبكة.";
+                            color: Theme.faint;
+                            font-size: 13px;
+                            horizontal-alignment: right;
+                            wrap: word-wrap;
+                        }
+                        for s in RemoteState.screens: VerticalLayout {
+                            spacing: 0px;
+                            HorizontalLayout {
+                                padding-top: 12px;
+                                padding-bottom: 12px;
+                                spacing: 12px;
+                                RefChip {
+                                    label: "اتصال";
+                                    gold-outline: true;
+                                    clicked => {
+                                        RemoteState.connect(
+                                            s, RemoteState.code);
+                                    }
+                                }
+                                Text {
+                                    text: s;
+                                    color: Theme.ink;
+                                    font-size: 16px;
+                                    horizontal-stretch: 1;
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                            }
+                            RowDivider { }
+                        }
+                        Text {
+                            text: "الرمز ظاهر الآن على الشاشة";
+                            color: Theme.faint;
+                            font-size: 13px;
+                            horizontal-alignment: right;
+                        }
+                        SeaTextField {
+                            height: 62px;
+                            border-radius: 12px;
+                            background: #0A121A;
+                            text <=> RemoteState.code;
+                            placeholder: "رمز التحقق";
+                            ltr: true;
+                        }
                     }
                 }
-            }
-            SeaTextField {
-                text <=> RemoteState.code;
-                placeholder: "رمز التحقق الظاهر على الشاشة";
-                ltr: true;
-            }
-            if RemoteState.connected-text != "": Text {
-                text: RemoteState.connected-text;
-                color: Theme.gold-light; font-size: 17px;
-                horizontal-alignment: right;
-            }
-            if RemoteState.state-text != "": Text {
-                text: RemoteState.state-text;
-                color: Theme.gold-light; font-size: 16px;
-                horizontal-alignment: right; wrap: word-wrap;
-            }
-            // لوحة لمس وأزرار تشغيل
-            Rectangle {
-                height: 260px; border-radius: 24px;
-                background: Theme.sea-card.with-alpha(0.7);
-                border-color: Theme.gold.with-alpha(0.25); border-width: 1px;
-                Text {
-                    text: "لوحة اللمس";
-                    color: Theme.faint; font-size: 17px;
-                    horizontal-alignment: center; vertical-alignment: center;
-                }
-                TouchArea { clicked => { RemoteState.key("tap"); } }
-            }
-            HorizontalLayout {
-                spacing: 12px; alignment: center;
-                GhostButton { label: "⏮"; width: 110px; clicked => { RemoteState.key("prev"); } }
-                GhostButton { label: "⏯"; width: 110px; clicked => { RemoteState.key("play-pause"); } }
-                GhostButton { label: "⏭"; width: 110px; clicked => { RemoteState.key("next"); } }
-                GhostButton { label: "الترجمة"; width: 150px; clicked => { RemoteState.key("subtitle"); } }
-                GhostButton { label: "الصوت"; width: 150px; clicked => { RemoteState.key("audio"); } }
-                GhostButton { label: "رجوع"; width: 150px; clicked => { RemoteState.key("back"); } }
             }
         }
     }
