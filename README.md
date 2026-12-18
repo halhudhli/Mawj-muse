@@ -4,10 +4,10 @@
 
 <p align="center">
   <a href="https://github.com/halhudhli/Mawj-rust/releases/tag/latest-build">
-    <img src="https://img.shields.io/badge/%D8%AA%D9%86%D8%B2%D9%8A%D9%84-%D8%A2%D8%AE%D8%B1%20%D9%86%D8%B3%D8%AE%D8%A9-D6B36A?style=for-the-badge&logo=android&logoColor=070D14" alt="تنزيل آخر نسخة">
+    <img src="assets/badge-download.svg" alt="تنزيل آخر نسخة">
   </a>
   <img src="https://img.shields.io/badge/Android-arm64--v8a-121C26?style=for-the-badge&logo=android&logoColor=D6B36A" alt="أندرويد arm64">
-  <img src="https://img.shields.io/badge/%D8%A7%D9%84%D9%88%D8%A7%D8%AC%D9%87%D8%A9-%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9-121C26?style=for-the-badge&logoColor=D6B36A" alt="واجهة عربية">
+  <img src="assets/badge-arabic.svg" alt="واجهة عربية">
 </p>
 
 <div dir="rtl">

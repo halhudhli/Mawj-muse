@@ -5,7 +5,9 @@
 //!
 //! على أندرويد الحفظ الحقيقي في `SecureStore.java`: مفتاح
 //! AES-256 داخل AndroidKeyStore وتشفير AES-GCM لكل قيمة،
-//! والوصول من هنا عبر JNI بالاسم فقط. لا قيمة في الكود ولا
+//! والوصول من هنا عبر JNI بالكلاس المخزّن في nativeAttach
+//! (لا FindClass بالاسم من خيط أصلي؛ انظر jni_player.rs).
+//! لا قيمة في الكود ولا
 //! في السجلات؛ التشخيص طول فقط، والعرض مقنّع أول 4 وآخر 4
 //! كما في بلوك مفتاح Gemini في موج (بطاقة verify-mawj §6).
 //!
@@ -92,9 +94,9 @@ pub fn mask_value(value: &str) -> String {
     format!("{head}…{tail}")
 }
 
-/// هل طبقة الحفظ جاهزة؟ على أندرويد يعني JavaVM وصلت من
-/// تهيئة المشغّل وسياق SecureStore مضبوطاً؛ خارجها يعني
-/// مجلد البديل معروفاً.
+/// هل طبقة الحفظ جاهزة؟ على أندرويد يعني JavaVM والكلاس
+/// المخزّن وصلا من nativeAttach وسياق SecureStore مضبوطاً؛
+/// خارجها يعني مجلد البديل معروفاً.
 pub fn available() -> bool {
     if cfg!(target_os = "android") {
         crate::jni_player::java_vm().is_some()
@@ -409,44 +411,51 @@ pub fn load_blob_migrating(name: &str, legacy: &Path, wait: Duration) -> Option<
 }
 
 // ---------- JNI إلى SecureStore.java ----------
-
-const SECURE_STORE_CLASS: &str = "com/luxo/stream/rust/SecureStore";
+//
+// عبر الكلاس المخزّن في nativeAttach حصراً: FindClass بالاسم
+// من خيط أصلي لا يجد كلاسات التطبيق فيموت الحفظ صامتاً.
 
 fn call_java_get(name: &str) -> Option<String> {
-    let vm = crate::jni_player::java_vm()?;
-    let mut env = vm.attach_current_thread_as_daemon().ok()?;
-    let jname = env.new_string(name).ok()?;
-    let result = env.call_static_method(
-        SECURE_STORE_CLASS,
-        "get",
-        "(Ljava/lang/String;)Ljava/lang/String;",
-        &[JValue::Object(&JObject::from(jname))],
-    );
-    let _ = env.exception_clear();
-    let object = result.ok()?.l().ok()?;
-    if object.is_null() {
-        return None;
-    }
-    let jstring = JString::from(object);
-    env.get_string(&jstring)
-        .map(|value| -> String { value.into() })
-        .ok()
-        .filter(|value| !value.is_empty())
+    crate::jni_player::with_stored_class(
+        crate::jni_player::JavaClass::SecureStore,
+        |env, class| {
+            let jname = env.new_string(name).ok()?;
+            let result = env.call_static_method(
+                class,
+                "get",
+                "(Ljava/lang/String;)Ljava/lang/String;",
+                &[JValue::Object(&JObject::from(jname))],
+            );
+            let _ = env.exception_clear();
+            let object = result.ok()?.l().ok()?;
+            if object.is_null() {
+                return None;
+            }
+            let jstring = JString::from(object);
+            env.get_string(&jstring)
+                .map(|value| -> String { value.into() })
+                .ok()
+                .filter(|value| !value.is_empty())
+        },
+    )?
 }
 
 /// استدعاء دالة Java ثابتة تعيد boolean ووسائطها نصوص.
 fn call_java_bool(method: &str, signature: &str, args: &[&str]) -> Option<bool> {
-    let vm = crate::jni_player::java_vm()?;
-    let mut env = vm.attach_current_thread_as_daemon().ok()?;
-    let mut jstrings = Vec::with_capacity(args.len());
-    for arg in args {
-        jstrings.push(env.new_string(arg).ok()?);
-    }
-    let jobjects: Vec<JObject> = jstrings.into_iter().map(JObject::from).collect();
-    let jvalues: Vec<JValue> = jobjects.iter().map(JValue::Object).collect();
-    let result = env.call_static_method(SECURE_STORE_CLASS, method, signature, &jvalues);
-    let _ = env.exception_clear();
-    result.ok()?.z().ok()
+    crate::jni_player::with_stored_class(
+        crate::jni_player::JavaClass::SecureStore,
+        |env, class| {
+            let mut jstrings = Vec::with_capacity(args.len());
+            for arg in args {
+                jstrings.push(env.new_string(arg).ok()?);
+            }
+            let jobjects: Vec<JObject> = jstrings.into_iter().map(JObject::from).collect();
+            let jvalues: Vec<JValue> = jobjects.iter().map(JValue::Object).collect();
+            let result = env.call_static_method(class, method, signature, &jvalues);
+            let _ = env.exception_clear();
+            result.ok()?.z().ok()
+        },
+    )?
 }
 
 // ---------- بديل سطح المكتب (ليس مسار التابلت) ----------

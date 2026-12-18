@@ -1,5 +1,13 @@
 //! ربط الواجهة: شاشة المرحلة 0 الأولى بثيم بحر موج وشاشة البداية،
 //! مع معلومات البناء وقارئ سبب الإغلاق (بطاقتا theme-sea وdiagnostics).
+//!
+//! إقلاع لا يبتلع الفشل: كل مرحلة تُكتب في `boot-stage.txt`
+//! داخل filesDir (دخول، تهيئة، نافذة، كل bind، run)، وpanic
+//! hook يكتب `panic.txt` مع المرحلة والموضع، و`catch_unwind`
+//! حول كل bind وحول run، وأخطاء init/run تُسجَّل في ملف
+//! المرحلة نفسه. حارس Java بعد 8 ثوانٍ يعرض Overlay عربياً إن
+//! لم تصل المرحلة إلى run أو وُجد panic حديث، بدل شاشة سوداء
+//! صامتة. لا أسرار في أي ملف تشخيص.
 
 mod auth_ui;
 mod data_ui;
@@ -11,6 +19,75 @@ mod secrets;
 mod services_ui;
 
 slint::include_modules!();
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+/// مجلد ملفات تشخيص الإقلاع (filesDir على أندرويد).
+static BOOT_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// آخر مرحلة إقلاع؛ يقرأها panic hook.
+static BOOT_STAGE: Mutex<String> = Mutex::new(String::new());
+
+fn set_boot_dir(dir: PathBuf) {
+    *BOOT_DIR.lock().unwrap() = Some(dir);
+}
+
+/// تسجيل مرحلة إقلاع في الذاكرة وفي boot-stage.txt (سطر واحد؛
+/// خطأ كتابة لا يعطّل البدء).
+fn boot_stage(stage: &str) {
+    *BOOT_STAGE.lock().unwrap() = stage.to_owned();
+    let dir = BOOT_DIR.lock().unwrap().clone();
+    if let Some(dir) = dir {
+        let _ = std::fs::write(dir.join("boot-stage.txt"), format!("{stage}\n"));
+    }
+}
+
+/// panic hook يكتب panic.txt (مرحلة + موضع + رسالة) ثم يستدعي
+/// الـhook السابق. الرسالة من كودنا؛ لا تُكتب قيم أسرار هنا
+/// لأن لا مسار أسرار يpanic بقيمته.
+fn install_panic_hook() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let stage = BOOT_STAGE.lock().unwrap().clone();
+        let location = info
+            .location()
+            .map(|loc| format!("{}:{}:{}", loc.file(), loc.line(), loc.column()))
+            .unwrap_or_default();
+        let message = if let Some(text) = info.payload().downcast_ref::<&str>() {
+            (*text).to_owned()
+        } else if let Some(text) = info.payload().downcast_ref::<String>() {
+            text.clone()
+        } else {
+            "panic بلا رسالة نصية".to_owned()
+        };
+        let dir = BOOT_DIR.lock().unwrap().clone();
+        if let Some(dir) = dir {
+            let _ = std::fs::write(
+                dir.join("panic.txt"),
+                format!("stage={stage}\nlocation={location}\nmessage={message}\n"),
+            );
+        }
+        previous(info);
+    }));
+}
+
+/// bind واحد داخل catch_unwind مع مرحلته؛ panic فيه يوقف
+/// الإقلاع بخطأ واضح بدل ابتلاعه أو إسقاط العملية صامتاً.
+fn bind_stage(
+    name: &str,
+    bind: impl FnOnce(),
+) -> Result<(), slint::PlatformError> {
+    boot_stage(&format!("bind:{name}"));
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(bind)) {
+        Ok(()) => Ok(()),
+        Err(_) => {
+            boot_stage(&format!("bind-panic:{name}"));
+            Err(slint::PlatformError::Other(format!(
+                "panic أثناء ربط {name}؛ التفاصيل في panic.txt"
+            )))
+        }
+    }
+}
 
 fn build_info_text(diag: &core_store::Diagnostics) -> String {
     let version = if diag.version_name.is_empty() {
@@ -31,13 +108,28 @@ fn build_info_text(diag: &core_store::Diagnostics) -> String {
     )
 }
 
-fn run(diag: core_store::Diagnostics, data_dir: std::path::PathBuf) -> Result<(), slint::PlatformError> {
-    let ui = MainWindow::new()?;
+fn run(diag: core_store::Diagnostics, data_dir: PathBuf) -> Result<(), slint::PlatformError> {
+    if BOOT_DIR.lock().unwrap().is_none() {
+        set_boot_dir(data_dir.clone());
+    }
+    boot_stage("window");
+    let ui = match MainWindow::new() {
+        Ok(ui) => ui,
+        Err(error) => {
+            boot_stage(&format!("window-error: {error}"));
+            return Err(error);
+        }
+    };
     secrets::init(data_dir.clone());
-    player_ui::bind(&ui);
-    auth_ui::bind(&ui, data_dir.clone());
-    party_ui::bind(&ui, data_dir.clone());
-    data_ui::bind(&ui, data_dir);
+    #[cfg(target_os = "android")]
+    {
+        boot_stage("attach");
+        let _ = jni_player::wait_for_attach();
+    }
+    bind_stage("player", || player_ui::bind(&ui))?;
+    bind_stage("auth", || auth_ui::bind(&ui, data_dir.clone()))?;
+    bind_stage("party", || party_ui::bind(&ui, data_dir.clone()))?;
+    bind_stage("data", || data_ui::bind(&ui, data_dir))?;
     ui.set_build_info(build_info_text(&diag).into());
     let summary = diag.exit_summary();
     ui.set_exit_summary(if summary.is_empty() {
@@ -45,7 +137,17 @@ fn run(diag: core_store::Diagnostics, data_dir: std::path::PathBuf) -> Result<()
     } else {
         summary.into()
     });
-    ui.run()
+    boot_stage("run");
+    match ui.run() {
+        Ok(()) => {
+            boot_stage("run-returned");
+            Ok(())
+        }
+        Err(error) => {
+            boot_stage(&format!("run-error: {error}"));
+            Err(error)
+        }
+    }
 }
 
 #[cfg(target_os = "android")]
@@ -55,19 +157,37 @@ fn android_main(app: slint::android::AndroidApp) {
     let data_dir = app
         .internal_data_path()
         .map(|p| p.to_path_buf())
-        .unwrap_or_else(|| std::path::PathBuf::from("."));
+        .unwrap_or_else(|| PathBuf::from("."));
+    set_boot_dir(data_dir.clone());
+    install_panic_hook();
+    boot_stage("entry");
     let diag = app
         .internal_data_path()
         .map(|dir| dir.join("diagnostics.txt"))
         .and_then(|path| std::fs::read_to_string(path).ok())
         .map(|text| core_store::Diagnostics::parse(&text))
         .unwrap_or_default();
-    if slint::android::init(app).is_ok() {
-        let _ = run(diag, data_dir);
+    boot_stage("init");
+    match slint::android::init(app) {
+        Ok(()) => {
+            boot_stage("init-ok");
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                run(diag, data_dir)
+            })) {
+                Ok(Ok(())) => {}
+                // خطأ run سجّل مرحلته بنفسه (window/bind/run-error).
+                Ok(Err(_)) => {}
+                Err(_) => boot_stage("panic:run"),
+            }
+        }
+        Err(error) => boot_stage(&format!("init-error: {error}")),
     }
 }
 
 #[cfg(not(target_os = "android"))]
 pub fn main() -> Result<(), slint::PlatformError> {
+    set_boot_dir(std::env::temp_dir());
+    install_panic_hook();
+    boot_stage("entry");
     run(core_store::Diagnostics::default(), std::env::temp_dir())
 }

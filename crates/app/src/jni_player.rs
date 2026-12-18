@@ -7,6 +7,17 @@
 //! - تمرير JavaVM/السياق إلى FFmpeg أثناء صلاحية `JNIEnv`.
 //! - تحويل أحداث المشغّل إلى مصرف الواجهة (`set_event_sink`)
 //!   واستدعاءات Java العكسية (حجم الفيديو، إظهار السطح).
+//!
+//! فخ FindClass: استدعاء Java بالاسم من خيط أصلي لا يجد
+//! كلاسات التطبيق (لا classloader تطبيق للخيط). لذلك
+//! `nativeAttach` — تُستدعى من MainActivity بعد super.onCreate
+//! على خيط Java — تخزّن JavaVM ومراجع عالمية لكلاسات
+//! PlayerBridge/ExoBridge/SecureStore، وكل استدعاء ثابت لاحق
+//! يمر بالكلاس المخزّن (`with_stored_class`) لا بالاسم.
+//!
+//! التهيئة كسولة من جهة Java؛ طلب تحميل قبل اكتمالها يُعلَّق
+//! هنا (`PENDING_LOAD`) ويُطلب بدؤها، ويُنفَّذ فور نجاح
+//! `nativeInit` بدل خطأ «غير مهيأ» عند أول تشغيل.
 
 use std::sync::{Arc, Mutex};
 
@@ -19,6 +30,8 @@ use jni::sys::{jboolean, jdouble, jint, JNI_FALSE, JNI_TRUE};
 use jni::{JNIEnv, JavaVM};
 
 static PLAYER: Mutex<Option<Player>> = Mutex::new(None);
+/// طلب تحميل وصل قبل اكتمال التهيئة الكسولة؛ يُنفَّذ في nativeInit.
+static PENDING_LOAD: Mutex<Option<(String, f64)>> = Mutex::new(None);
 static SURFACE: Mutex<Option<GlobalRef>> = Mutex::new(None);
 static VM: Mutex<Option<Arc<JavaVM>>> = Mutex::new(None);
 static FILES_DIR: Mutex<String> = Mutex::new(String::new());
@@ -33,7 +46,7 @@ pub fn set_event_sink(sink: EventSink) {
 }
 
 /// JavaVM لاستدعاءات Java الرقيقة الأخرى (SecureStore في
-/// secrets.rs)؛ تُضبط في nativeInit وتبقى بعدها.
+/// secrets.rs)؛ تُضبط في nativeAttach عند الإقلاع وتبقى بعدها.
 pub fn java_vm() -> Option<Arc<JavaVM>> {
     VM.lock().unwrap().clone()
 }
@@ -46,15 +59,112 @@ pub fn last_state() -> Option<State> {
     LAST_STATE.lock().unwrap().clone()
 }
 
+// --- كلاسات Java المخزّنة (بديل FindClass من خيوط أصلية) ---
+
+/// كلاسات التطبيق التي يستدعيها Rust؛ مراجعها العالمية تُخزَّن
+/// في nativeAttach/nativeInit على خيط Java.
+#[derive(Clone, Copy)]
+pub enum JavaClass {
+    PlayerBridge,
+    ExoBridge,
+    SecureStore,
+}
+
+static CLASSES: Mutex<[Option<GlobalRef>; 3]> = Mutex::new([None, None, None]);
+
+fn class_index(which: JavaClass) -> usize {
+    match which {
+        JavaClass::PlayerBridge => 0,
+        JavaClass::ExoBridge => 1,
+        JavaClass::SecureStore => 2,
+    }
+}
+
+/// تخزين مراجع الكلاسات العالمية؛ يُستدعى فقط من دوال native
+/// على خيط Java حيث FindClass يرى classloader التطبيق.
+/// `bridge_class` هو كلاس PlayerBridge نفسه (وسيط الدالة
+/// الثابتة) فلا يحتاج بحثاً أصلاً.
+fn store_classes(env: &mut JNIEnv, bridge_class: &JClass) {
+    let bridge = env.new_global_ref(&**bridge_class).ok();
+    let exo = match env.find_class("com/luxo/stream/rust/ExoBridge") {
+        Ok(class) => env.new_global_ref(&*class).ok(),
+        Err(_) => None,
+    };
+    let secure = match env.find_class("com/luxo/stream/rust/SecureStore") {
+        Ok(class) => env.new_global_ref(&*class).ok(),
+        Err(_) => None,
+    };
+    let found = [bridge, exo, secure];
+    let _ = env.exception_clear();
+    let mut classes = CLASSES.lock().unwrap();
+    for (slot, global) in classes.iter_mut().zip(found) {
+        if global.is_some() {
+            *slot = global;
+        }
+    }
+}
+
+/// تنفيذ إغلاق مع JNIEnv مرفق وكلاس مخزّن كمرجع محلي؛ يعيد
+/// None إن لم يُخزَّن الكلاس بعد أو تعذّر الرفع. الاستثناءات
+/// المعلّقة مسؤولية الإغلاق (exception_clear) كما الأنماط القائمة.
+pub fn with_stored_class<R>(
+    which: JavaClass,
+    f: impl for<'local> FnOnce(&mut JNIEnv<'local>, JClass<'local>) -> R,
+) -> Option<R> {
+    let global = CLASSES.lock().unwrap()[class_index(which)].clone()?;
+    let vm = java_vm()?;
+    let mut env = vm.attach_current_thread_as_daemon().ok()?;
+    let local = env.new_local_ref(&*global).ok()?;
+    Some(f(&mut env, JClass::from(local)))
+}
+
+/// انتظار وصول nativeAttach (JavaVM + الكلاسات المخزّنة) حتى
+/// ثانيتين؛ android_main يعمل على خيط موازٍ لـonCreate فقد
+/// تسبق الـbinds تخزين الكلاسات فتقرأ الأسرار غائبة. يعيد
+/// false عند المهلة وتكمل الواجهة بلا حفظ آمن بدل التعليق.
+pub fn wait_for_attach() -> bool {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        let attached = java_vm().is_some()
+            && CLASSES.lock().unwrap()[class_index(JavaClass::SecureStore)].is_some();
+        if attached {
+            return true;
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+/// طلب بدء التهيئة الكسولة من Java؛ true إن بدأت أو جارية أو
+/// اكتملت، وfalse إن لم تُحفظ معاملاتها أو غاب الكلاس المخزّن.
+fn request_player_init() -> bool {
+    with_stored_class(JavaClass::PlayerBridge, |env, class| {
+        let result = env.call_static_method(class, "ensureInitialized", "()Z", &[]);
+        let _ = env.exception_clear();
+        result.ok().and_then(|value| value.z().ok()).unwrap_or(false)
+    })
+    .unwrap_or(false)
+}
+
 // --- واجهة Rust الداخلية لشاشة المشغّل في Slint ---
 
+/// تحميل مصدر؛ قبل اكتمال التهيئة الكسولة يُعلَّق الطلب
+/// ويُطلب بدء التهيئة ويُعاد true (يُنفَّذ في nativeInit،
+/// وفشل التهيئة يبلّغ خطأه عبر dispatch هناك). false فقط إن
+/// تعذّر حتى طلب التهيئة.
 pub fn load(url: &str, start_seconds: f64) -> bool {
-    match PLAYER.lock().unwrap().as_ref() {
-        Some(player) => {
-            player.load(url, start_seconds);
-            true
-        }
-        None => false,
+    if let Some(player) = PLAYER.lock().unwrap().as_ref() {
+        player.load(url, start_seconds);
+        return true;
+    }
+    *PENDING_LOAD.lock().unwrap() = Some((url.to_owned(), start_seconds));
+    if request_player_init() {
+        true
+    } else {
+        *PENDING_LOAD.lock().unwrap() = None;
+        false
     }
 }
 
@@ -94,34 +204,31 @@ pub fn seek_to(seconds: f64) {
 }
 
 fn call_exo_bool(name: &str, value: bool) {
-    let vm = VM.lock().unwrap().clone();
-    let Some(vm) = vm else { return };
-    if let Ok(mut env) = vm.attach_current_thread_as_daemon() {
+    let _ = with_stored_class(JavaClass::ExoBridge, |env, class| {
         let _ = env.call_static_method(
-            "com/luxo/stream/rust/ExoBridge",
+            class,
             name,
             "(Z)V",
             &[JValue::Bool(value as jboolean)],
         );
         let _ = env.exception_clear();
-    }
+    });
 }
 
 fn call_exo_double(name: &str, value: f64) {
-    let vm = VM.lock().unwrap().clone();
-    let Some(vm) = vm else { return };
-    if let Ok(mut env) = vm.attach_current_thread_as_daemon() {
+    let _ = with_stored_class(JavaClass::ExoBridge, |env, class| {
         let _ = env.call_static_method(
-            "com/luxo/stream/rust/ExoBridge",
+            class,
             name,
             "(D)V",
             &[JValue::Double(value)],
         );
         let _ = env.exception_clear();
-    }
+    });
 }
 
 pub fn stop() {
+    *PENDING_LOAD.lock().unwrap() = None;
     if let Some(player) = PLAYER.lock().unwrap().as_ref() {
         player.stop();
     }
@@ -202,12 +309,10 @@ fn on_exo_error(message: String) {
 
 /// تشغيل عبر ExoPlayer/Media3 (Java رقيقة على السطح نفسه).
 pub fn play_exo(url_or_path: &str, start_seconds: f64) {
-    let vm = VM.lock().unwrap().clone();
-    let Some(vm) = vm else { return };
-    if let Ok(mut env) = vm.attach_current_thread_as_daemon() {
+    let _ = with_stored_class(JavaClass::ExoBridge, |env, class| {
         if let Ok(jurl) = env.new_string(url_or_path) {
             let _ = env.call_static_method(
-                "com/luxo/stream/rust/ExoBridge",
+                class,
                 "play",
                 "(Ljava/lang/String;D)V",
                 &[
@@ -217,56 +322,44 @@ pub fn play_exo(url_or_path: &str, start_seconds: f64) {
             );
             let _ = env.exception_clear();
         }
-    }
+    });
 }
 
 pub fn stop_exo() {
-    let vm = VM.lock().unwrap().clone();
-    let Some(vm) = vm else { return };
-    if let Ok(mut env) = vm.attach_current_thread_as_daemon() {
-        let _ = env.call_static_method(
-            "com/luxo/stream/rust/ExoBridge",
-            "stop",
-            "()V",
-            &[],
-        );
+    let _ = with_stored_class(JavaClass::ExoBridge, |env, class| {
+        let _ = env.call_static_method(class, "stop", "()V", &[]);
         let _ = env.exception_clear();
-    }
+    });
 }
 
 pub fn enter_pip() {
-    call_bridge_static("enterPip", "()V", &[]);
+    call_bridge_void("enterPip");
 }
 
 /// فتح منتقي ملف فيديو (SAF) من Java.
 pub fn open_file_picker() {
-    call_bridge_static("openFilePicker", "()V", &[]);
+    call_bridge_void("openFilePicker");
 }
 
 /// طلب إظهار/إخفاء سطح الفيديو من Java (مع keepScreenOn).
+/// الإظهار يبدأ أيضاً التهيئة الكسولة في Java.
 pub fn set_video_visible(visible: bool) {
-    call_bridge_static(
-        "setVideoVisible",
-        "(Z)V",
-        &[JValue::Bool(visible as jboolean)],
-    );
+    let _ = with_stored_class(JavaClass::PlayerBridge, |env, class| {
+        let _ = env.call_static_method(
+            class,
+            "setVideoVisible",
+            "(Z)V",
+            &[JValue::Bool(visible as jboolean)],
+        );
+        let _ = env.exception_clear();
+    });
 }
 
-fn call_bridge_static(name: &str, sig: &str, args: &[JValue]) {
-    let vm = VM.lock().unwrap().clone();
-    let Some(vm) = vm else { return };
-    match vm.attach_current_thread_as_daemon() {
-        Ok(mut env) => {
-            let _ = env.call_static_method(
-                "com/luxo/stream/rust/PlayerBridge",
-                name,
-                sig,
-                args,
-            );
-            let _ = env.exception_clear();
-        }
-        Err(_) => {}
-    }
+fn call_bridge_void(name: &str) {
+    let _ = with_stored_class(JavaClass::PlayerBridge, |env, class| {
+        let _ = env.call_static_method(class, name, "()V", &[]);
+        let _ = env.exception_clear();
+    });
 }
 
 /// توزيع أحداث المحرّك: حفظ آخر حالة، إبلاغ Java بحجم الفيديو
@@ -280,15 +373,19 @@ fn dispatch(event: PlayerEvent) {
             if size != *last && size.0 > 0 && size.1 > 0 {
                 *last = size;
                 drop(last);
-                call_bridge_static(
-                    "onVideoSize",
-                    "(III)V",
-                    &[
-                        JValue::Int(size.0 as jint),
-                        JValue::Int(size.1 as jint),
-                        JValue::Int(size.2 as jint),
-                    ],
-                );
+                let _ = with_stored_class(JavaClass::PlayerBridge, |env, class| {
+                    let _ = env.call_static_method(
+                        class,
+                        "onVideoSize",
+                        "(III)V",
+                        &[
+                            JValue::Int(size.0 as jint),
+                            JValue::Int(size.1 as jint),
+                            JValue::Int(size.2 as jint),
+                        ],
+                    );
+                    let _ = env.exception_clear();
+                });
             }
         }
         PlayerEvent::LeakDetected { .. } => {
@@ -319,10 +416,30 @@ fn jstring_to_string(env: &mut JNIEnv, s: &JString) -> String {
 
 // --- دوال PlayerBridge الأصلية ---
 
+/// تُستدعى من MainActivity بعد super.onCreate مباشرة: تخزّن
+/// JavaVM ومراجع كلاسات التطبيق العالمية ومجلد الملفات، قبل
+/// أي bind أو استدعاء عكسي من خيط أصلي. لا تهيئة مشغّل هنا.
+#[no_mangle]
+pub extern "system" fn Java_com_luxo_stream_rust_PlayerBridge_nativeAttach(
+    mut env: JNIEnv,
+    class: JClass,
+    files_dir: JString,
+) {
+    let files = jstring_to_string(&mut env, &files_dir);
+    if !files.is_empty() {
+        *FILES_DIR.lock().unwrap() = files;
+    }
+    match env.get_java_vm() {
+        Ok(vm) => *VM.lock().unwrap() = Some(Arc::new(vm)),
+        Err(e) => dispatch(PlayerEvent::Error(format!("get_java_vm: {e}"))),
+    }
+    store_classes(&mut env, &class);
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_luxo_stream_rust_PlayerBridge_nativeInit(
     mut env: JNIEnv,
-    _class: JClass,
+    class: JClass,
     app_context: JObject,
     files_dir: JString,
     cache_dir: JString,
@@ -332,6 +449,9 @@ pub extern "system" fn Java_com_luxo_stream_rust_PlayerBridge_nativeInit(
     let cache = jstring_to_string(&mut env, &cache_dir);
     let ca = jstring_to_string(&mut env, &ca_file);
     *FILES_DIR.lock().unwrap() = files.clone();
+    // احتياط إن فات nativeAttach: هذا خيط Java أيضاً فيرى
+    // FindClass كلاسات التطبيق.
+    store_classes(&mut env, &class);
 
     // تهيئة FFmpeg بـJavaVM والسياق أثناء صلاحية env؛ FFmpeg
     // يأخذ مرجعه العالمي داخلياً. فشلها يُسجَّل ولا يُخفي: قد
@@ -366,9 +486,17 @@ pub extern "system" fn Java_com_luxo_stream_rust_PlayerBridge_nativeInit(
             if let Some(old) = old {
                 old.destroy();
             }
+            // طلب تحميل معلّق من قبل التهيئة الكسولة يُنفَّذ الآن
+            // (بعد نسخ العيّنة وحزمة CA في خيط Java الخلفي).
+            if let Some((url, start)) = PENDING_LOAD.lock().unwrap().take() {
+                if let Some(player) = PLAYER.lock().unwrap().as_ref() {
+                    player.load(&url, start);
+                }
+            }
             JNI_TRUE
         }
         Err(e) => {
+            *PENDING_LOAD.lock().unwrap() = None;
             dispatch(PlayerEvent::Error(e));
             JNI_FALSE
         }
@@ -481,6 +609,7 @@ pub extern "system" fn Java_com_luxo_stream_rust_PlayerBridge_nativeDestroy(
     _env: JNIEnv,
     _class: JClass,
 ) {
+    *PENDING_LOAD.lock().unwrap() = None;
     let player = PLAYER.lock().unwrap().take();
     if let Some(player) = player {
         player.destroy();

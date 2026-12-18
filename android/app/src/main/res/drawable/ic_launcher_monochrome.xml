@@ -4,15 +4,16 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Single-color themed shape: sun disc with the play triangle cut out
+         (even-odd), above two wave ribbons. The system applies the tint. -->
     <path
-        android:fillColor="#D6B36A"
-        android:pathData="M72,16 A40,40 0 1,0 72,92 A33,33 0 1,1 72,16 Z" />
+        android:fillColor="#000000"
+        android:fillType="evenOdd"
+        android:pathData="M54,23 A20,20 0 1,0 54,63 A20,20 0 1,0 54,23 Z M48.5,34.5 L63,43 L48.5,51.5 Z" />
     <path
-        android:fillColor="#D6B36A"
-        android:pathData="M40,42 L62,54 L40,66 Z" />
+        android:fillColor="#000000"
+        android:pathData="M20,70 Q37,61 54,70 T88,70 L88,76 Q71,67 54,76 T20,76 Z" />
     <path
-        android:strokeColor="#D6B36A"
-        android:strokeWidth="3"
-        android:fillColor="#00000000"
-        android:pathData="M14,90 Q34,78 54,90 T94,90" />
+        android:fillColor="#000000"
+        android:pathData="M20,83 Q37,74 54,83 T88,83 L88,89 Q71,80 54,89 T20,89 Z" />
 </vector>

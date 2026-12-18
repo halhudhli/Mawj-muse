@@ -4,15 +4,27 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Golden sun with a dark play triangle, centered in the 66/108 safe zone. -->
     <path
         android:fillColor="#D6B36A"
-        android:pathData="M72,16 A40,40 0 1,0 72,92 A33,33 0 1,1 72,16 Z" />
+        android:pathData="M54,23 A20,20 0 1,0 54,63 A20,20 0 1,0 54,23 Z" />
     <path
-        android:fillColor="#D6B36A"
-        android:pathData="M40,42 L62,54 L40,66 Z" />
+        android:fillColor="#070D14"
+        android:pathData="M48.5,34.5 L63,43 L48.5,51.5 Z" />
+    <!-- Layered teal sea below the sun, bleeding to the icon edges. -->
+    <path
+        android:fillColor="#146B6B"
+        android:pathData="M0,68 Q27,58 54,68 T108,68 L108,108 L0,108 Z" />
     <path
         android:strokeColor="#D6B36A"
-        android:strokeWidth="3"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
         android:fillColor="#00000000"
-        android:pathData="M14,90 Q34,78 54,90 T94,90" />
+        android:pathData="M0,68 Q27,58 54,68 T108,68" />
+    <path
+        android:fillColor="#1B4A5A"
+        android:pathData="M0,78 C18,68 36,68 54,78 C72,88 90,88 108,78 L108,108 L0,108 Z" />
+    <path
+        android:fillColor="#0E4A5E"
+        android:pathData="M0,90 C18,80 36,80 54,90 C72,100 90,100 108,90 L108,108 L0,108 Z" />
 </vector>
