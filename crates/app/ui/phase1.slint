@@ -1,0 +1,105 @@
+// مجمّع المرحلة 1 وهيكل التنقل: شريط جانبي يميناً (تابلت أفقي،
+// بطاقة 06) يظهر مع الرئيسية والإضافات فقط. عند الدمج يستورد
+// main.slint هذا الملف ويعرض Phase1Shell مكان محتوى المرحلة 0
+// (مع إبقاء splash والمشغّل)، أو تُستعمل الصفحات مفردة.
+import { Theme } from "theme.slint";
+import { StringsPhase1 } from "strings-phase1.slint";
+import { MawjMark } from "common.slint";
+import { AuthPage } from "auth.slint";
+import { ProfilesPage, PinPage } from "profiles.slint";
+import { HomePage } from "home.slint";
+import { AddonsPage } from "addons.slint";
+
+export { AuthState } from "auth.slint";
+export { ProfilesState } from "profiles.slint";
+export { HomeState } from "home.slint";
+export { AddonsState } from "addons.slint";
+export {
+    PosterItem, CatalogRow, HeroItem, ContinueItem,
+    IslandCard, CountdownItem, ProfileItem, AddonItem
+} from "common.slint";
+
+export enum Phase1Screen { auth, profiles, pin, home, addons }
+
+export global Phase1Nav {
+    in-out property <Phase1Screen> screen: Phase1Screen.auth;
+    in property <string> nav-id: "home";  // home/movies/series/anime/lists/addons
+    callback nav-selected(string);
+}
+
+component NavItem inherits Rectangle {
+    in property <string> label;
+    in property <string> nav-id;
+    height: 64px;
+    border-radius: 16px;
+    background: Phase1Nav.nav-id == root.nav-id
+        ? Theme.gold.with-alpha(0.16) : transparent;
+    Text {
+        text: root.label;
+        color: Phase1Nav.nav-id == root.nav-id ? Theme.gold-light : Theme.muted;
+        font-size: 17px;
+        font-weight: Phase1Nav.nav-id == root.nav-id ? 700 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea { clicked => { Phase1Nav.nav-selected(root.nav-id); } }
+}
+
+export component Phase1Shell inherits Rectangle {
+    background: Theme.sea;
+    property <bool> show-rail: Phase1Nav.screen == Phase1Screen.home
+        || Phase1Nav.screen == Phase1Screen.addons;
+
+    if Phase1Nav.screen == Phase1Screen.auth: AuthPage {
+        x: 0; y: 0;
+        width: parent.width;
+        height: parent.height;
+    }
+    if Phase1Nav.screen == Phase1Screen.profiles: ProfilesPage {
+        x: 0; y: 0;
+        width: parent.width;
+        height: parent.height;
+    }
+    if Phase1Nav.screen == Phase1Screen.pin: PinPage {
+        x: 0; y: 0;
+        width: parent.width;
+        height: parent.height;
+    }
+    if Phase1Nav.screen == Phase1Screen.home: HomePage {
+        x: 0; y: 0;
+        width: parent.width - 132px;
+        height: parent.height;
+    }
+    if Phase1Nav.screen == Phase1Screen.addons: AddonsPage {
+        x: 0; y: 0;
+        width: parent.width - 132px;
+        height: parent.height;
+    }
+
+    // الشريط الجانبي على اليمين. TODO(تأكيد كود): أيقونات
+    // الشريط وترتيبه وعناصر إضافية (بحث/إعدادات/ملف) ومراحلها.
+    if root.show-rail: Rectangle {
+        x: parent.width - 132px;
+        width: 132px;
+        height: parent.height;
+        background: Theme.sea-raised.with-alpha(0.96);
+        border-color: Theme.gold.with-alpha(0.14);
+        border-width: 1px;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 8px;
+            alignment: start;
+            HorizontalLayout {
+                alignment: center;
+                MawjMark { size: 56px; }
+            }
+            Rectangle { height: 18px; }
+            NavItem { label: StringsPhase1.nav-home; nav-id: "home"; }
+            NavItem { label: StringsPhase1.nav-movies; nav-id: "movies"; }
+            NavItem { label: StringsPhase1.nav-series; nav-id: "series"; }
+            NavItem { label: StringsPhase1.nav-anime; nav-id: "anime"; }
+            NavItem { label: StringsPhase1.nav-lists; nav-id: "lists"; }
+            NavItem { label: StringsPhase1.nav-addons; nav-id: "addons"; }
+        }
+    }
+}
