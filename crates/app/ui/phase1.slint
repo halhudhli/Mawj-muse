@@ -15,6 +15,7 @@ import { LibraryPage } from "library.slint";
 import { SearchPage } from "search.slint";
 import { LiveTvPage } from "livetv.slint";
 import { SettingsHubPage } from "settings.slint";
+import { PartyPage } from "party.slint";
 
 export { AuthState } from "auth.slint";
 export { ProfilesState } from "profiles.slint";
@@ -25,7 +26,7 @@ export {
     IslandCard, CountdownItem, ProfileItem, AddonItem
 } from "common.slint";
 
-export enum Phase1Screen { auth, profiles, pin, home, addons, details, streams, library, search, livetv, settings }
+export enum Phase1Screen { auth, profiles, pin, home, addons, details, streams, library, search, livetv, settings, party }
 
 export global Phase1Nav {
     in-out property <Phase1Screen> screen: Phase1Screen.auth;
@@ -58,7 +59,8 @@ export component Phase1Shell inherits Rectangle {
         || Phase1Nav.screen == Phase1Screen.library
         || Phase1Nav.screen == Phase1Screen.search
         || Phase1Nav.screen == Phase1Screen.livetv
-        || Phase1Nav.screen == Phase1Screen.settings;
+        || Phase1Nav.screen == Phase1Screen.settings
+        || Phase1Nav.screen == Phase1Screen.party;
 
     if Phase1Nav.screen == Phase1Screen.auth: AuthPage {
         x: 0; y: 0;
@@ -103,6 +105,9 @@ export component Phase1Shell inherits Rectangle {
     if Phase1Nav.screen == Phase1Screen.settings: SettingsHubPage {
         x: 0; y: 0; width: parent.width - 132px; height: parent.height;
     }
+    if Phase1Nav.screen == Phase1Screen.party: PartyPage {
+        x: 0; y: 0; width: parent.width - 132px; height: parent.height;
+    }
 
     // الشريط الجانبي على اليمين. TODO(تأكيد كود): أيقونات
     // الشريط وترتيبه وعناصر إضافية (بحث/إعدادات/ملف) ومراحلها.
@@ -132,6 +137,7 @@ export component Phase1Shell inherits Rectangle {
             NavItem { label: "البحث"; nav-id: "search"; }
             NavItem { label: "البث المباشر"; nav-id: "livetv"; }
             NavItem { label: "الإعدادات"; nav-id: "settings"; }
+            NavItem { label: "سهرة جماعية"; nav-id: "party"; }
         }
     }
 }

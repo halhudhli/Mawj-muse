@@ -156,6 +156,7 @@ pub fn bind(ui: &MainWindow) {
         jni_player::stop_exo();
     });
     state.on_close_player(|| {
+        crate::data_ui::save_progress();
         jni_player::stop();
         jni_player::set_video_visible(false);
     });

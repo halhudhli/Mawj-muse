@@ -179,3 +179,119 @@ fn run_auth(
         });
     });
 }
+
+fn rpc(name: &str, body: &str) -> Option<Json> {
+    let access = access_token()?;
+    let url = format!("{BASE}/rest/v1/rpc/{name}");
+    let text = core_net::post_json(
+        &url,
+        body,
+        &[
+            ("apikey", PUBLISHABLE),
+            ("Authorization", &format!("Bearer {access}")),
+        ],
+    )
+    .ok()?;
+    Json::parse(&text).ok()
+}
+
+fn esc(s: &str) -> String {
+    core_services::json_escape(s)
+}
+
+/// سحب مكتبة الملف 1: (النوع، id، العنوان).
+pub fn pull_library() -> Vec<(String, String, String)> {
+    let Some(root) = rpc(
+        "sync_pull_library",
+        "{\"p_profile_id\":1,\"p_limit\":500,\"p_offset\":0}",
+    ) else {
+        return Vec::new();
+    };
+    root.as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    Some((
+                        item.get("content_type").and_then(Json::as_str)?.to_owned(),
+                        item.get("content_id").and_then(Json::as_str)?.to_owned(),
+                        item.get("name").and_then(Json::as_str).unwrap_or_default().to_owned(),
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// دفع المكتبة المحلية كاملة إلى المزامنة.
+pub fn push_library(items: &[(String, String, String)]) {
+    if access_token().is_none() {
+        return;
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let entries: Vec<String> = items
+        .iter()
+        .map(|(type_, id, title)| {
+            format!(
+                "{{\"content_id\":\"{}\",\"content_type\":\"{}\",\"name\":\"{}\",\"added_at\":{now}}}",
+                esc(id),
+                esc(type_),
+                esc(title)
+            )
+        })
+        .collect();
+    let body = format!(
+        "{{\"p_profile_id\":1,\"p_items\":[{}]}}",
+        entries.join(",")
+    );
+    let _ = rpc("sync_push_library_items", &body);
+}
+
+/// سحب تقدم المشاهدة: (النوع، id، video_id، الموضع ms، المدة ms).
+pub fn pull_progress() -> Vec<(String, String, String, i64, i64)> {
+    let Some(root) = rpc(
+        "sync_pull_watch_progress",
+        "{\"p_profile_id\":1,\"p_limit\":200}",
+    ) else {
+        return Vec::new();
+    };
+    root.as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    Some((
+                        item.get("content_type").and_then(Json::as_str)?.to_owned(),
+                        item.get("content_id").and_then(Json::as_str)?.to_owned(),
+                        item.get("video_id").and_then(Json::as_str).unwrap_or_default().to_owned(),
+                        item.get("position").and_then(Json::as_i64).unwrap_or(0),
+                        item.get("duration").and_then(Json::as_i64).unwrap_or(0),
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// دفع تقدم عمل واحد.
+pub fn push_progress(type_: &str, id: &str, position_ms: i64, duration_ms: i64) {
+    if access_token().is_none() || duration_ms <= 0 {
+        return;
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let body = format!(
+        "{{\"p_profile_id\":1,\"p_entries\":[{{\"content_id\":\"{}\",\"content_type\":\"{}\",\"video_id\":\"{}\",\"position\":{position_ms},\"duration\":{duration_ms},\"last_watched\":{now},\"progress_key\":\"{}:{}\"}}]}}",
+        esc(id),
+        esc(type_),
+        esc(id),
+        esc(type_),
+        esc(id)
+    );
+    let _ = rpc("sync_push_watch_progress", &body);
+}

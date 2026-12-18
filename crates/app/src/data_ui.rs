@@ -16,8 +16,9 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{
     AddonItem, AddonsState, AuthState, CatalogRow, CastItem, ChannelItem,
-    DetailsState, EpisodeItem, ExtraRow, HomeState, HubEntryItem,
-    LibraryState, LiveTvState, MainWindow, ModeItem, Phase1Nav, Phase1Screen,
+    ContinueItem, DetailsState, EpisodeItem, ExtraRow, HomeState, HubEntryItem,
+    LibraryState, LiveTvState, MainWindow, ModeItem, PartyState, Phase1Nav,
+    Phase1Screen,
     PosterItem, SearchState, SettingsState, SourceGroup, SourceItem,
     StreamsState, SwitchItem,
 };
@@ -474,7 +475,7 @@ fn run_search(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, query
         s.set_state_text("".into());
     }
     std::thread::spawn(move || {
-        let mut rows: Vec<CatalogRow> = Vec::new();
+        let mut rows: Vec<(String, String, Vec<(String, String, String, String)>)> = Vec::new();
         let mut types: Vec<(String, String, String)> = Vec::new();
         for addon in &addons {
             for catalog in addon.manifest.catalogs.iter()
@@ -485,26 +486,20 @@ fn run_search(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, query
                 let Ok(body) = core_net::get_text(&url) else { continue };
                 let Ok(metas) = parse_catalog_response(&body) else { continue };
                 if metas.is_empty() { continue; }
-                let items: Vec<PosterItem> = metas.iter().take(24).map(|m| {
-                    types.push((m.id.clone(),
-                        if m.type_.is_empty() { catalog.type_.clone() } else { m.type_.clone() },
-                        m.name.clone()));
-                    PosterItem {
-                        id: m.id.clone().into(), title: m.name.clone().into(),
-                        poster: Default::default(),
-                        rating_text: m.imdb_rating.map(|r| format!("{r:.1}"))
-                            .unwrap_or_default().into(),
-                        year_text: m.year.map(|y| y.to_string())
-                            .unwrap_or_default().into(),
-                        rank: 0,
-                    }
-                }).collect();
-                rows.push(CatalogRow {
-                    id: format!("{}:{}:{}", addon.manifest.id, catalog.type_, catalog.id).into(),
-                    title: format!("{} - {}", addon.manifest.name, catalog.name).into(),
-                    show_view_all: false,
-                    items: ModelRc::new(VecModel::from(items)),
-                });
+                let items: Vec<(String, String, String, String)> =
+                    metas.iter().take(24).map(|m| {
+                        types.push((m.id.clone(),
+                            if m.type_.is_empty() { catalog.type_.clone() } else { m.type_.clone() },
+                            m.name.clone()));
+                        (m.id.clone(), m.name.clone(),
+                         m.imdb_rating.map(|r| format!("{r:.1}")).unwrap_or_default(),
+                         m.year.map(|y| y.to_string()).unwrap_or_default())
+                    }).collect();
+                rows.push((
+                    format!("{}:{}:{}", addon.manifest.id, catalog.type_, catalog.id),
+                    format!("{} - {}", addon.manifest.name, catalog.name),
+                    items,
+                ));
             }
         }
         {
@@ -529,6 +524,18 @@ fn run_search(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, query
                 if empty {
                     s.set_state_text("لا توجد نتائج من الإضافات المفعّلة.".into());
                 }
+                let rows: Vec<CatalogRow> = rows.into_iter().map(|(id, title, items)| {
+                    CatalogRow {
+                        id: id.into(), title: title.into(), show_view_all: false,
+                        items: ModelRc::new(VecModel::from(items.into_iter()
+                            .map(|(id, title, rating, year)| PosterItem {
+                                id: id.into(), title: title.into(),
+                                poster: Default::default(),
+                                rating_text: rating.into(), year_text: year.into(),
+                                rank: 0,
+                            }).collect::<Vec<_>>())),
+                    }
+                }).collect();
                 s.set_result_rows(ModelRc::new(VecModel::from(rows)));
             }
         });
@@ -541,7 +548,7 @@ fn load_livetv(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
     std::thread::spawn(move || {
         let url = std::fs::read_to_string(dir.join("livetv-url.txt"))
             .map(|t| t.trim().to_owned()).unwrap_or_default();
-        let mut channels: Vec<ChannelItem> = Vec::new();
+        let mut channels: Vec<(String, String, String)> = Vec::new();
         let mut urls: Vec<(String, String)> = Vec::new();
         let mut state_text = String::new();
         if url.is_empty() {
@@ -553,17 +560,8 @@ fn load_livetv(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
                     for (i, ch) in playlist.channels.iter().take(500).enumerate() {
                         let id = format!("ch{i}");
                         urls.push((id.clone(), ch.url.clone()));
-                        channels.push(ChannelItem {
-                            id: id.into(),
-                            name: ch.name.clone().into(),
-                            category: ch.group.clone().unwrap_or_default().into(),
-                            logo: Default::default(),
-                            has_logo: false,
-                            logo_text: ch.name.chars().take(4).collect::<String>().into(),
-                            now_text: "".into(), now_time_text: "".into(),
-                            next_text: "".into(), next_time_text: "".into(),
-                            progress: 0.0, favorite: false,
-                        });
+                        channels.push((id, ch.name.clone(),
+                            ch.group.clone().unwrap_or_default()));
                     }
                     if channels.is_empty() {
                         state_text = "القائمة فارغة أو غير صالحة.".into();
@@ -582,6 +580,15 @@ fn load_livetv(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
                 s.set_loading(false);
                 s.set_has_playlist(!channels.is_empty());
                 s.set_state_text(state_text.into());
+                let channels: Vec<ChannelItem> = channels.into_iter()
+                    .map(|(id, name, category)| ChannelItem {
+                        logo_text: name.chars().take(4).collect::<String>().into(),
+                        id: id.into(), name: name.into(), category: category.into(),
+                        logo: Default::default(), has_logo: false,
+                        now_text: "".into(), now_time_text: "".into(),
+                        next_text: "".into(), next_time_text: "".into(),
+                        progress: 0.0, favorite: false,
+                    }).collect();
                 s.set_channels(ModelRc::new(VecModel::from(channels)));
             }
         });
@@ -629,6 +636,64 @@ fn refresh_settings_ui(ui: &MainWindow, dir: &PathBuf) {
 }
 
 
+/// تقدم محلي: سطور `type\tid\ttitle\tposition_s\tduration_s`.
+static PROGRESS_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
+static PLAYING: Mutex<Option<(String, String, String)>> = Mutex::new(None);
+
+fn progress_path(dir: &PathBuf) -> PathBuf { dir.join("progress.txt") }
+
+fn load_progress(dir: &PathBuf) -> Vec<(String, String, String, f64, f64)> {
+    std::fs::read_to_string(progress_path(dir)).map(|text| {
+        text.lines().filter_map(|line| {
+            let mut p = line.split('\t');
+            Some((p.next()?.to_owned(), p.next()?.to_owned(),
+                  p.next().unwrap_or_default().to_owned(),
+                  p.next()?.parse().ok()?, p.next()?.parse().ok()?))
+        }).collect()
+    }).unwrap_or_default()
+}
+
+fn refresh_continue_ui(ui: &MainWindow, dir: &PathBuf) {
+    let items: Vec<ContinueItem> = load_progress(dir).into_iter()
+        .filter(|(_, _, _, pos, dur)| *dur > 0.0 && *pos > 10.0 && *pos < dur * 0.95)
+        .take(20)
+        .map(|(_, id, title, pos, dur)| ContinueItem {
+            id: id.into(), title: title.into(), episode_text: "".into(),
+            badge_text: format!("متبقي {} د", ((dur - pos) / 60.0).ceil() as i64).into(),
+            progress: (pos / dur) as f32, backdrop: Default::default(),
+        }).collect();
+    ui.global::<HomeState>()
+        .set_continue_items(ModelRc::new(VecModel::from(items)));
+}
+
+/// يُستدعى عند إغلاق المشغّل: حفظ التقدم محلياً ودفعه مزامنةً.
+pub fn save_progress() {
+    let (Some(dir), Some((type_, id, title))) = (
+        PROGRESS_DIR.lock().unwrap().clone(),
+        PLAYING.lock().unwrap().clone(),
+    ) else { return };
+    let Some(state) = crate::jni_player::last_state() else { return };
+    if state.duration <= 0.0 || state.position < 10.0 {
+        return;
+    }
+    let mut entries = load_progress(&dir);
+    entries.retain(|(_, i, _, _, _)| i != &id);
+    entries.insert(0, (type_.clone(), id.clone(), title, state.position, state.duration));
+    entries.truncate(50);
+    let text: String = entries.iter()
+        .map(|(t, i, title, pos, dur)| format!("{t}\t{i}\t{title}\t{pos}\t{dur}\n"))
+        .collect();
+    let _ = std::fs::write(progress_path(&dir), text);
+    std::thread::spawn(move || {
+        crate::auth_ui::push_progress(
+            &type_, &id,
+            (state.position * 1000.0) as i64,
+            (state.duration * 1000.0) as i64,
+        );
+    });
+}
+
+
 pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
     let shared: Shared = Arc::new(Mutex::new(Store::default()));
 
@@ -644,6 +709,7 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                 "search" => Phase1Screen::Search,
                 "livetv" => Phase1Screen::Livetv,
                 "settings" => Phase1Screen::Settings,
+                "party" => Phase1Screen::Party,
                 _ => Phase1Screen::Home,
             });
         }
@@ -719,6 +785,8 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
         ui.global::<StreamsState>().on_source_opened(move |id: SharedString| {
             let url = shared2.lock().unwrap().stream_urls.get(id.as_str()).cloned();
             if let Some(url) = url {
+                *PLAYING.lock().unwrap() =
+                    shared2.lock().unwrap().current_work.clone();
                 crate::jni_player::set_video_visible(true);
                 crate::jni_player::play_source(
                     &url,
@@ -748,6 +816,8 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                     store.library.push((type_, id, title));
                 }
                 save_library(&dir2, &store);
+                let items = store.library.clone();
+                std::thread::spawn(move || crate::auth_ui::push_library(&items));
                 if let Some(ui) = weak2.upgrade() {
                     refresh_library_ui(&ui, &store);
                     let in_lib = store.library.iter()
@@ -841,6 +911,132 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
         refresh_library_ui(ui, &store);
     }
     load_livetv(data_dir.clone(), shared.clone(), ui.as_weak());
+    *PROGRESS_DIR.lock().unwrap() = Some(data_dir.clone());
+    refresh_continue_ui(ui, &data_dir);
+    {
+        let shared2 = shared.clone();
+        let dir2 = data_dir.clone();
+        let weak2 = ui.as_weak();
+        std::thread::spawn(move || {
+            // مزامنة: مكتبة وتقدم الحساب يندمجان مع المحلي.
+            let remote = crate::auth_ui::pull_library();
+            if !remote.is_empty() {
+                let mut store = shared2.lock().unwrap();
+                for item in remote {
+                    if !store.library.iter().any(|(_, i, _)| i == &item.1) {
+                        store.work_types.insert(
+                            item.1.clone(), (item.0.clone(), item.2.clone()));
+                        store.library.push(item);
+                    }
+                }
+                save_library(&dir2, &store);
+                let weak3 = weak2.clone();
+                let shared3 = shared2.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak3.upgrade() {
+                        refresh_library_ui(&ui, &shared3.lock().unwrap());
+                    }
+                });
+            }
+            let remote_progress = crate::auth_ui::pull_progress();
+            if !remote_progress.is_empty() {
+                let mut entries = load_progress(&dir2);
+                for (type_, id, _video, pos, dur) in remote_progress {
+                    if dur > 0 && !entries.iter().any(|(_, i, _, _, _)| i == &id) {
+                        entries.push((type_, id, String::new(),
+                            pos as f64 / 1000.0, dur as f64 / 1000.0));
+                    }
+                }
+                let text: String = entries.iter()
+                    .map(|(t, i, title, pos, dur)| {
+                        format!("{t}\t{i}\t{title}\t{pos}\t{dur}\n")
+                    }).collect();
+                let _ = std::fs::write(progress_path(&dir2), text);
+                let weak3 = weak2.clone();
+                let dir3 = dir2.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak3.upgrade() {
+                        refresh_continue_ui(&ui, &dir3);
+                    }
+                });
+            }
+        });
+    }
+
+
+    // المشاهدة الجماعية: غرفة محلية برمز، والاتصال اللحظي
+    // بالخادم يُربط عند توفر جلسته (نص الحالة يصرّح بذلك).
+    {
+        let weak2 = ui.as_weak();
+        ui.global::<PartyState>().on_create_room(move || {
+            let entropy: Vec<u8> = (0..16)
+                .map(|i| {
+                    let t = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_nanos())
+                        .unwrap_or(0);
+                    ((t >> (i % 8 * 8)) & 0xff) as u8 ^ (i as u8 * 37)
+                })
+                .collect();
+            if let Some(ui) = weak2.upgrade() {
+                let state = ui.global::<PartyState>();
+                match core_party::room_code_from_entropy(&entropy) {
+                    Some(code) => {
+                        state.set_room_code(code.into());
+                        state.set_hosted_text(
+                            core_party::strings::hosted_by_label(
+                                "أنت", 1, core_party::MAX_SEATS,
+                            )
+                            .into(),
+                        );
+                        state.set_members(ModelRc::new(VecModel::from(
+                            vec![SharedString::from("أنت")],
+                        )));
+                        state.set_state_text(
+                            "أُنشئت الغرفة محلياً؛ مزامنة الخادم اللحظية لم تُربط بعد."
+                                .into(),
+                        );
+                    }
+                    None => state.set_state_text(
+                        core_party::strings::INVALID_CODE.into(),
+                    ),
+                }
+            }
+        });
+    }
+    {
+        let weak2 = ui.as_weak();
+        ui.global::<PartyState>().on_join_room(move |code: SharedString| {
+            if let Some(ui) = weak2.upgrade() {
+                let state = ui.global::<PartyState>();
+                match core_party::normalize_room_code(code.as_str()) {
+                    Some(code) => {
+                        state.set_room_code(code.into());
+                        state.set_state_text(
+                            "سُجّل رمز الغرفة؛ مزامنة الخادم اللحظية لم تُربط بعد."
+                                .into(),
+                        );
+                    }
+                    None => state.set_state_text(
+                        core_party::strings::INVALID_CODE.into(),
+                    ),
+                }
+            }
+        });
+    }
+    {
+        let weak2 = ui.as_weak();
+        ui.global::<PartyState>().on_leave_room(move || {
+            if let Some(ui) = weak2.upgrade() {
+                let state = ui.global::<PartyState>();
+                state.set_room_code("".into());
+                state.set_members(ModelRc::new(VecModel::from(
+                    Vec::<SharedString>::new(),
+                )));
+                state.set_state_text(core_party::strings::PARTY_ENDED.into());
+            }
+        });
+    }
 
     // تثبيت إضافة: جلب مانيفست حي ثم حفظ وتحديث رئيسية.
     {

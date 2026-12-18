@@ -1,0 +1,99 @@
+// المشاهدة الجماعية — نصوص عربية (استثناء معتمد من طبق الأصل؛
+// في موج الحالي بالإنجليزية). الغرفة والمزامنة في core-party،
+// والاتصال اللحظي بالخادم عند Rust.
+import { Theme } from "theme.slint";
+import { SeaBackground, GoldButton, GhostButton, SeaTextField } from "common.slint";
+
+export global PartyState {
+    in property <string> room-code: "";
+    in property <string> hosted-text: "";
+    in property <string> state-text: "";
+    in property <[string]> members;
+    in property <[string]> messages;
+    in-out property <string> join-code: "";
+    in-out property <string> message-text: "";
+    callback create-room();
+    callback join-room(string);
+    callback leave-room();
+    callback send-message(string);
+}
+
+export component PartyPage inherits Rectangle {
+    SeaBackground { width: parent.width; height: parent.height; }
+    VerticalLayout {
+        padding: 48px;
+        spacing: 20px;
+        alignment: start;
+        Text {
+            text: "المشاهدة الجماعية";
+            color: Theme.ink-strong;
+            font-size: 40px;
+            font-weight: 800;
+            horizontal-alignment: right;
+        }
+        if PartyState.room-code == "": VerticalLayout {
+            spacing: 16px;
+            GoldButton {
+                label: "إنشاء غرفة";
+                clicked => { PartyState.create-room(); }
+            }
+            SeaTextField {
+                text <=> PartyState.join-code;
+                placeholder: "رمز الغرفة";
+                ltr: true;
+            }
+            GhostButton {
+                label: "الانضمام إلى غرفة";
+                clicked => { PartyState.join-room(PartyState.join-code); }
+            }
+        }
+        if PartyState.room-code != "": VerticalLayout {
+            spacing: 14px;
+            Text {
+                text: "رمز الغرفة: " + PartyState.room-code;
+                color: Theme.gold-light;
+                font-size: 28px;
+                font-weight: 700;
+                horizontal-alignment: right;
+            }
+            Text {
+                text: PartyState.hosted-text;
+                color: Theme.muted;
+                font-size: 17px;
+                horizontal-alignment: right;
+            }
+            for member in PartyState.members: Text {
+                text: member;
+                color: Theme.ink;
+                font-size: 18px;
+                horizontal-alignment: right;
+            }
+            for message in PartyState.messages: Text {
+                text: message;
+                color: Theme.ink;
+                font-size: 16px;
+                horizontal-alignment: right;
+                wrap: word-wrap;
+            }
+            SeaTextField {
+                text <=> PartyState.message-text;
+                placeholder: "رسالة";
+                accepted => {
+                    PartyState.send-message(PartyState.message-text);
+                    PartyState.message-text = "";
+                }
+            }
+            GhostButton {
+                label: "مغادرة الغرفة";
+                clicked => { PartyState.leave-room(); }
+            }
+        }
+        Text {
+            text: PartyState.state-text;
+            color: Theme.muted;
+            font-size: 16px;
+            horizontal-alignment: right;
+            wrap: word-wrap;
+        }
+    }
+}

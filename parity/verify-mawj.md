@@ -115,7 +115,8 @@
 - أندرويد 8+ مع ميزة PiP بالجهاز. أثناء تشغيل فعلي: Android 12+ `setAutoEnterEnabled(active && playing)` + seamless resize؛ قبل 12 يُدخل عند `onUserLeaveHint` إن كان نشطاً ويشغّل. نسبة أبعاد من حجم الفيديو محصورة بين 1/2.39 و2.39. إغلاق نافذة PiP دون عودة للمقدمة خلال 250ms ⇒ إيقاف مؤقت. لا مفتاح إعداد منفصل ظاهر في هذا الملف.
 - `miniPlayerEnabled=true` افتراضياً (مشغّل مصغّر داخل التطبيق، منفصل عن PiP).
 
-**غير مؤكد:** عناوين نهايات IntroDB/AniSkip/AnimeSkip الحرفية (في `SkipIntroApi.kt` لم يُقرأ)، وقواعد اختيار مسار تلقائي دقيقة عند تعارض اللغات.
+**حُسمت لاحقاً بقراءة `SkipIntroApi.kt` عند الالتزام نفسه:** AniSkip قاعدته `https://api.aniskip.com/v2/` ونهايته `skip-times/<malId>/<episode>?<types>&episodeLength=0`؛ تحويل المعرّفات ARM قاعدته `https://arm.haglund.dev/api/v2/` (`imdb?id=…&include=myanimelist,anilist,kitsu` و`ids?source=…&id=…&include=…`)؛ AnimeSkip قاعدته `https://api.anime-skip.com/` ونهايته `graphql` بـPOST؛ IntroDB قاعدته `IntroDbConfig.URL` (قيمتها لم تُقرأ بعد) ونهاياته `<base>/segments?imdb_id=…&season=…&episode=…` وللأفلام `…&is_movie=true` والإرسال `<base>/submit` بمفتاح API.
+**غير مؤكد بعد:** قيمة `IntroDbConfig.URL` الحرفية، وقواعد اختيار مسار تلقائي دقيقة عند تعارض اللغات.
 
 ---
 
