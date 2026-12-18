@@ -136,6 +136,7 @@ impl Player {
         let join = std::thread::Builder::new()
             .name("mawj-mpv".into())
             .spawn(move || {
+                let handle = handle;
                 let mut inner = Inner {
                     lib,
                     handle: handle.0,
