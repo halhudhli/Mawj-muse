@@ -41,9 +41,8 @@ function drawLogo(cx,cy,d,alpha){
  const wave=(base,amp,col,ph)=>{ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(cx-r,cy+r);
   for(let x=-r;x<=r;x+=4){ctx.lineTo(cx+x,cy+base+Math.sin(x/r*3.4+ph)*amp);}
   ctx.lineTo(cx+r,cy+r);ctx.closePath();ctx.fill();};
- wave(r*.46,r*.09,'#0e2c42',0);
- wave(r*.60,r*.09,'#175d78',1.6);
- wave(r*.74,r*.08,'#2a93ad',3.1);
+ wave(r*.50,r*.10,'#0e2c42',0);
+ wave(r*.70,r*.08,'#1f7f96',1.6);
  // مثلث التشغيل
  ctx.fillStyle='#14202e';ctx.beginPath();
  ctx.moveTo(cx-r*.30,cy-r*.42);ctx.lineTo(cx-r*.30,cy+r*.30);ctx.lineTo(cx+r*.42,cy-r*.06);
@@ -57,9 +56,9 @@ function drawWord(cx,y,size,alpha){
  const g=ctx.createLinearGradient(0,y-size/2,0,y+size/2);
  g.addColorStop(0,'#fff6dc');g.addColorStop(1,'#e6cf9a');
  ctx.fillStyle=g;ctx.fillText('مَوج',cx,y);
- ctx.font='700 '+(size*.22)+'px Barlow, sans-serif';
+ ctx.font='700 '+(size*.26)+'px Barlow, sans-serif';
  ctx.fillStyle='#c9a45c';
- ctx.fillText('M A W J',cx,y+size*.82);
+ ctx.fillText('M  A  W  J',cx,y+size*.95);
  ctx.restore();
 }
 function drawStrands(t,alpha,expand){
@@ -82,7 +81,7 @@ function drawStrands(t,alpha,expand){
   const pg=ctx.createLinearGradient(0,py-H*.09,0,py+H*.09);
   pg.addColorStop(0,'rgba(255,246,220,0)');pg.addColorStop(.5,'#fff6dc');
   pg.addColorStop(1,'rgba(255,246,220,0)');
-  ctx.globalAlpha=alpha*s.a*.85;ctx.strokeStyle=pg;ctx.lineWidth=s.w*1.7;
+  ctx.globalAlpha=alpha*s.a*.35;ctx.strokeStyle=pg;ctx.lineWidth=s.w*1.7;
   ctx.beginPath();ctx.moveTo(x+sway*.3,py-H*.09);ctx.lineTo(x+sway*.3,py+H*.09);ctx.stroke();
  }
  ctx.restore();
@@ -110,7 +109,7 @@ function frame(now){
  if(t>=2.7){
   const k=eOut(seg(t,2.7,3.3));
   drawLogo(cx,cy-d*.52,d,k*fadeAll);
-  drawWord(cx,cy+d*.58,d*.62,k*fadeAll);
+  drawWord(cx,cy+d*.54,d*.50,k*fadeAll);
  }
  requestAnimationFrame(frame);
 }
