@@ -50,7 +50,7 @@ function seaLayers(c,w,h,horizon,t,a,glintX,glintA){
   for(let i=0;i<bands;i++){const k=1-i/bands,y=horizon+(h-horizon)*Math.pow((i+.5)/bands,1.35);
    const half=w*.028*(1.6-k)*(.55+.45*Math.sin(t*3.3+i*1.9)),sh=w*.012*Math.sin(t*2.1+i*2.6);
    c.strokeStyle=i%3?MoonLight:MoonMid;c.globalAlpha=.5*k*k*glintA*a;c.lineWidth=Math.max(1,(h-horizon)/bands*.3*k);
-   c.beginPath();c.moveTo(glintX-half+sh,y);c.lineTo(glintX+half*.6+sh,y);c.stroke();}
+   c.beginPath();c.moveTo(glintX-half+sh,y);c.lineTo(glintX+half+sh,y);c.stroke();}
   c.restore();}
  for(let l=0;l<4;l++){const y=horizon+(h-horizon)*(.06+l*.26);
   c.save();c.globalAlpha=a*(.34-l*.05);c.strokeStyle=l?SeaLight:SeaFoam;c.lineWidth=l?1.4:1.8;
@@ -174,7 +174,7 @@ const STYLES=[
 {name:'طلوع القمر',dur:5000,desc:'يطلع القمر الذهبي من خلف البحر في ليل مرصّع بالنجوم، وينعكس ضوؤه على الموج، ثم يُنحت فيه زر التشغيل ويظهر «مَوج».',
  draw(c,w,h,t){const p=clamp01(t/5),cx=w/2,out=1-seg(p,.93,1),horizon=h*.64,st=makeStars(5,170,.62);
   c.fillStyle='#01030A';c.fillRect(0,0,w,h);
-  const scene=(1-seg(p,.60,.74))*out;
+  const scene=(1-.72*seg(p,.60,.82))*out;
   if(scene>0){let g=c.createLinearGradient(0,0,0,horizon);
    g.addColorStop(0,'#02061A');g.addColorStop(.45,'#0A1F42');g.addColorStop(.8,'#173A63');g.addColorStop(1,'#2A4E73');
    c.save();c.globalAlpha=scene;c.fillStyle=g;c.fillRect(0,0,w,horizon);c.restore();
@@ -190,7 +190,7 @@ const STYLES=[
    hz.addColorStop(0,'rgba(180,205,230,0)');hz.addColorStop(.62,'rgba(237,203,120,'+(.14*scene*rise)+')');hz.addColorStop(1,'rgba(180,205,230,0)');
    c.fillStyle=hz;c.fillRect(0,horizon-h*.2,w,h*.32);
    dust(c,w,horizon,t,.35*scene,11,60,'#FFEFC4');}
-  const lock=seg(p,.60,.74)*out;
+  const lock=eo(seg(p,.62,.80))*out;
   if(lock>0){stars(c,w,h,st,t,.55*lock);
    lockup(c,w,h,t,lock,eo(seg(p,.66,.80))*out,seg(p,.74,.86)*out,seg(p,.78,.94),eo(seg(p,.66,.80)),eo(seg(p,.62,.74)));}}},
 {name:'شرائط الضوء',dur:4400,desc:'ستار خيوط ضوئية سينمائي: يتوهّج القمر ثم ينفجر منه نسيج من خيوط ذهبية وفيروزية بعمق وانعكاس، ثم تلتئم الخيوط في خط نور ليعود الشعار.',
@@ -198,9 +198,9 @@ const STYLES=[
   c.fillStyle='#000';c.fillRect(0,0,w,h);
   const intro=eo(seg(p,.02,.18))*(1-seg(p,.30,.40));
   if(intro>0)moonMark(c,cx,cy,Math.min(w,h)*.13*lerp(1,1.3,seg(p,.18,.40)),intro,t,1,1,1+seg(p,.2,.4)*2.4);
-  const curtain=Math.max(0,Math.min(1,seg(p,.28,.40)-seg(p,.70,.80)));
+  const curtain=eo(seg(p,.28,.44))*(1-eio(seg(p,.68,.82)));
   if(curtain>0){const spread=lerp(.03,1.25,eo(seg(p,.28,.60)))*lerp(1,.015,eio(seg(p,.64,.80)));
-   const pal=['#EDCB78','#FFF6DC','#2E9AB0','#55D6E6','#145B7A','#3D7BFF','#C9963A','#D8F3F5'];
+   const pal=['#EDCB78','#FFF6DC','#2E9AB0','#55D6E6','#145B7A','#145B7A','#C9963A','#D8F3F5'];
    const r=rng(7);c.save();c.globalCompositeOperation='lighter';
    for(let i=0;i<140;i++){let x0=r()*2-1;x0=x0*Math.abs(x0)*.55+x0*.45;
     const sw0=.0015+r()*r()*.014,col=pal[Math.floor(r()*8)],ph=r()*TAU,sp=2+r()*6,dep=.35+r()*.65;
@@ -211,7 +211,7 @@ const STYLES=[
     g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(.32,col);g.addColorStop(.5,'#FFFFFF');g.addColorStop(.68,col);g.addColorStop(1,'rgba(0,0,0,0)');
     c.globalAlpha=a*.32;c.fillStyle=g;c.fillRect(x-sw*2.6,0,sw*5.2,h);
     c.globalAlpha=a;c.fillRect(x-sw/2,0,sw,h);
-    c.globalAlpha=a*.85;c.fillStyle='#fff';c.fillRect(x-.6,0,1.2,h);}
+    c.globalAlpha=a*.55*dep;c.fillStyle='#fff';c.fillRect(x-.5,h*.06,1,h*.88);}
    c.restore();
    glow(c,cx,cy,w*.4,'rgba(237,203,120,.20)',curtain*.8);glow(c,cx,h*.98,w*.5,'rgba(85,214,230,.16)',curtain);glow(c,cx,h*.02,w*.5,'rgba(237,203,120,.12)',curtain);
    const seam=seg(p,.64,.78)*(1-seg(p,.78,.84));
@@ -228,10 +228,10 @@ const STYLES=[
   c.save();c.globalAlpha=out;c.fillStyle=g;c.fillRect(0,0,w,horizon);c.restore();
   stars(c,w,h,makeStars(9,150,.6),t,seg(p,0,.2)*out*.85);
   const r=Math.min(w,h)*.13,px=Math.min(w*.15,h*.15),cy=h/2-(r*2+r*.35+px*1.75)/2+r;
-  const meet=eio(seg(p,.42,.62)),beamA=seg(p,.04,.18)*(1-.65*seg(p,.70,.86))*out;
+  const meet=eio(seg(p,.40,.66)),beamA=seg(p,.04,.18)*(1-.65*seg(p,.70,.86))*out;
   c.save();c.globalCompositeOperation='lighter';
   for(let i=0;i<6;i++){const side=i%2?-1:1,k=Math.floor(i/2);
-   const bx=cx+side*w*(.12+.16*k),by=horizon;
+   const bx=cx+side*w*(.12+.16*k),by=horizon-h*.055;
    const free=-Math.PI/2+side*(.18+.12*k)+Math.sin(t*(.85+.25*k)+i*1.3)*.42;
    const ang=lerp(free,Math.atan2(cy-by,cx-bx),meet),len=h*1.45,spread=lerp(.07,.034,meet);
    for(const [mul,al] of [[2.2,.16],[1,.5],[.45,.75]]){
@@ -243,7 +243,7 @@ const STYLES=[
    glow(c,bx,by,26,'rgba(255,243,214,.8)',beamA);
    c.fillStyle=MoonLight;c.globalAlpha=.95*beamA;c.beginPath();c.arc(bx,by,3.5,0,TAU);c.fill();c.globalAlpha=1;}
   c.restore();
-  dust(c,w,horizon,t,.5*beamA,31,170,'#FFF3D6');
+  dust(c,w,horizon,t,.28*beamA,31,170,'#FFF3D6');
   glow(c,cx,horizon,w*.5,'rgba(237,203,120,.20)',beamA*.7);
   c.save();c.globalAlpha=out;c.fillStyle='#020812';
   for(let i=0;i<6;i++){const side=i%2?-1:1,k=Math.floor(i/2),bx=cx+side*w*(.12+.16*k);
@@ -271,7 +271,7 @@ const STYLES=[
   c.restore();
   c.save();c.globalCompositeOperation='lighter';
   for(let i=0;i<5;i++){const k=(t*.55+i/5)%1;
-   const a=(1-k)*seg(p,.05,.25)*(1-seg(p,.62,.75))*out;
+   const a=(1-k)*Math.min(1,k*6)*seg(p,.05,.25)*(1-seg(p,.62,.75))*out;
    if(a>0){const rr=Math.min(w,h)*(.08+.62*k);
     c.strokeStyle='rgba(124,108,255,'+(.18*a)+')';c.lineWidth=12-8*k;
     c.beginPath();c.arc(cx,cy,rr,0,TAU);c.stroke();
@@ -283,8 +283,7 @@ const STYLES=[
    const fg=c.createLinearGradient(0,0,w,0);
    fg.addColorStop(0,'rgba(0,0,0,0)');fg.addColorStop(.4,'rgba(143,184,255,'+(.9*flare)+')');
    fg.addColorStop(.5,'rgba(255,255,255,'+flare+')');fg.addColorStop(.6,'rgba(143,184,255,'+(.9*flare)+')');fg.addColorStop(1,'rgba(0,0,0,0)');
-   c.fillStyle=fg;c.fillRect(0,cy-h*.007,w,h*.014);
-   c.fillStyle=fg;c.globalAlpha=.35;c.fillRect(0,cy-h*.03,w,h*.06);c.globalAlpha=1;
+   for(let i=0;i<9;i++){const yy=cy-h*.03+h*.06*i/9;c.globalAlpha=.10*(1-Math.abs(i-4)/4.5);c.fillStyle=fg;c.fillRect(0,yy,w,h*.06/9+.5);}c.globalAlpha=1;
    c.restore();glow(c,cx,cy,h*.22,'rgba(255,255,255,.9)',flare);glow(c,cx,cy,h*.4,'rgba(124,108,255,.45)',flare);}
   const reveal=eo(seg(p,.44,.62));
   if(reveal>0)lockup(c,w,h,t,reveal*out,eo(seg(p,.56,.72))*out,seg(p,.62,.80)*out,seg(p,.74,.92),eo(seg(p,.56,.72)),1,lerp(.9,1,reveal));}},
@@ -326,21 +325,21 @@ const STYLES=[
    c.fillStyle=eg;c.fillRect(tlx,tly,tile*.2,tile);c.restore();
    c.strokeStyle='rgba(255,255,255,.85)';c.lineWidth=1.8;
    c.beginPath();c.moveTo(tlx+rad,tly+1);c.lineTo(tlx+tile-rad,tly+1);c.stroke();
-   moonMark(c,cx,cy,tile*.30,alpha,t,1,1,.7);
+   moonMark(c,cx,cy,tile*.30,1,t,1,1,.7);
    const sweep=seg(p,.40,.70);
    if(sweep>.001&&sweep<.999){c.save();c.beginPath();c.roundRect(tlx,tly,tile,tile,rad);c.clip();
     const x=tlx-tile*.4+tile*1.8*sweep;
     const sg=c.createLinearGradient(x-tile*.22,tly,x+tile*.22,tly+tile);
-    sg.addColorStop(0,'rgba(0,0,0,0)');sg.addColorStop(.5,'rgba(255,255,255,'+(.5*alpha)+')');sg.addColorStop(1,'rgba(0,0,0,0)');
+    sg.addColorStop(0,'rgba(0,0,0,0)');sg.addColorStop(.5,'rgba(255,255,255,.5)');sg.addColorStop(1,'rgba(0,0,0,0)');
     c.fillStyle=sg;c.fillRect(tlx,tly,tile,tile);c.restore();}
    c.restore();}
   if(enter>0){tileDraw(enter,1);
    const floor=cy+tile/2+tile*.04;
-   c.save();c.beginPath();c.rect(0,floor,w,tile*.45);c.clip();
+   c.save();c.beginPath();c.rect(0,floor,w,tile*.20);c.clip();
    c.translate(0,2*floor);tileDraw(enter*.16,-1);c.restore();
-   const fg=c.createLinearGradient(0,floor,0,floor+tile*.45);
+   const fg=c.createLinearGradient(0,floor,0,floor+tile*.20);
    fg.addColorStop(0,'rgba(0,0,0,0)');fg.addColorStop(1,'#04060C');
-   c.fillStyle=fg;c.fillRect(0,floor,w,tile*.45);}
+   c.fillStyle=fg;c.fillRect(0,floor,w,tile*.20);}
   const nameIn=eo(seg(p,.58,.76))*out;
   if(nameIn>0)wordBlock(c,cx,cy+tile/2+tile*.14+(1-nameIn)*h*.02,px,nameIn,seg(p,.68,.84)*out,seg(p,.76,.94),['#FFFFFF','#DDE3EC','#A9B3C2']);}},
 {name:'الستائر الملوّنة',dur:4000,desc:'ستائر مسرح مخملية بألوان البحر والقمر تنسحب تباعاً بتسرب ضوئي، ثم ترتسم موجة متوهجة تحت الاسم.',
@@ -349,7 +348,8 @@ const STYLES=[
   glow(c,cx,h*.42,w*.55,'rgba(20,91,122,.5)',out);
   const r=Math.min(w,h)*.13,px=Math.min(w*.15,h*.15);
   const blockH=r*2+r*.35+px*1.75,cy=h/2-blockH/2+r;
-  moonMark(c,cx,cy,r,out*Math.max(.001,seg(p,.30,.45)),t);
+  glow(c,cx,cy,w*.34,'rgba(255,246,220,.28)',out*seg(p,.2,.5));
+  moonMark(c,cx,cy,r,out*eo(seg(p,.34,.52)),t);
   const bottom=wordBlock(c,cx,cy+r*1.15,px,eo(seg(p,.42,.60))*out,seg(p,.62,.78)*out,seg(p,.70,.88));
   const drawK=eio(seg(p,.56,.80));
   if(drawK>0){const x0=cx-px*1.1,x1=x0+px*2.2*drawK;
@@ -357,12 +357,11 @@ const STYLES=[
    g.addColorStop(0,SeaLight);g.addColorStop(.6,SeaFoam);g.addColorStop(1,MoonMid);
    c.save();c.globalAlpha=out;c.strokeStyle=g;c.lineWidth=px*.05;c.lineCap='round';
    c.shadowColor='rgba(85,214,230,.6)';c.shadowBlur=px*.06;
-   wavePath(c,x0,x1,bottom+px*.18,px*.05,px*.9,0,44);c.stroke();c.restore();}
-  glow(c,cx,cy,w*.34,'rgba(255,246,220,.28)',out*seg(p,.2,.5));
+   wavePath(c,x0,x1,bottom+px*.18,px*.05,px*.9,0,44);c.stroke();c.shadowBlur=px*.12;c.fillStyle=SeaFoam;c.beginPath();c.arc(x1,bottom+px*.18+px*.05*Math.sin((x1)/ (px*.9)*6.283)+px*.019*Math.sin(x1/(px*.9)*14.45),px*.035,0,6.283);c.fill();c.restore();}
   const cols=[SeaNight,SeaMid,SeaLight,MoonMid,SeaDeep,MoonDark,SeaMid],n=cols.length,pw=w/n;
   for(let i=0;i<n;i++){const k=eio(seg(p,.06+i*.045,.34+i*.045));
    if(k>=1)continue;const y=-h*k,sway=Math.sin(t*2+i)*3*(1-k);
-   c.fillStyle=cols[i];c.fillRect(i*pw-1+sway*.2,y,pw+2,h);
+   c.fillStyle=cols[i];c.fillRect(i*pw-3+sway*.2,y,pw+6,h);
    const fg=c.createLinearGradient(i*pw,0,(i+1)*pw,0);
    fg.addColorStop(0,'rgba(0,0,0,.4)');fg.addColorStop(.24,'rgba(255,255,255,.17)');
    fg.addColorStop(.5,'rgba(0,0,0,.24)');fg.addColorStop(.76,'rgba(255,255,255,.10)');
@@ -402,6 +401,7 @@ function frame(now){
  prog.style.width=((stageElapsed-offsets[si])/STYLES[si].dur*100)+'%';
  cards.forEach((card,idx)=>{
   card.classList.toggle('active',idx===si);
+  if(idx!==si&&card.dataset.poster)return; if(idx!==si)card.dataset.poster=1;
   const cv=card.querySelector('canvas'),ctx=cv.getContext('2d');
   const local=elapsed-offsets[idx];
   const lt=(local>=0&&local<=STYLES[idx].dur)?local/1000:STYLES[idx].dur/1000*.92;
@@ -423,5 +423,6 @@ document.getElementById('src').textContent=
 'الزجاج: 495-552 (لوح 0.34 من الأصغر، دوران 80 درجة 0.04-0.50، مسح 0.40-0.70، اسم 0.58-0.76).\n'+
 'الستائر: 554-593 (7 ستائر بألوان السطر 554، انسحاب يبدأ 0.06 ويتدرج 0.045 لكل ستارة).\n'+
 'إعادة البناء الخرافية (بطلب abonoura «خذ الافكار واعد بناءها بتصميم خرافي»، دون تغيير الأسماء أو المدد أو الألوان، وبدون هلال ودون أي شعار أو نص لمنصة أخرى): الأفكار مستوحاة من أسلوب افتتاحيات منصات البث السينمائية الشهيرة كما في MawjIdents.kt — ستار خيوط الضوء، كشّافات الاستوديو، النبض البنفسجي، اللوح الزجاجي، الستائر الملونة — وطلوع القمر هوية موج الخالصة، وكلها بهوية موج وحدها. أُضيف: دفع كاميرا سينمائي بطيء، تسربات ضوئية متحركة، بوكيه أمامي، انحراف لوني عند الحواف، شهب وغيوم في طلوع القمر، انعكاس أرضي لخيوط الضوء، أبراج كشّافات، سديم ومدارات جسيمات في النبض، شظايا زجاجية عائمة، وتسرب ضوئي خلف الستائر.\n'+
+'إصلاحات هذه الجولة: طلوع القمر لم يعد البحر والسماء يختفيان فجأة عند ظهور الشعار وانعكاس القمر صار متماثلاً؛ شرائط الضوء خفّ قلبها الأبيض الحاد وأُزيل لون أزرق خارج اللوحة وصار دخول الستار وخروجه أنعم؛ الكشّافات صارت أشعتها تنطلق من قمم الأبراج لا من خط البحر وخفّ الغبار خارج الأشعة؛ النبض لم تعد حلقاته تقفز عند إعادة الدورة ووهج العدسة صارت حوافه ناعمة؛ الزجاج لم يعد انعكاسه يزاحم الاسم ولم تعد شفافية القمر والمسح مضاعفة؛ الستائر لم يعد توهّجها فوق القماش ولا فواصل سوداء بين ألواحها، ولخط الموجة طرف مضيء. وبطاقات المعاينة غير النشطة تُرسم مرة واحدة بدل كل إطار.\n'+
 'غير المؤكد: خط «مَوج» هنا خط نظام لا mawj_swash الأصلي، ومواضع النجوم والخيوط عشوائية ببذور الأصل لكن مولّد العشوائية في المتصفح يختلف عن Kotlin فتختلف المواضع الدقيقة؛ التوقيتات والألوان والمدد من الكود حرفياً.';
 </script></body></html>
