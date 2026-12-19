@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>افتتاحية موج — حرف الموجة</title>
+<title>افتتاحية موج — حرف M</title>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   body{background:#04070c;color:#e8e2d4;font-family:system-ui,"Segoe UI",Tahoma,sans-serif;
@@ -17,9 +17,10 @@
 </head>
 <body>
 <div class="stage" id="stage" title="اضغط للإعادة"><canvas id="c"></canvas></div>
-<h1>حرف الموجة — افتتاحية موج</h1>
-<p>حرف واحد من الاسم هو الرمز كله: W لأن رسمه موجتان. يثبت وحده، ثم نغوص فيه فينفجر خيوط نور ذهبية وفيروزية كضوء على ماء،
-ثم ينكمش إلى نقطة، ومنها يولد من جديد وتخرج منه بقية حروف MAWJ. تشتغل تلقائياً وتعيد نفسها، والضغط عليها يعيدها.</p>
+<h1>حرف M — افتتاحية موج</h1>
+<p>حرف واحد من الاسم هو الرمز كله: M يثبت وحده بألوان «طلوع القمر» الأولى، ذهبي القمر وفيروزي البحر على ليل عميق.
+ثم نغوص فيه فينفجر خيوط نور بالألوان نفسها، وينكمش إلى نقطة، ومنها يولد M من جديد وتخرج بقية حروف MAWJ.
+تشتغل تلقائياً وتعيد نفسها، والضغط عليها يعيدها.</p>
 <script>
 const cv=document.getElementById('c'),ctx=cv.getContext('2d');
 let W=0,H=0,DPR=1;
@@ -42,21 +43,21 @@ for(let i=0;i<240;i++){
                 len:.55+Math.random()*.45,off:(Math.random()-.5)*.05});
 }
 function strandColor(d,a){
-  const stops=[[255,214,140],[214,179,106],[64,196,190],[28,110,160]];
+  const stops=[[255,243,196],[246,206,107],[224,169,62],[29,127,134]];
   const x=clamp(d)*2.999,i=Math.floor(x),f=x-i,A=stops[i],B=stops[Math.min(3,i+1)];
   return `rgba(${lerp(A[0],B[0],f)|0},${lerp(A[1],B[1],f)|0},${lerp(A[2],B[2],f)|0},${a})`;
 }
 
-// حرف W كشريط مطوي: قمّتان وواديان، وهو رسم موجتين
-function drawW(cx,cy,s,alpha,glow){
-  const pts=[[-1.05,-.72],[-.52,.72],[0,-.28],[.52,.72],[1.05,-.72]]
+// حرف M كشريط مطوي بألوان طلوع القمر: ذهبي القمر يذوب إلى فيروزي البحر
+function drawM(cx,cy,s,alpha,glow){
+  const pts=[[-1.02,.74],[-1.02,-.74],[0,.16],[1.02,-.74],[1.02,.74]]
     .map(p=>[cx+p[0]*s,cy+p[1]*s]);
   ctx.save();ctx.globalAlpha=alpha;
   ctx.lineJoin='miter';ctx.lineCap='butt';
-  if(glow){ctx.shadowColor='rgba(214,179,106,.55)';ctx.shadowBlur=42*s/150;}
+  if(glow){ctx.shadowColor='rgba(246,206,107,.55)';ctx.shadowBlur=42*s/150;}
   const g=ctx.createLinearGradient(cx-1.05*s,0,cx+1.05*s,0);
-  g.addColorStop(0,'#1d7f86');g.addColorStop(.28,'#d6b36a');g.addColorStop(.5,'#f4dc9e');
-  g.addColorStop(.72,'#d6b36a');g.addColorStop(1,'#1d7f86');
+  g.addColorStop(0,'#1d7f86');g.addColorStop(.24,'#e0a93e');g.addColorStop(.5,'#fff3c4');
+  g.addColorStop(.76,'#f6ce6b');g.addColorStop(1,'#1d7f86');
   ctx.strokeStyle=g;ctx.lineWidth=.34*s;
   ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.stroke();
   ctx.shadowBlur=0;
@@ -110,8 +111,8 @@ function frame(now){
     const breathe=1+Math.sin(t*1.6)*.008;
     const s=S*breathe*(1+dive*3.4);
     ctx.save();ctx.translate(0,2*(cy+.95*S*breathe));ctx.scale(1,-.42);
-    drawW(cx,cy,s,(1-dive)*.16,false);ctx.restore();
-    drawW(cx,cy-dive*H*.06,s,1-dive*.85,true);
+    drawM(cx,cy,s,(1-dive)*.16,false);ctx.restore();
+    drawM(cx,cy-dive*H*.06,s,1-dive*.85,true);
   }
 
   const thIn=easeOut(seg(t,1.9,2.5)), thOut=ease(seg(t,3.4,4.0));
@@ -125,30 +126,37 @@ function frame(now){
     const r=lerp(S*.5,3,col), a=seg(t,3.9,4.1)*(1-seg(t,4.55,4.7));
     const g=ctx.createRadialGradient(cx,cy,0,cx,cy,r);
     g.addColorStop(0,`rgba(255,240,200,${a})`);
-    g.addColorStop(.35,`rgba(214,179,106,${a*.75})`);
-    g.addColorStop(1,'rgba(64,196,190,0)');
+    g.addColorStop(.35,`rgba(246,206,107,${a*.8})`);
+    g.addColorStop(1,'rgba(29,127,134,0)');
     ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,r,0,6.29);ctx.fill();
   }
 
   if(t>=4.5){
     const born=easeOut(seg(t,4.5,5.4));
-    const s=S*(0.06+0.94*born);
+    const name=easeOut(seg(t,5.3,6.15));
+    const s=S*(0.06+0.94*born)*(1-name*.48);
+    const mx=lerp(cx,cx-1.42*S,name), my=cy+name*.04*S;
     ctx.save();ctx.translate(0,2*(cy+.95*S));ctx.scale(1,-.42);
-    drawW(cx,cy,s,born*.16,false);ctx.restore();
-    drawW(cx,cy,s,born,true);
+    drawM(mx,my,s,born*.16,false);ctx.restore();
+    drawM(mx,my,s,born,true);
 
-    const name=easeOut(seg(t,5.3,6.1));
     if(name>0){
-      ctx.save();ctx.globalAlpha=name;
-      ctx.font=`600 ${S*.62}px Barlow,system-ui,sans-serif`;
-      ctx.textBaseline='middle';
-      const slide=(1-name)*S*.5;
-      ctx.fillStyle='#e9e2cf';ctx.textAlign='right';
-      ctx.fillText('M A',cx-1.28*S-slide,cy+.1*S);
-      ctx.textAlign='left';
-      ctx.fillText('J',cx+1.28*S+slide,cy+.1*S);
-      const lw=S*3.6*name;
-      ctx.strokeStyle='rgba(214,179,106,.85)';ctx.lineWidth=2;
+      ctx.save();
+      ctx.font=`600 ${S*.92}px Barlow,system-ui,sans-serif`;
+      ctx.textBaseline='middle';ctx.textAlign='center';
+      ['A','W','J'].forEach((ch,i)=>{
+        const a=easeOut(seg(t,5.35+i*.13,6.05+i*.13));
+        if(a<=0)return;
+        ctx.globalAlpha=a;
+        const x=cx+(-.48+i*.95)*S-(1-a)*S*.55;
+        const g=ctx.createLinearGradient(0,cy-.55*S,0,cy+.55*S);
+        g.addColorStop(0,'#fff3c4');g.addColorStop(.55,'#f6ce6b');g.addColorStop(1,'#1d7f86');
+        ctx.fillStyle=g;
+        ctx.fillText(ch,x,cy+.08*S+(1-a)*S*.08);
+      });
+      ctx.globalAlpha=name;
+      const lw=S*3.9*name;
+      ctx.strokeStyle='rgba(246,206,107,.85)';ctx.lineWidth=2;
       ctx.beginPath();
       for(let x=0;x<=lw;x+=4){
         const px=cx-lw/2+x, py=cy+1.28*S+Math.sin(x/S*4.2)*3.2;
