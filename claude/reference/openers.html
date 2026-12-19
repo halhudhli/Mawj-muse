@@ -139,6 +139,37 @@ function dust(c,w,h,t,a,seed,n,col){if(a<=0)return;const r=rng(seed);c.save();c.
   c.globalAlpha=a*(.25+.75*Math.abs(Math.sin(t*1.7+i*2.3)));c.beginPath();c.arc(x*w,y*h,.8+r()*1.8,0,TAU);c.fill();}
  c.restore();}
 
+
+function cinematic(c,w,h,t,p){
+ // تسرب ضوئي متحرك + بوكيه أمامي + انحراف لوني خفيف عند الحواف
+ c.save();c.globalCompositeOperation='lighter';
+ const lx=w*(.5+.42*Math.sin(t*.23)),ly=h*(.16+.1*Math.cos(t*.31));
+ glow(c,lx,ly,w*.42,'rgba(237,203,120,.10)',.55+.45*Math.sin(p*Math.PI));
+ glow(c,w-lx,h*.85,w*.36,'rgba(46,154,176,.10)',.5);
+ const r=rng(913);
+ for(let i=0;i<26;i++){const bx=((r()+t*.006*(r()-.5))%1)*w,by=((r()+Math.sin(t*.4+i)*.012)%1)*h,br=6+r()*30;
+  const g=c.createRadialGradient(bx,by,0,bx,by,br);
+  g.addColorStop(0,'rgba(255,246,220,'+(.028+.03*r())+')');g.addColorStop(.75,'rgba(255,246,220,.012)');g.addColorStop(1,'rgba(0,0,0,0)');
+  c.fillStyle=g;c.beginPath();c.arc(bx,by,br,0,TAU);c.fill();}
+ c.restore();
+ c.save();c.globalCompositeOperation='lighter';c.globalAlpha=.16;
+ c.fillStyle='rgba(85,214,230,.5)';c.fillRect(0,0,2,h);c.fillStyle='rgba(237,203,120,.5)';c.fillRect(w-2,0,2,h);c.restore();
+}
+function shootingStars(c,w,h,t,a){if(a<=0)return;c.save();c.globalCompositeOperation='lighter';c.lineCap='round';
+ for(let i=0;i<3;i++){const k=((t*.16+i*.37)%1);if(k>.28)continue;const q=k/.28;
+  const x=w*(.15+.55*((i*.37)%1))+q*w*.22,y=h*(.06+.16*i)+q*h*.13;
+  const g=c.createLinearGradient(x-w*.09,y-h*.05,x,y);
+  g.addColorStop(0,'rgba(255,255,255,0)');g.addColorStop(1,'rgba(255,246,220,'+(.85*a*(1-q))+')');
+  c.strokeStyle=g;c.lineWidth=2;c.beginPath();c.moveTo(x-w*.09,y-h*.05);c.lineTo(x,y);c.stroke();}
+ c.restore();}
+function cloudBands(c,w,h,t,a){if(a<=0)return;c.save();
+ for(let i=0;i<5;i++){const y=h*(.12+i*.11),x=((t*.008*(i+1)+i*.23)%1.4-.2)*w;
+  const g=c.createRadialGradient(x,y,0,x,y,w*.28);
+  g.addColorStop(0,'rgba(160,190,225,'+(.10*a)+')');g.addColorStop(1,'rgba(0,0,0,0)');
+  c.fillStyle=g;c.save();c.translate(x,y);c.scale(1,.16);c.translate(-x,-y);
+  c.beginPath();c.arc(x,y,w*.28,0,TAU);c.fill();c.restore();}
+ c.restore();}
+
 const STYLES=[
 {name:'طلوع القمر',dur:5000,desc:'يطلع القمر الذهبي من خلف البحر في ليل مرصّع بالنجوم، وينعكس ضوؤه على الموج، ثم يُنحت فيه زر التشغيل ويظهر «مَوج».',
  draw(c,w,h,t){const p=clamp01(t/5),cx=w/2,out=1-seg(p,.93,1),horizon=h*.64,st=makeStars(5,170,.62);
@@ -147,7 +178,7 @@ const STYLES=[
   if(scene>0){let g=c.createLinearGradient(0,0,0,horizon);
    g.addColorStop(0,'#02061A');g.addColorStop(.45,'#0A1F42');g.addColorStop(.8,'#173A63');g.addColorStop(1,'#2A4E73');
    c.save();c.globalAlpha=scene;c.fillStyle=g;c.fillRect(0,0,w,horizon);c.restore();
-   stars(c,w,h,st,t,seg(p,0,.2)*scene);
+   stars(c,w,h,st,t,seg(p,0,.2)*scene);cloudBands(c,w,h,t,scene);shootingStars(c,w,h,t,scene);
    const rise=eo(seg(p,.05,.55)),r=Math.min(w,h)*.13,px=Math.min(w*.15,h*.15);
    const finalY=h/2-(r*2+r*.35+px*1.75)/2+r,cy=lerp(horizon+r*1.15,finalY,rise);
    glow(c,cx,horizon,w*.55,'rgba(237,203,120,.22)',scene*rise);
@@ -162,7 +193,7 @@ const STYLES=[
   const lock=seg(p,.60,.74)*out;
   if(lock>0){stars(c,w,h,st,t,.55*lock);
    lockup(c,w,h,t,lock,eo(seg(p,.66,.80))*out,seg(p,.74,.86)*out,seg(p,.78,.94),eo(seg(p,.66,.80)),eo(seg(p,.62,.74)));}}},
-{name:'شرائط الضوء',dur:4400,desc:'مستوحاة من افتتاحية نتفليكس: يتوهّج القمر ثم ينفجر منه ستار من خيوط الضوء الذهبية والفيروزية، وتلتئم الخيوط ليعود الشعار.',
+{name:'شرائط الضوء',dur:4400,desc:'ستار خيوط ضوئية سينمائي: يتوهّج القمر ثم ينفجر منه نسيج من خيوط ذهبية وفيروزية بعمق وانعكاس، ثم تلتئم الخيوط في خط نور ليعود الشعار.',
  draw(c,w,h,t){const p=clamp01(t/4.4),cx=w/2,cy=h/2,out=1-seg(p,.94,1);
   c.fillStyle='#000';c.fillRect(0,0,w,h);
   const intro=eo(seg(p,.02,.18))*(1-seg(p,.30,.40));
@@ -182,7 +213,7 @@ const STYLES=[
     c.globalAlpha=a;c.fillRect(x-sw/2,0,sw,h);
     c.globalAlpha=a*.85;c.fillStyle='#fff';c.fillRect(x-.6,0,1.2,h);}
    c.restore();
-   glow(c,cx,cy,w*.4,'rgba(237,203,120,.20)',curtain*.8);
+   glow(c,cx,cy,w*.4,'rgba(237,203,120,.20)',curtain*.8);glow(c,cx,h*.98,w*.5,'rgba(85,214,230,.16)',curtain);glow(c,cx,h*.02,w*.5,'rgba(237,203,120,.12)',curtain);
    const seam=seg(p,.64,.78)*(1-seg(p,.78,.84));
    if(seam>0){const g=c.createLinearGradient(cx-w*.07,0,cx+w*.07,0);
     g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(.5,MoonLight);g.addColorStop(1,'rgba(0,0,0,0)');
@@ -190,7 +221,7 @@ const STYLES=[
     c.fillRect(cx-w*.07,0,w*.14,h);c.restore();}}
   const settle=eo(seg(p,.80,.92));
   if(settle>0)lockup(c,w,h,t,settle*out,settle*out,seg(p,.84,.94)*out,seg(p,.84,.99),settle);}},
-{name:'الكشّافات',dur:4600,desc:'مستوحاة من افتتاحية فوكس للقرن العشرين: كشّافات ضوء تتمايل فوق البحر في ليل ضبابي، ثم تلتقي كلها على القمر فيتوهّج ويظهر الاسم.',
+{name:'الكشّافات',dur:4600,desc:'كشّافات استوديو سينمائية تتمايل فوق البحر في ليل ضبابي، بأشعة حجمية وغبار مضيء، ثم تلتقي كلها على القمر فيتوهّج ويظهر الاسم.',
  draw(c,w,h,t){const p=clamp01(t/4.6),cx=w/2,out=1-seg(p,.93,1),horizon=h*.80;
   c.fillStyle='#01030A';c.fillRect(0,0,w,h);
   let g=c.createLinearGradient(0,0,0,horizon);g.addColorStop(0,'#02061A');g.addColorStop(.5,'#0B1E3E');g.addColorStop(1,'#1B3A5E');
@@ -214,19 +245,30 @@ const STYLES=[
   c.restore();
   dust(c,w,horizon,t,.5*beamA,31,170,'#FFF3D6');
   glow(c,cx,horizon,w*.5,'rgba(237,203,120,.20)',beamA*.7);
+  c.save();c.globalAlpha=out;c.fillStyle='#020812';
+  for(let i=0;i<6;i++){const side=i%2?-1:1,k=Math.floor(i/2),bx=cx+side*w*(.12+.16*k);
+   c.beginPath();c.moveTo(bx-w*.012,horizon);c.lineTo(bx-w*.004,horizon-h*.055);c.lineTo(bx+w*.004,horizon-h*.055);c.lineTo(bx+w*.012,horizon);c.closePath();c.fill();
+   c.strokeStyle='rgba(237,203,120,.35)';c.lineWidth=1;c.beginPath();c.moveTo(bx-w*.012,horizon);c.lineTo(bx+w*.012,horizon-h*.055);c.moveTo(bx+w*.012,horizon);c.lineTo(bx-w*.012,horizon-h*.055);c.stroke();}
+  c.restore();
   seaLayers(c,w,h,horizon,t,out,cx,beamA*.5);
   const lit=eo(seg(p,.56,.70));
   if(lit>0){const flash=seg(p,.58,.64)*(1-seg(p,.64,.82));
    glow(c,cx,cy,r*3.2,'rgba(255,246,220,.55)',flash);
    moonMark(c,cx,cy,r*lerp(.85,1,lit),lit*out,t);
    wordBlock(c,cx,cy+r*1.15+(1-eo(seg(p,.66,.80)))*h*.025,px,eo(seg(p,.66,.80))*out,seg(p,.74,.86)*out,seg(p,.78,.94));}}},
-{name:'النبض',dur:4200,desc:'مستوحاة من افتتاحية HBO Max: نبضات ضوء بنفسجية وزرقاء تنتشر في الظلام، وخط وهج سينمائي يكشف الشعار.',
+{name:'النبض',dur:4200,desc:'نبضات ضوء بنفسجية وزرقاء تنتشر في سديم مظلم، ووهج عدسة سينمائي أفقي يكشف الشعار.',
  draw(c,w,h,t){const p=clamp01(t/4.2),cx=w/2,cy=h/2,out=1-seg(p,.93,1);
   c.fillStyle='#000';c.fillRect(0,0,w,h);
   const haze=seg(p,0,.25)*out,breath=.72+.28*Math.sin(t*3.2);
   glow(c,cx,cy,Math.max(w,h)*.62,'rgba(91,43,214,.55)',haze*breath);
   glow(c,cx,cy,Math.max(w,h)*.4,'rgba(26,42,138,.4)',haze);
   dust(c,w,h,t,.4*haze,77,90,'#B9A8FF');
+  c.save();c.globalCompositeOperation='lighter';
+  for(let i=0;i<42;i++){const ang=t*(.25+(i%5)*.07)+i*2.399,rad=Math.min(w,h)*(.16+.34*((i*37)%10)/10);
+   const x=cx+Math.cos(ang)*rad*1.5,y=cy+Math.sin(ang)*rad*.62;
+   c.globalAlpha=haze*(.25+.6*Math.abs(Math.sin(t*2+i)));c.fillStyle=i%3?'#B9A8FF':'#EDCB78';
+   c.beginPath();c.arc(x,y,1+(i%3),0,TAU);c.fill();}
+  c.restore();
   c.save();c.globalCompositeOperation='lighter';
   for(let i=0;i<5;i++){const k=(t*.55+i/5)%1;
    const a=(1-k)*seg(p,.05,.25)*(1-seg(p,.62,.75))*out;
@@ -246,13 +288,19 @@ const STYLES=[
    c.restore();glow(c,cx,cy,h*.22,'rgba(255,255,255,.9)',flare);glow(c,cx,cy,h*.4,'rgba(124,108,255,.45)',flare);}
   const reveal=eo(seg(p,.44,.62));
   if(reveal>0)lockup(c,w,h,t,reveal*out,eo(seg(p,.56,.72))*out,seg(p,.62,.80)*out,seg(p,.74,.92),eo(seg(p,.56,.72)),1,lerp(.9,1,reveal));}},
-{name:'الزجاج',dur:4400,desc:'مستوحاة من افتتاحية Apple TV: لوح زجاجي يدور في الضوء ويلمع، وفي داخله القمر والموج، وانعكاسه تحته.',
+{name:'الزجاج',dur:4400,desc:'لوح زجاجي فاخر يدور في الضوء ويلمع بانكسار حواف ملون، وفي داخله القمر والموج، وانعكاسه تحته.',
  draw(c,w,h,t){const p=clamp01(t/4.4),cx=w/2,out=1-seg(p,.93,1);
   c.fillStyle='#04060C';c.fillRect(0,0,w,h);
   glow(c,cx,h*.38,Math.max(w,h)*.62,'rgba(34,54,96,.85)',out);
   glow(c,cx*.7,h*.25,w*.35,'rgba(46,154,176,.20)',out);
   glow(c,cx*1.3,h*.3,w*.35,'rgba(214,179,106,.18)',out);
   dust(c,w,h,t,.3*out,55,70,'#DDE8F5');
+  c.save();c.globalCompositeOperation='lighter';
+  for(let i=0;i<14;i++){const sx2=w*(.08+.84*((i*53)%13)/13),sy2=h*(.14+.6*((i*29)%11)/11)+Math.sin(t*.8+i*1.7)*h*.012,sz=h*(.012+(i%4)*.006);
+   c.save();c.translate(sx2,sy2);c.rotate(t*.25+i);c.globalAlpha=out*(.16+.2*Math.abs(Math.sin(t+i)));
+   const sg2=c.createLinearGradient(-sz,-sz,sz,sz);sg2.addColorStop(0,'rgba(255,255,255,.8)');sg2.addColorStop(.5,'rgba(120,200,255,.25)');sg2.addColorStop(1,'rgba(237,203,120,.4)');
+   c.fillStyle=sg2;c.beginPath();c.moveTo(0,-sz);c.lineTo(sz*.7,sz*.6);c.lineTo(-sz*.7,sz*.6);c.closePath();c.fill();c.restore();}
+  c.restore();
   const tile=Math.min(w,h)*.34,px=Math.min(w*.13,h*.13);
   const blockH=tile+tile*.12+px*1.75,top=h/2-blockH/2,cy=top+tile/2;
   const turn=eo(seg(p,.04,.50)),angle=(1-turn)*80*Math.PI/180;
@@ -295,7 +343,7 @@ const STYLES=[
    c.fillStyle=fg;c.fillRect(0,floor,w,tile*.45);}
   const nameIn=eo(seg(p,.58,.76))*out;
   if(nameIn>0)wordBlock(c,cx,cy+tile/2+tile*.14+(1-nameIn)*h*.02,px,nameIn,seg(p,.68,.84)*out,seg(p,.76,.94),['#FFFFFF','#DDE3EC','#A9B3C2']);}},
-{name:'الستائر الملوّنة',dur:4000,desc:'مستوحاة من Hulu وPrime Video: ستائر بألوان البحر والقمر تنسحب تباعاً، ثم ترتسم موجة تحت الاسم.',
+{name:'الستائر الملوّنة',dur:4000,desc:'ستائر مسرح مخملية بألوان البحر والقمر تنسحب تباعاً بتسرب ضوئي، ثم ترتسم موجة متوهجة تحت الاسم.',
  draw(c,w,h,t){const p=clamp01(t/4),cx=w/2,out=1-seg(p,.93,1);
   c.fillStyle='#03050B';c.fillRect(0,0,w,h);
   glow(c,cx,h*.42,w*.55,'rgba(20,91,122,.5)',out);
@@ -310,6 +358,7 @@ const STYLES=[
    c.save();c.globalAlpha=out;c.strokeStyle=g;c.lineWidth=px*.05;c.lineCap='round';
    c.shadowColor='rgba(85,214,230,.6)';c.shadowBlur=px*.06;
    wavePath(c,x0,x1,bottom+px*.18,px*.05,px*.9,0,44);c.stroke();c.restore();}
+  glow(c,cx,cy,w*.34,'rgba(255,246,220,.28)',out*seg(p,.2,.5));
   const cols=[SeaNight,SeaMid,SeaLight,MoonMid,SeaDeep,MoonDark,SeaMid],n=cols.length,pw=w/n;
   for(let i=0;i<n;i++){const k=eio(seg(p,.06+i*.045,.34+i*.045));
    if(k>=1)continue;const y=-h*k,sway=Math.sin(t*2+i)*3*(1-k);
@@ -347,7 +396,8 @@ function frame(now){
  let si=STYLES.findIndex((s,i)=>stageElapsed>=offsets[i]&&stageElapsed<offsets[i]+s.dur);
  if(si<0)si=0;
  const sl=(stageElapsed-offsets[si])/1000;
- STYLES[si].draw(sctx,1600,900,sl);finish(sctx,1600,900,sl);
+ sctx.save();const push=1+.045*(sl/(STYLES[si].dur/1000));sctx.translate(800,450);sctx.scale(push,push);sctx.translate(-800,-450);
+ STYLES[si].draw(sctx,1600,900,sl);sctx.restore();finish(sctx,1600,900,sl);cinematic(sctx,1600,900,sl,sl/(STYLES[si].dur/1000));
  cap.textContent=(si+1)+' / 6 — '+STYLES[si].name+' · '+(STYLES[si].dur/1000)+' ثانية';
  prog.style.width=((stageElapsed-offsets[si])/STYLES[si].dur*100)+'%';
  cards.forEach((card,idx)=>{
@@ -355,7 +405,8 @@ function frame(now){
   const cv=card.querySelector('canvas'),ctx=cv.getContext('2d');
   const local=elapsed-offsets[idx];
   const lt=(local>=0&&local<=STYLES[idx].dur)?local/1000:STYLES[idx].dur/1000*.92;
-  STYLES[idx].draw(ctx,960,540,lt);finish(ctx,960,540,lt);});
+  ctx.save();const push2=1+.045*(lt/(STYLES[idx].dur/1000));ctx.translate(480,270);ctx.scale(push2,push2);ctx.translate(-480,-270);
+  STYLES[idx].draw(ctx,960,540,lt);ctx.restore();finish(ctx,960,540,lt);cinematic(ctx,960,540,lt,lt/(STYLES[idx].dur/1000));});
  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -371,6 +422,6 @@ document.getElementById('src').textContent=
 'النبض: 457-493 (5 حلقات، وهج 0.34-0.72، كشف 0.44-0.62).\n'+
 'الزجاج: 495-552 (لوح 0.34 من الأصغر، دوران 80 درجة 0.04-0.50، مسح 0.40-0.70، اسم 0.58-0.76).\n'+
 'الستائر: 554-593 (7 ستائر بألوان السطر 554، انسحاب يبدأ 0.06 ويتدرج 0.045 لكل ستارة).\n'+
-'إعادة التصميم (بطلب abonoura «اعد تصميمها من جديد»، دون تغيير الأسماء أو المدد أو الألوان، وبدون هلال): مسرح سينمائي كبير يعرض الست بالتسلسل تلقائياً مع شريط تقدم، وبطاقات معاينة تحتها، وقمر بتضاريس وتظليل كروي وإضاءة حافة، بحر بانعكاس ضوئي متموّج وطبقات موج، خيوط ضوء بعمق وتمايل، كشّافات بثلاث طبقات حجمية وغبار مضيء، نبض بتوهّج ووهج عدسة، لوح زجاجي بانكسار حواف وانعكاس أرضي، ستائر بطيّات قماش وظلال، وتظليل سينمائي وحبيبات فيلم فوق الكل.\n'+
+'إعادة البناء الخرافية (بطلب abonoura «خذ الافكار واعد بناءها بتصميم خرافي»، دون تغيير الأسماء أو المدد أو الألوان، وبدون هلال ودون أي شعار أو نص لمنصة أخرى): الأفكار مستوحاة من أسلوب افتتاحيات منصات البث السينمائية الشهيرة كما في MawjIdents.kt — ستار خيوط الضوء، كشّافات الاستوديو، النبض البنفسجي، اللوح الزجاجي، الستائر الملونة — وطلوع القمر هوية موج الخالصة، وكلها بهوية موج وحدها. أُضيف: دفع كاميرا سينمائي بطيء، تسربات ضوئية متحركة، بوكيه أمامي، انحراف لوني عند الحواف، شهب وغيوم في طلوع القمر، انعكاس أرضي لخيوط الضوء، أبراج كشّافات، سديم ومدارات جسيمات في النبض، شظايا زجاجية عائمة، وتسرب ضوئي خلف الستائر.\n'+
 'غير المؤكد: خط «مَوج» هنا خط نظام لا mawj_swash الأصلي، ومواضع النجوم والخيوط عشوائية ببذور الأصل لكن مولّد العشوائية في المتصفح يختلف عن Kotlin فتختلف المواضع الدقيقة؛ التوقيتات والألوان والمدد من الكود حرفياً.';
 </script></body></html>
