@@ -14,7 +14,7 @@ button{background:#D6B36A;color:#14100a;border:0;border-radius:999px;padding:9px
 footer{color:#9db4c6;font-size:13px;line-height:1.9;margin-top:26px;white-space:pre-wrap}
 </style></head><body>
 <h1>افتتاحيات موج الست</h1>
-<p class="sub">معاينة فقط للاعتماد — منقولة من كود موج الأصلي MawjIdents.kt (28fa0ca) بنفس الأسماء والمدد والألوان وتوقيتات المراحل. لم تُبنَ في التطبيق بعد.</p>
+<p class="sub">معاينة فقط للاعتماد — تشتغل تلقائياً بالتسلسل كما في التطبيق. في موج يختار المستخدم افتتاحية، أو العشوائي فتأتي افتتاحية مختلفة عند كل إقلاع (MawjIdents.kt سطر 68 و74-82). لم تُبنَ في التطبيق بعد.</p>
 <div class="grid" id="grid"></div>
 <footer id="src"></footer>
 <script>
@@ -261,18 +261,20 @@ const STYLES=[
 const grid=document.getElementById('grid');
 STYLES.forEach((s,idx)=>{
  const card=document.createElement('div');card.className='card';
- card.innerHTML='<canvas width="1280" height="800"></canvas><div class="row"><strong>'+(idx+1)+'. '+s.name+'</strong><span class="dur">'+(s.dur/1000)+' ثانية</span><button>تشغيل</button></div><p class="desc">'+s.desc+'</p>';
+ card.innerHTML='<canvas width="1280" height="800"></canvas><div class="row"><strong>'+(idx+1)+'. '+s.name+'</strong><span class="dur">'+(s.dur/1000)+' ثانية</span></div><p class="desc">'+s.desc+'</p>';
  grid.appendChild(card);
  const cv=card.querySelector('canvas'),ctx=cv.getContext('2d');
- s.draw(ctx,1280,800,s.dur/1000*.92);
- let raf=null;
- card.querySelector('button').onclick=()=>{
-  if(raf)cancelAnimationFrame(raf);
-  const start=performance.now();
-  const frame=now=>{const t=(now-start)/1000;
-   if(t<=s.dur/1000){s.draw(ctx,1280,800,t);raf=requestAnimationFrame(frame);}
-   else s.draw(ctx,1280,800,s.dur/1000*.92);};
-  raf=requestAnimationFrame(frame);};
+ // تشغيل تلقائي بالتسلسل: كل افتتاحية تبدأ بعد سابقتها ثم تعيد الدورة.
+ const offset=STYLES.slice(0,idx).reduce((a,x)=>a+x.dur,0);
+ const total=STYLES.reduce((a,x)=>a+x.dur,0);
+ const t0=performance.now();
+ const frame=now=>{
+  const elapsed=(now-t0+offset)%total;
+  const local=elapsed-offset;
+  if(local>=0&&local<=s.dur)s.draw(ctx,1280,800,local/1000);
+  else s.draw(ctx,1280,800,s.dur/1000*.92);
+  requestAnimationFrame(frame);};
+ requestAnimationFrame(frame);
 });
 document.getElementById('src').textContent=
 'مصدر القيم — MawjIdents.kt عند 28fa0ca:\n'+
