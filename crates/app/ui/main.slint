@@ -124,7 +124,7 @@ export component MainWindow inherits Window {
         property <float> rise: 0;
         init => { rise = 1; }
         animate rise {
-            duration: 4200ms;
+            duration: 1500ms;
             easing: cubic-bezier(0.4, 0, 0.2, 1);
         }
         MawjLogo8 {
@@ -157,7 +157,7 @@ export component MainWindow inherits Window {
             clicked => { root.show-splash = false; }
         }
         Timer {
-            interval: 5s;
+            interval: 1800ms;
             running: root.show-splash;
             triggered => { root.show-splash = false; }
         }

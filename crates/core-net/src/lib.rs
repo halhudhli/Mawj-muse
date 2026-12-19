@@ -117,11 +117,14 @@ pub fn get_text(url: &str) -> Result<String, NetError> {
 }
 
 pub fn get_text_headers(url: &str, headers: &[(&str, &str)]) -> Result<String, NetError> {
+    let started = std::time::Instant::now();
     let mut req = agent().get(url);
     for (k, v) in headers {
         req = req.set(k, v);
     }
-    match req.call() {
+    let result = req.call();
+    perf_net(started);
+    match result {
         Ok(resp) => read_limited(resp, 16 * 1024 * 1024),
         Err(ureq::Error::Status(code, _)) => Err(NetError::Http(code)),
         Err(e) => Err(NetError::Transport(e.to_string())),
@@ -164,7 +167,10 @@ fn read_limited_bytes(resp: ureq::Response, max: u64) -> Result<Vec<u8>, NetErro
 
 /// GET ثنائي بحد حجم صارم؛ للصور (بوستر/خلفية/لوجو).
 pub fn get_bytes(url: &str, max_bytes: u64) -> Result<Vec<u8>, NetError> {
-    match agent().get(url).call() {
+    let started = std::time::Instant::now();
+    let result = agent().get(url).call();
+    perf_net(started);
+    match result {
         Ok(resp) => read_limited_bytes(resp, max_bytes),
         Err(ureq::Error::Status(code, _)) => Err(NetError::Http(code)),
         Err(e) => Err(NetError::Transport(e.to_string())),

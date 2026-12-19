@@ -86,9 +86,11 @@ component WaveLayer inherits Rectangle {
     in property <bool> animated: true;
     property <float> phase: 0;
     init => { phase = 1; }
+    // الأنيميشن يقف فعلياً عند الإيقاف؛ شرط داخل x وحده كان
+    // يبقي إعادة رسم الشاشة كل إطار إلى الأبد.
     animate phase {
         duration: root.drift;
-        iteration-count: -1;
+        iteration-count: root.animated ? -1 : 1;
         easing: linear;
     }
     clip: true;
@@ -113,8 +115,10 @@ component WaveLayer inherits Rectangle {
 }
 
 export component SeaBackground inherits Rectangle {
-    // «بحر هادئ في الخلفية»/إيقاف الحركة أثناء التمرير: مفتاح عند Rust.
-    in property <bool> animated: true;
+    // البحر ساكن افتراضياً: خمس طبقات بعرض ضعف الشاشة تتحرك
+    // لانهائياً كانت تفرض إعادة رسم كاملة بمعدل التحديث دائماً
+    // وتنافس التمرير؛ السلاسة أولاً بطلب abonoura.
+    in property <bool> animated: false;
     // بداية الموجات كسراً من الارتفاع: 4.1 عند 420/800، 4.2/4.3
     // عند 480/800، 1.1 أسفل البطاقة الكبيرة. الافتراضي 0.52
     // يبقي بقية الشاشات كما كانت حرفياً.

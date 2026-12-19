@@ -12,11 +12,13 @@ import android.os.Handler;
 import android.os.Looper;
 import android.speech.RecognizerIntent;
 import android.util.Log;
+import android.view.Display;
 import android.view.Gravity;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewGroup.LayoutParams;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -102,6 +104,11 @@ public class MainActivity extends NativeActivity {
         // نافذة معتمة عند الإقلاع؛ الشفافية عند إظهار الفيديو فقط.
         getWindow().setBackgroundDrawable(new ColorDrawable(Color.BLACK));
 
+        // سلاسة التنقل: اطلب أعلى معدل تحديث متاح بنفس الدقة
+        // (شاشة التابلت 165Hz؛ بلا هذا الطلب يبقى التطبيق على
+        // 60Hz افتراضياً فيبدو التمرير ثقيلاً مهما سرع الرسم).
+        requestHighestRefreshRate();
+
         videoSurface = new VideoSurface(this);
         addContentView(videoSurface,
                 new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
@@ -118,6 +125,29 @@ public class MainActivity extends NativeActivity {
                 getCacheDir().getAbsolutePath());
 
         mainHandler.postDelayed(watchdog, WATCHDOG_MS);
+    }
+
+    /** أعلى وضع عرض بنفس الدقة الحالية، أو لا شيء عند الفشل. */
+    private void requestHighestRefreshRate() {
+        try {
+            Display display = getWindowManager().getDefaultDisplay();
+            Display.Mode current = display.getMode();
+            Display.Mode best = current;
+            for (Display.Mode mode : display.getSupportedModes()) {
+                if (mode.getPhysicalWidth() == current.getPhysicalWidth()
+                        && mode.getPhysicalHeight() == current.getPhysicalHeight()
+                        && mode.getRefreshRate() > best.getRefreshRate()) {
+                    best = mode;
+                }
+            }
+            WindowManager.LayoutParams params = getWindow().getAttributes();
+            params.preferredDisplayModeId = best.getModeId();
+            params.preferredRefreshRate = best.getRefreshRate();
+            getWindow().setAttributes(params);
+            Log.i(TAG, "refresh rate requested: " + best.getRefreshRate());
+        } catch (Exception e) {
+            Log.w(TAG, "refresh rate request failed", e);
+        }
     }
 
     /**
