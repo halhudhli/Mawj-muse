@@ -75,6 +75,9 @@ struct Store {
     /// في library.txt) وبوستر التفاصيل الفوري. روابط عناصر
     /// المكتبة تُحفظ أيضاً في library-posters.txt للإقلاع.
     poster_urls: HashMap<String, String>,
+    /// id العمل -> رابط خلفيته؛ بطاقة متابعة المشاهدة عريضة
+    /// فتحتاج خلفية لا بوستراً ممدوداً.
+    backdrop_urls: HashMap<String, String>,
     /// صفوف نتائج البحث الأخيرة ببياناتها الخام، لإعادة بناء
     /// النموذج عند وصول دفعات صورها (كما صفوف الرئيسية).
     search_rows: Vec<HomeRowData>,
@@ -103,6 +106,16 @@ impl Store {
                 && !url.chars().any(|c| c.is_whitespace() || c.is_control())
             {
                 self.poster_urls.insert(id.to_owned(), url.clone());
+            }
+        }
+    }
+
+    fn remember_backdrop(&mut self, id: &str, url: Option<&String>) {
+        if let Some(url) = url {
+            if !url.is_empty()
+                && !url.chars().any(|c| c.is_whitespace() || c.is_control())
+            {
+                self.backdrop_urls.insert(id.to_owned(), url.clone());
             }
         }
     }
@@ -469,6 +482,7 @@ fn load_home_snapshot(dir: &PathBuf, shared: &Shared, weak: &slint::Weak<MainWin
         for row in &rows { for it in &row.items {
             store.work_types.insert(it.id.clone(), (it.type_.clone(), it.title.clone()));
             store.remember_poster(&it.id, it.poster_url.as_ref());
+            store.remember_backdrop(&it.id, it.backdrop_url.as_ref());
         } }
         store.home_rows = rows;
         store.hero = hero;
@@ -480,7 +494,7 @@ fn load_home_snapshot(dir: &PathBuf, shared: &Shared, weak: &slint::Weak<MainWin
             refresh_home_ui(&ui, &store);
         }
     });
-    request_images(dir.clone(), shared.clone(), weak.clone(), requests, refresh_home_ui);
+    request_images(dir.clone(), shared.clone(), weak.clone(), requests, refresh_home_and_continue);
     true
 }
 
@@ -543,6 +557,7 @@ fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) 
                         (item.type_.clone(), item.title.clone()),
                     );
                     store.remember_poster(&item.id, item.poster_url.as_ref());
+                    store.remember_backdrop(&item.id, item.backdrop_url.as_ref());
                 }
             }
             store.home_rows = rows_now;
@@ -562,7 +577,7 @@ fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) 
                 refresh_home_ui(&ui, &store);
             }
         });
-        request_images(dir.clone(), shared.clone(), weak.clone(), requests, refresh_home_ui);
+        request_images(dir.clone(), shared.clone(), weak.clone(), requests, refresh_home_and_continue);
     });
     let mut rows: Vec<HomeRowData> =
         arrived.into_iter().map(|(_, r)| r).collect();
@@ -629,6 +644,7 @@ fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) 
                     .work_types
                     .insert(item.id.clone(), (item.type_.clone(), item.title.clone()));
                 store.remember_poster(&item.id, item.poster_url.as_ref());
+                    store.remember_backdrop(&item.id, item.backdrop_url.as_ref());
             }
         }
         store.home_rows = rows;
@@ -645,10 +661,12 @@ fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) 
         }
     });
     save_home_snapshot(&dir, &shared.lock().unwrap());
-    request_images(dir.clone(), shared.clone(), weak.clone(), requests, refresh_home_ui);
+    request_images(dir.clone(), shared.clone(), weak.clone(), requests, refresh_home_and_continue);
     // بوسترات أعمال المكتبة قد تكون عُرفت الآن من الصفوف:
     // تُحفظ روابطها للإقلاع وتُطلب صورها (كاش أولاً كالعادة).
     save_library_posters(&dir, &shared.lock().unwrap());
+    save_continue_posters(&dir, &shared.lock().unwrap());
+    request_continue_images(dir.clone(), shared.clone(), weak.clone());
     request_library_images(dir, shared, weak);
 }
 
@@ -1002,6 +1020,7 @@ fn enrich_work(
                 .work_types
                 .insert(item.id.clone(), (item.type_.clone(), item.title.clone()));
             store.remember_poster(&item.id, item.poster_url.as_ref());
+                    store.remember_backdrop(&item.id, item.backdrop_url.as_ref());
         }
         store.remember_poster(&id, enrich.poster_url.as_ref());
         // خلفية/بوستر/شعار meta إن سبقوا ولم يعطِ الإثراء بديلاً.
@@ -1729,6 +1748,7 @@ fn run_search(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, query
             for row in &rows {
                 for item in &row.items {
                     store.remember_poster(&item.id, item.poster_url.as_ref());
+                    store.remember_backdrop(&item.id, item.backdrop_url.as_ref());
                 }
             }
             store.search_rows = rows;
@@ -2428,6 +2448,80 @@ fn refresh_continue_ui(ui: &MainWindow, dir: &PathBuf) {
     refresh_continue_ui_store(ui, dir, None)
 }
 
+/// روابط صور أعمال المتابعة محفوظة للإقلاع: `id\tposter\tbackdrop`.
+/// التقدم نفسه لا يحفظ رابطاً، فعمل خارج صفوف اليوم كان يبقى
+/// بلا صورة أبداً (سبب فراغ البطاقات في تجربة abonoura).
+fn continue_posters_path(dir: &PathBuf) -> PathBuf {
+    dir.join("continue-posters.txt")
+}
+
+fn save_continue_posters(dir: &PathBuf, store: &Store) {
+    let text: String = load_progress(dir)
+        .iter()
+        .filter_map(|(_, id, _, _, _)| {
+            let poster = store.poster_urls.get(id).cloned().unwrap_or_default();
+            let backdrop =
+                store.backdrop_urls.get(id).cloned().unwrap_or_default();
+            if poster.is_empty() && backdrop.is_empty() {
+                None
+            } else {
+                Some(format!("{id}\t{poster}\t{backdrop}\n"))
+            }
+        })
+        .collect();
+    let _ = std::fs::create_dir_all(dir);
+    let _ = std::fs::write(continue_posters_path(dir), text);
+}
+
+fn load_continue_posters(dir: &PathBuf, store: &mut Store) {
+    if let Ok(text) = std::fs::read_to_string(continue_posters_path(dir)) {
+        for line in text.lines() {
+            let mut parts = line.split('\t');
+            if let (Some(id), Some(poster), Some(backdrop)) =
+                (parts.next(), parts.next(), parts.next())
+            {
+                if !poster.is_empty() {
+                    store.remember_poster(id, Some(&poster.to_owned()));
+                }
+                if !backdrop.is_empty() {
+                    store.remember_backdrop(id, Some(&backdrop.to_owned()));
+                }
+            }
+        }
+    }
+}
+
+/// إعادة بناء الرئيسية والمتابعة معاً عند وصول دفعات الصور؛
+/// كانت الدفعات تعيد الرئيسية فقط فتبقى بطاقات المتابعة فارغة.
+fn refresh_home_and_continue(ui: &MainWindow, store: &Store) {
+    refresh_home_ui(ui, store);
+    if let Some(dir) = PROGRESS_DIR.lock().unwrap().clone() {
+        refresh_continue_ui_store(ui, &dir, Some(store));
+    }
+}
+
+/// طلب صور أعمال المتابعة ذات الروابط المعروفة صراحة، وإعادة
+/// بناء بطاقاتها مع كل دفعة تصل.
+fn request_continue_images(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
+    let requests: Vec<ImageRequest> = {
+        let store = shared.lock().unwrap();
+        load_progress(&dir)
+            .iter()
+            .filter_map(|(_, id, _, _, _)| {
+                if let Some(url) = store.backdrop_urls.get(id) {
+                    Some(ImageRequest::backdrop(url.clone()))
+                } else {
+                    store.poster_urls.get(id).cloned().map(ImageRequest::poster)
+                }
+            })
+            .collect()
+    };
+    if requests.is_empty() {
+        return;
+    }
+    request_images(dir, shared, weak, requests, refresh_home_and_continue);
+}
+
 /// بطاقات المتابعة كانت فارغة في فيديو التجربة: الخلفية لم
 /// تُربط أبداً والعنوان يصل فارغاً من مزامنة الحساب. الآن
 /// العنوان من work_types والخلفية من بوستر العمل المعروف.
@@ -2439,10 +2533,18 @@ fn refresh_continue_ui_store(ui: &MainWindow, dir: &PathBuf, store: Option<&Stor
             let title = if title.is_empty() {
                 store.and_then(|st| st.work_types.get(&id)).map(|(_, t)| t.clone()).unwrap_or_default()
             } else { title };
-            let backdrop = store
-                .and_then(|st| st.poster_urls.get(&id))
-                .map(|url| store.unwrap().image(&ImageRequest::poster(url.clone())))
-                .unwrap_or_default();
+            let backdrop = match store {
+                Some(st) => {
+                    if let Some(url) = st.backdrop_urls.get(&id) {
+                        st.image(&ImageRequest::backdrop(url.clone()))
+                    } else if let Some(url) = st.poster_urls.get(&id) {
+                        st.image(&ImageRequest::poster(url.clone()))
+                    } else {
+                        Default::default()
+                    }
+                }
+                None => Default::default(),
+            };
             ContinueItem {
                 id: id.into(), title: title.into(), episode_text: "".into(),
                 badge_text: format!("متبقي {} د", ((dur - pos) / 60.0).ceil() as i64).into(),
@@ -3165,6 +3267,7 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
         let mut store = shared.lock().unwrap();
         store.library = load_library(&data_dir);
         load_library_posters(&data_dir, &mut store);
+        load_continue_posters(&data_dir, &mut store);
         for (type_, id, title) in store.library.clone() {
             store.work_types.insert(id, (type_, title));
         }
@@ -3174,7 +3277,8 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
     request_library_images(data_dir.clone(), shared.clone(), ui.as_weak());
     load_livetv(data_dir.clone(), shared.clone(), ui.as_weak());
     *PROGRESS_DIR.lock().unwrap() = Some(data_dir.clone());
-    refresh_continue_ui(ui, &data_dir);
+    refresh_continue_ui_store(ui, &data_dir, Some(&shared.lock().unwrap()));
+    request_continue_images(data_dir.clone(), shared.clone(), ui.as_weak());
     {
         let shared2 = shared.clone();
         let dir2 = data_dir.clone();
@@ -3219,11 +3323,17 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                 let _ = std::fs::write(progress_path(&dir2), text);
                 let weak3 = weak2.clone();
                 let dir3 = dir2.clone();
+                let shared3 = shared2.clone();
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(ui) = weak3.upgrade() {
-                        refresh_continue_ui(&ui, &dir3);
+                        refresh_continue_ui_store(
+                            &ui,
+                            &dir3,
+                            Some(&shared3.lock().unwrap()),
+                        );
                     }
                 });
+                request_continue_images(dir2.clone(), shared2.clone(), weak2.clone());
             }
             // تقدم Trakt/Simkl المحفوظ يندمج مع المحلي (لا
             // يستبدله)؛ بلا مفاتيح لا طلبات.
@@ -3253,11 +3363,21 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                     let _ = std::fs::write(progress_path(&dir2), text);
                     let weak3 = weak2.clone();
                     let dir3 = dir2.clone();
+                    let shared3 = shared2.clone();
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(ui) = weak3.upgrade() {
-                            refresh_continue_ui(&ui, &dir3);
+                            refresh_continue_ui_store(
+                                &ui,
+                                &dir3,
+                                Some(&shared3.lock().unwrap()),
+                            );
                         }
                     });
+                    request_continue_images(
+                        dir2.clone(),
+                        shared2.clone(),
+                        weak2.clone(),
+                    );
                 }
             }
         });
