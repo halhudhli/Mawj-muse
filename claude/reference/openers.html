@@ -21,26 +21,27 @@ const clamp01=x=>x<0?0:x>1?1:x, seg=(t,a,b)=>clamp01((t-a)/(b-a));
 const lerp=(a,b,k)=>a+(b-a)*k;
 const eOut=x=>1-Math.pow(1-x,3), eIO=x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2;
 let seed=7; const rnd=()=>{seed=(seed*1103515245+12345)%2147483648;return seed/2147483648;};
-const PAL=['#8a6a2f','#c9a45c','#e8d9a8','#f3e5c3','#1d5f73','#2e9ab0','#274b8f','#12394d'];
-const STRANDS=Array.from({length:210},(_,i)=>({
- u:(i+rnd()*.8)/210, col:PAL[Math.floor(rnd()*PAL.length)],
- w:.6+rnd()*2.2, a:.18+rnd()*.62, ph:rnd()*6.28, sp:.5+rnd()*1.1}));
+const PAL=['#a97f38','#c9a45c','#e8d9a8','#fff3d6','#2a7d94','#3fb3c9','#3a63a8','#1d5f73'];
+const STRANDS=Array.from({length:260},(_,i)=>({
+ u:(i+rnd()*.8)/260, col:PAL[Math.floor(rnd()*PAL.length)],
+ w:.8+rnd()*2.6, a:.32+rnd()*.63, ph:rnd()*6.28, sp:.5+rnd()*1.1}));
 function drawLogo(cx,cy,d,alpha){
  if(alpha<=0)return; const r=d/2;
  ctx.save();ctx.globalAlpha=alpha;
  const glow=ctx.createRadialGradient(cx,cy,r*.2,cx,cy,r*2.1);
- glow.addColorStop(0,'rgba(237,203,120,.28)');glow.addColorStop(1,'rgba(237,203,120,0)');
+ glow.addColorStop(0,'rgba(237,203,120,.16)');glow.addColorStop(1,'rgba(237,203,120,0)');
  ctx.fillStyle=glow;ctx.beginPath();ctx.arc(cx,cy,r*2.1,0,6.29);ctx.fill();
  ctx.beginPath();ctx.arc(cx,cy,r,0,6.29);ctx.clip();
  const g=ctx.createLinearGradient(0,cy-r,0,cy+r);
- g.addColorStop(0,'#f8e2a0');g.addColorStop(.55,'#ecc978');g.addColorStop(1,'#d9a94e');
+ g.addColorStop(0,'#fff0c0');g.addColorStop(.45,'#f3d27c');g.addColorStop(.8,'#e0aa4e');g.addColorStop(1,'#c98f35');
  ctx.fillStyle=g;ctx.fillRect(cx-r,cy-r,d,d);
  // موجات البحر أسفل الدائرة
  const wave=(base,amp,col,ph)=>{ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(cx-r,cy+r);
   for(let x=-r;x<=r;x+=4){ctx.lineTo(cx+x,cy+base+Math.sin(x/r*3.4+ph)*amp);}
   ctx.lineTo(cx+r,cy+r);ctx.closePath();ctx.fill();};
- wave(r*.52,r*.10,'#12394d',0);
- wave(r*.68,r*.09,'#1f7f96',1.6);
+ wave(r*.46,r*.09,'#0e2c42',0);
+ wave(r*.60,r*.09,'#175d78',1.6);
+ wave(r*.74,r*.08,'#2a93ad',3.1);
  // مثلث التشغيل
  ctx.fillStyle='#14202e';ctx.beginPath();
  ctx.moveTo(cx-r*.30,cy-r*.42);ctx.lineTo(cx-r*.30,cy+r*.30);ctx.lineTo(cx+r*.42,cy-r*.06);
@@ -56,7 +57,7 @@ function drawWord(cx,y,size,alpha){
  ctx.fillStyle=g;ctx.fillText('مَوج',cx,y);
  ctx.font='600 '+(size*.20)+'px system-ui, sans-serif';
  ctx.fillStyle='#c9a45c';
- ctx.fillText('M A W J',cx,y+size*.62);
+ ctx.fillText('M A W J',cx,y+size*.82);
  ctx.restore();
 }
 function drawStrands(t,alpha,expand){
@@ -79,7 +80,7 @@ addEventListener('pointerdown',()=>start=performance.now());
 function frame(now){
  const t=((now-start)/1000)%DUR, cx=W/2, cy=H/2;
  ctx.fillStyle='#050505';ctx.fillRect(0,0,W,H);
- const d=Math.min(H*.30,W*.24);
+ const d=Math.min(H*.27,W*.22);
  const fadeAll=1-seg(t,4.25,4.6);
  // ١) الشعار وحده
  if(t<2.9){
@@ -88,16 +89,16 @@ function frame(now){
   drawLogo(cx,cy,d*lerp(.94,1,born),born*ghost*fadeAll);
  }
  // ٢) ستار الخيوط
- if(t>1.0&&t<3.3){
-  const expand=lerp(.16,1.08,eIO(seg(t,1.0,2.45)));
-  const a=eOut(seg(t,1.0,1.45))*(1-seg(t,2.75,3.3));
+ if(t>1.0&&t<3.1){
+  const expand=lerp(.30,1.06,eIO(seg(t,1.0,2.1)));
+  const a=eOut(seg(t,1.0,1.35))*(1-seg(t,2.55,3.05));
   drawStrands(t,a*fadeAll,expand);
  }
  // ٣) الشعار والاسم
- if(t>=2.55){
-  const k=eOut(seg(t,2.55,3.25));
+ if(t>=2.7){
+  const k=eOut(seg(t,2.7,3.3));
   drawLogo(cx,cy-d*.52,d,k*fadeAll);
-  drawWord(cx,cy+d*.42,d*.66,k*fadeAll);
+  drawWord(cx,cy+d*.58,d*.62,k*fadeAll);
  }
  requestAnimationFrame(frame);
 }
