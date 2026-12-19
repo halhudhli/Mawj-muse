@@ -117,6 +117,56 @@ impl Store {
 
 type Shared = Arc<Mutex<Store>>;
 
+/// خريطة متوازية محدودة (6 عمال) تحفظ ترتيب الإدخال؛ كانت
+/// المانيفستات والكتالوجات تُجلب واحداً واحداً فينتظر الكل
+/// أبطأ إضافة — «بطء قاتل» بشهادة abonoura. الآن الزمن زمن
+/// أبطأ طلب واحد لا مجموعها.
+fn parallel_map<T, R, F>(items: Vec<T>, job: F) -> Vec<R>
+where
+    T: Send + 'static,
+    R: Send + 'static,
+    F: Fn(T) -> R + Send + Sync + 'static,
+{
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let n = items.len();
+    if n == 0 { return Vec::new(); }
+    let items = Arc::new(Mutex::new(items.into_iter().enumerate().collect::<Vec<_>>()));
+    let results: Arc<Mutex<Vec<Option<R>>>> = Arc::new(Mutex::new((0..n).map(|_| None).collect()));
+    let next = Arc::new(AtomicUsize::new(0));
+    let job = Arc::new(job);
+    let workers = n.min(6);
+    let mut handles = Vec::new();
+    for _ in 0..workers {
+        let items = items.clone(); let results = results.clone();
+        let next = next.clone(); let job = job.clone();
+        handles.push(std::thread::spawn(move || loop {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            if i >= n { break; }
+            let item = { let mut guard = items.lock().unwrap();
+                guard.iter().position(|(idx, _)| *idx == i).map(|pos| guard.remove(pos).1) };
+            let Some(item) = item else { continue };
+            let out = job(item);
+            results.lock().unwrap()[i] = Some(out);
+        }));
+    }
+    for h in handles { let _ = h.join(); }
+    Arc::try_unwrap(results).ok()
+        .map(|m| m.into_inner().unwrap().into_iter().filter_map(|r| r).collect())
+        .unwrap_or_default()
+}
+
+/// سطر قياس أداء يُلحق بـperf.txt في مجلد البيانات ويُطبع؛
+/// به يُقارن زمن قراءة الملفات/الإضافات قبل/بعد وعلى التابلت.
+fn perf_log(dir: &PathBuf, label: &str, started: std::time::Instant) {
+    let line = format!("{label}: {}ms | {}\n", started.elapsed().as_millis(), core_net::perf_snapshot());
+    eprint!("[perf] {line}");
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("perf.txt")) {
+        let _ = f.write_all(line.as_bytes());
+    }
+}
+
+
 fn store_path(dir: &PathBuf) -> PathBuf {
     dir.join("addons-store.txt")
 }
@@ -298,55 +348,43 @@ fn request_addon_logos(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindo
 /// الصفوف): كاش قرص فوراً ثم تحديث خلفي، وكل دفعة تعيد بناء
 /// النموذج مرة واحدة.
 fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
+    let started = std::time::Instant::now();
     let addons: Vec<InstalledAddon> = {
         let store = shared.lock().unwrap();
         store.addons.iter().filter(|a| a.enabled).cloned().collect()
     };
-    let mut rows: Vec<HomeRowData> = Vec::new();
+    // خطط الكتالوجات بترتيبها ثم جلب متوازٍ محدود؛ كان كل
+    // كتالوج ينتظر سابقه فتتأخر الرئيسية بمجموع الأزمنة.
+    let mut plans: Vec<(String, String, String, String)> = Vec::new();
     for addon in &addons {
         for catalog in addon.manifest.catalogs.iter().filter(|c| !c.is_search_only()).take(4) {
-            if rows.len() >= 8 {
-                break;
-            }
-            let url = addon.endpoint.catalog_url(&catalog.type_, &catalog.id, &[]);
-            let Ok((body, _)) = core_net::get_cached(&dir, &url, 6 * 3600) else {
-                continue;
-            };
-            let Ok(metas) = parse_catalog_response(&body) else {
-                continue;
-            };
-            if metas.is_empty() {
-                continue;
-            }
-            let title = if catalog.name.is_empty() {
-                addon.manifest.name.clone()
-            } else {
-                catalog.name.clone()
-            };
-            let items = metas
-                .iter()
-                .take(24)
-                .map(|m| HomeItemData {
-                    id: m.id.clone(),
-                    type_: if m.type_.is_empty() {
-                        catalog.type_.clone()
-                    } else {
-                        m.type_.clone()
-                    },
-                    title: m.name.clone(),
-                    rating: m.imdb_rating.map(|r| format!("{r:.1}")).unwrap_or_default(),
-                    year: m.year.map(|y| y.to_string()).unwrap_or_default(),
-                    poster_url: m.poster.clone(),
-                    backdrop_url: m.background.clone().or_else(|| m.poster.clone()),
-                })
-                .collect();
-            rows.push(HomeRowData {
-                id: format!("{}:{}:{}", addon.manifest.id, catalog.type_, catalog.id),
-                title,
-                items,
-            });
+            if plans.len() >= 8 { break; }
+            plans.push((
+                addon.endpoint.catalog_url(&catalog.type_, &catalog.id, &[]),
+                if catalog.name.is_empty() { addon.manifest.name.clone() } else { catalog.name.clone() },
+                format!("{}:{}:{}", addon.manifest.id, catalog.type_, catalog.id),
+                catalog.type_.clone(),
+            ));
         }
     }
+    let dir2 = dir.clone();
+    let fetched = parallel_map(plans, move |(url, title, row_id, type_)| {
+        let (body, _) = core_net::get_cached(&dir2, &url, 6 * 3600).ok()?;
+        let metas = parse_catalog_response(&body).ok()?;
+        if metas.is_empty() { return None; }
+        let items = metas.iter().take(24).map(|m| HomeItemData {
+            id: m.id.clone(),
+            type_: if m.type_.is_empty() { type_.clone() } else { m.type_.clone() },
+            title: m.name.clone(),
+            rating: m.imdb_rating.map(|r| format!("{r:.1}")).unwrap_or_default(),
+            year: m.year.map(|y| y.to_string()).unwrap_or_default(),
+            poster_url: m.poster.clone(),
+            backdrop_url: m.background.clone().or_else(|| m.poster.clone()),
+        }).collect();
+        Some(HomeRowData { id: row_id, title, items })
+    });
+    let mut rows: Vec<HomeRowData> = fetched.into_iter().flatten().collect();
+    perf_log(&dir, &format!("كتالوجات الرئيسية ({} صف)", rows.len()), started);
     // صفا TMDB الرائج بمفتاح المستخدم إن وُجد (كاش قرص؛ بلا
     // مفتاح لا صفوف ولا طلبات). بعد صفوف الإضافات.
     for (row_id, label, items) in crate::services_ui::fetch_trending_rows(&dir) {
@@ -3086,55 +3124,73 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
             });
     }
 
-    // إقلاع: استعادة الإضافات المحفوظة من الكاش/الشبكة بالخلفية.
+    // إقلاع: استعادة الإضافات المحفوظة. الإصلاح بعد شكوى
+    // «قراءة الملفات والاضافات بطيء جدا لدرجة قاتلة»: المانيفستات
+    // متوازية (6) وتظهر تدريجياً، وسحب إضافات الحساب بالتوازي
+    // لا قبلها، والكاش القديم يُعرض فوراً ويُحدَّث بالخلفية.
     {
         let shared = shared.clone();
         let dir = data_dir.clone();
         let weak = ui.as_weak();
         std::thread::spawn(move || {
+            let started = std::time::Instant::now();
             let mut saved = load_saved(&dir);
+            perf_log(&dir, "قراءة قائمة الإضافات المحفوظة", started);
             if saved.is_empty() {
-                // افتراضيات موج: Cinemeta تُزرع مرة، وOpenSubtitles
-                // v3 Pro عربي دائماً (بطاقة تحقق موج).
                 saved = vec![
                     (true, "https://v3-cinemeta.strem.io/manifest.json".to_owned()),
                     (true, "https://opensubtitlesv3-pro.dexter21767.com/eyJsYW5ncyI6WyJhcmFiaWMiXSwic291cmNlIjoiYWxsIiwiYWlUcmFuc2xhdGVkIjp0cnVlLCJhdXRvQWRqdXN0bWVudCI6ZmFsc2V9/manifest.json".to_owned()),
                 ];
             }
-            // مزامنة: إضافات الحساب إن وُجدت جلسة.
-            for item in crate::auth_ui::pull_addon_urls() {
-                if !saved.iter().any(|(_, u)| u == &item.1) {
-                    saved.push(item);
-                }
-            }
-            for (enabled, url) in saved {
-                let Ok(endpoint) = AddonEndpoint::normalize(&url) else {
-                    continue;
-                };
-                let Ok((body, _)) =
-                    core_net::get_cached(&dir, &endpoint.manifest_url(), 24 * 3600)
-                else {
-                    continue;
-                };
-                let Ok(manifest) = Manifest::parse(&body) else {
-                    continue;
-                };
-                shared.lock().unwrap().addons.push(InstalledAddon {
-                    endpoint,
-                    manifest,
-                    enabled,
-                });
-            }
-            let weak2 = weak.clone();
-            let shared2 = shared.clone();
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(ui) = weak2.upgrade() {
-                    let store = shared2.lock().unwrap();
-                    refresh_addons_ui(&ui, &store);
-                }
+            // سحب الحساب بالتوازي مع مانيفستات المحلي.
+            let (tx, rx) = std::sync::mpsc::channel::<Vec<(bool, String)>>();
+            std::thread::spawn(move || {
+                let _ = tx.send(crate::auth_ui::pull_addon_urls_wait());
             });
+            let known: Vec<String> = saved.iter().map(|(_, u)| u.clone()).collect();
+            load_manifests(&dir, &shared, &weak, saved);
+            perf_log(&dir, "مانيفستات الإضافات المحلية", started);
             request_addon_logos(dir.clone(), shared.clone(), weak.clone());
-            fetch_home_rows(dir, shared, weak);
+            fetch_home_rows(dir.clone(), shared.clone(), weak.clone());
+            // إضافات الحساب الجديدة فقط، دون إعادة ما حُمّل.
+            if let Ok(account) = rx.recv() {
+                let extra: Vec<(bool, String)> = account.into_iter()
+                    .filter(|(_, u)| !known.contains(u)).collect();
+                if !extra.is_empty() {
+                    load_manifests(&dir, &shared, &weak, extra);
+                    perf_log(&dir, "مانيفستات إضافات الحساب", started);
+                    request_addon_logos(dir.clone(), shared.clone(), weak.clone());
+                    fetch_home_rows(dir, shared, weak);
+                }
+            }
         });
     }
+}
+
+/// جلب مانيفستات متوازٍ محدود مع ظهور تدريجي في الواجهة بترتيب
+/// القائمة؛ إضافة بطيئة لا تحجب الباقي.
+fn load_manifests(dir: &PathBuf, shared: &Shared, weak: &slint::Weak<MainWindow>, saved: Vec<(bool, String)>) {
+    let dir2 = dir.clone();
+    let loaded = parallel_map(saved, move |(enabled, url)| {
+        let endpoint = AddonEndpoint::normalize(&url).ok()?;
+        let (body, _) = core_net::get_cached(&dir2, &endpoint.manifest_url(), 24 * 3600).ok()?;
+        let manifest = Manifest::parse(&body).ok()?;
+        Some(InstalledAddon { endpoint, manifest, enabled })
+    });
+    {
+        let mut store = shared.lock().unwrap();
+        for addon in loaded.into_iter().flatten() {
+            if !store.addons.iter().any(|a| a.manifest.id == addon.manifest.id) {
+                store.addons.push(addon);
+            }
+        }
+    }
+    let weak2 = weak.clone();
+    let shared2 = shared.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ui) = weak2.upgrade() {
+            let store = shared2.lock().unwrap();
+            refresh_addons_ui(&ui, &store);
+        }
+    });
 }

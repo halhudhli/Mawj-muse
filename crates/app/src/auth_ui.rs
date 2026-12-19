@@ -218,6 +218,18 @@ fn refresh_session(dir: &PathBuf) {
     }
 }
 
+/// سحب إضافات الحساب مع انتظار قصير لاستعادة الجلسة (كانت
+/// الاستعادة والجلب يتسابقان فتضيع إضافات الحساب أحياناً،
+/// وكان السحب يحجب مانيفستات المحلي تسلسلياً). يُستدعى على
+/// خيط موازٍ فلا يحجب شيئاً؛ بلا حساب يرجع فارغاً بعد المهلة.
+pub fn pull_addon_urls_wait() -> Vec<(bool, String)> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    while access_token().is_none() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    pull_addon_urls()
+}
+
 /// سحب إضافات الملف 1 من المزامنة (جدول addons) وإرجاع روابطها.
 pub fn pull_addon_urls() -> Vec<(bool, String)> {
     let Some(access) = access_token() else {

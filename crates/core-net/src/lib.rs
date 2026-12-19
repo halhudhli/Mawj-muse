@@ -28,18 +28,58 @@ impl std::fmt::Display for NetError {
 }
 
 fn agent() -> ureq::Agent {
-    agent_with(10, 30)
+    agent_with(5, 15)
 }
 
-/// وكيل بمهلات صريحة؛ خدمات الإثراء/التتبع تستخدم مهلات قصيرة
-/// حتى لا تعلّق خيطاً خلفياً ولا تؤخر إغلاق المشغّل.
+/// وكلاء مشتركون بمجمّع اتصالات واحد لكل زوج مهلات: كان وكيل
+/// جديد يُبنى لكل طلب فيضيع keep-alive ويُعاد DNS+TCP+TLS في
+/// كل مانيفست وكتالوج وصورة — أصل بطء القراءة مقارنة بـOkHttp
+/// في موج Kotlin الذي يجمع الاتصالات. الآن الاتصال يُعاد
+/// استخدامه ما دام المضيف نفسه.
 fn agent_with(connect_secs: u64, read_secs: u64) -> ureq::Agent {
-    ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(connect_secs.max(1)))
-        .timeout_read(Duration::from_secs(read_secs.max(1)))
-        .timeout_write(Duration::from_secs(read_secs.max(1)))
-        .user_agent(USER_AGENT)
-        .build()
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static AGENTS: OnceLock<Mutex<HashMap<(u64, u64), ureq::Agent>>> = OnceLock::new();
+    let key = (connect_secs.max(1), read_secs.max(1));
+    let mut map = AGENTS.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap();
+    map.entry(key)
+        .or_insert_with(|| {
+            ureq::AgentBuilder::new()
+                .timeout_connect(Duration::from_secs(key.0))
+                .timeout_read(Duration::from_secs(key.1))
+                .timeout_write(Duration::from_secs(key.1))
+                .max_idle_connections(24)
+                .max_idle_connections_per_host(8)
+                .user_agent(USER_AGENT)
+                .build()
+        })
+        .clone()
+}
+
+// ---------- قياسات أداء الشبكة/الكاش للتشخيص ----------
+use std::sync::atomic::{AtomicU64, Ordering};
+static PERF_REQUESTS: AtomicU64 = AtomicU64::new(0);
+static PERF_CACHE_HITS: AtomicU64 = AtomicU64::new(0);
+static PERF_NET_MS: AtomicU64 = AtomicU64::new(0);
+static PERF_NET_MAX_MS: AtomicU64 = AtomicU64::new(0);
+
+fn perf_net(started: std::time::Instant) {
+    let ms = started.elapsed().as_millis() as u64;
+    PERF_REQUESTS.fetch_add(1, Ordering::Relaxed);
+    PERF_NET_MS.fetch_add(ms, Ordering::Relaxed);
+    PERF_NET_MAX_MS.fetch_max(ms, Ordering::Relaxed);
+}
+
+/// سطر تشخيص أداء: طلبات شبكة، ضربات كاش، متوسط/أقصى زمن طلب.
+/// الهدف المعلن: Rust أسرع من Kotlin، ويُقاس لا يُدّعى.
+pub fn perf_snapshot() -> String {
+    let n = PERF_REQUESTS.load(Ordering::Relaxed);
+    let avg = if n > 0 { PERF_NET_MS.load(Ordering::Relaxed) / n } else { 0 };
+    format!(
+        "شبكة: {n} طلب، كاش: {}، متوسط الطلب {avg}ms، أقصاه {}ms",
+        PERF_CACHE_HITS.load(Ordering::Relaxed),
+        PERF_NET_MAX_MS.load(Ordering::Relaxed)
+    )
 }
 
 /// تنفيذ طلب نصي (GET/POST) بمهلة كلية تقريبية وترويسات؛
@@ -57,11 +97,13 @@ pub fn send_text(
     for (k, v) in headers {
         req = req.set(k, v);
     }
+    let started = std::time::Instant::now();
     let result = match (is_post, body) {
         (true, Some(text)) => req.send_string(text),
         (true, None) => req.send_string(""),
         _ => req.call(),
     };
+    perf_net(started);
     match result {
         Ok(resp) => read_limited(resp, 4 * 1024 * 1024),
         Err(ureq::Error::Status(code, _)) => Err(NetError::Http(code)),
@@ -178,6 +220,16 @@ pub fn cache_write(dir: &Path, url: &str, body: &str) {
 /// ويكتب؛ وعند فشل الجلب يعيد كاشاً قديماً إن وُجد بدل فراغ.
 pub fn get_cached(dir: &Path, url: &str, max_age_secs: u64) -> Result<(String, bool), NetError> {
     if let Some(body) = cache_read(dir, url, max_age_secs) {
+        PERF_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
+        return Ok((body, true));
+    }
+    // كاش قديم موجود: يُعرض فوراً ويُحدَّث بالخلفية مرة واحدة
+    // لكل رابط (stale-while-revalidate) بدل حجب القراءة على
+    // الشبكة كما كان؛ هكذا تفتح الملفات والإضافات من القرص
+    // مباشرة مهما قدم الكاش، والتحديث يصل للمرة التالية.
+    if let Some(body) = cache_read(dir, url, u64::MAX) {
+        PERF_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
+        refresh_in_background(dir.to_path_buf(), url.to_owned());
         return Ok((body, true));
     }
     match get_text(url) {
@@ -185,11 +237,29 @@ pub fn get_cached(dir: &Path, url: &str, max_age_secs: u64) -> Result<(String, b
             cache_write(dir, url, &body);
             Ok((body, false))
         }
-        Err(e) => match cache_read(dir, url, u64::MAX) {
-            Some(body) => Ok((body, true)),
-            None => Err(e),
-        },
+        Err(e) => Err(e),
     }
+}
+
+fn refresh_in_background(dir: PathBuf, url: String) {
+    use std::collections::HashSet;
+    use std::sync::{Mutex, OnceLock};
+    static IN_FLIGHT: OnceLock<Mutex<HashSet<u64>>> = OnceLock::new();
+    let key = fnv1a(&url);
+    {
+        let mut set = IN_FLIGHT.get_or_init(|| Mutex::new(HashSet::new())).lock().unwrap();
+        if !set.insert(key) {
+            return;
+        }
+    }
+    std::thread::spawn(move || {
+        if let Ok(body) = get_text(&url) {
+            cache_write(&dir, &url, &body);
+        }
+        if let Some(set) = IN_FLIGHT.get() {
+            set.lock().unwrap().remove(&key);
+        }
+    });
 }
 
 // ---------- كاش بمعرّف صريح (خدمات بمفاتيح) ----------
