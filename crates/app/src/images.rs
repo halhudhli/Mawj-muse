@@ -25,7 +25,7 @@ pub type PixelBuffer = SharedPixelBuffer<Rgba8Pixel>;
 
 /// عمر كاش الصور قبل إعادة الجلب: البوسترات ثابتة عملياً.
 const MAX_AGE_SECS: u64 = 7 * 24 * 3600;
-const WORKERS: usize = 4;
+const WORKERS: usize = 8;
 
 /// حد كاش الصور على القرص (بطاقة images-cache): عند تجاوز
 /// 256MB يُخلى الأقدم استعمالاً (LRU بزمن تعديل الملف، ويُلمس
@@ -105,8 +105,21 @@ where
     T: Send + 'static,
     F: Fn(&ImageRequest) -> (Option<PixelBuffer>, T) + Send + Sync + 'static,
 {
+    let mut results = Vec::new();
+    run_pool_stream(requests, job, |r| results.push(r));
+    results
+}
+
+/// نفس المجمّع لكن كل نتيجة تُسلَّم فور جاهزيتها؛ أول بوستر لا
+/// ينتظر فكّ/جلب أبطأ صورة في الدفعة كلها.
+fn run_pool_stream<T, F, C>(requests: Vec<ImageRequest>, job: F, mut on_result: C)
+where
+    T: Send + 'static,
+    F: Fn(&ImageRequest) -> (Option<PixelBuffer>, T) + Send + Sync + 'static,
+    C: FnMut((String, Option<PixelBuffer>, T)),
+{
     if requests.is_empty() {
-        return Vec::new();
+        return;
     }
     let job = Arc::new(job);
     let (task_tx, task_rx) = mpsc::channel::<ImageRequest>();
@@ -137,11 +150,12 @@ where
     }
     drop(task_tx);
     drop(done_tx);
-    let results: Vec<_> = done_rx.into_iter().collect();
+    for result in done_rx {
+        on_result(result);
+    }
     for handle in handles {
         let _ = handle.join();
     }
-    results
 }
 
 /// FNV-1a 64 كما في core_net حرفياً: اسم ملف كاش الصورة
@@ -321,7 +335,10 @@ where
             requests.iter().map(|r| r.url.clone()).collect();
         // مرحلة 1: كاش القرص مهما قدم، بلا شبكة.
         let dir1 = dir.clone();
-        let cached = run_pool(requests.clone(), move |req| {
+        let mut delivered: HashSet<String> = HashSet::new();
+        let mut fresh: HashSet<String> = HashSet::new();
+        let mut batch: HashMap<String, PixelBuffer> = HashMap::new();
+        run_pool_stream(requests.clone(), move |req| {
             match core_net::bytes_cache_read_age(&dir1, &req.url, req.max_bytes) {
                 Some((bytes, age)) => {
                     // إصابة كاش = استعمال: لمس الملف لترتيب LRU
@@ -334,21 +351,20 @@ where
                 }
                 None => (None, false),
             }
-        });
-        let mut delivered: HashSet<String> = HashSet::new();
-        let mut fresh: HashSet<String> = HashSet::new();
-        let mut batch: HashMap<String, PixelBuffer> = HashMap::new();
-        for (key, buffer, is_fresh) in cached {
+        }, |(key, buffer, is_fresh)| {
             if is_fresh {
                 fresh.insert(key.clone());
             }
             if let Some(buffer) = buffer {
                 delivered.insert(key.clone());
                 batch.insert(key, buffer);
+                if batch.len() >= 12 {
+                    deliver(std::mem::take(&mut batch));
+                }
             }
-        }
+        });
         if !batch.is_empty() {
-            deliver(batch);
+            deliver(std::mem::take(&mut batch));
         }
         // مرحلة 2: الناقص أو القديم فقط؛ الطازج لا يُجلب ولا يُفكّ ثانية.
         let pending: Vec<ImageRequest> = requests
@@ -360,7 +376,8 @@ where
             return;
         }
         let dir2 = dir.clone();
-        let fetched = run_pool(pending, move |req| {
+        let mut batch: HashMap<String, PixelBuffer> = HashMap::new();
+        run_pool_stream(pending, move |req| {
             match core_net::get_bytes_cached(&dir2, &req.url, MAX_AGE_SECS, req.max_bytes) {
                 // من الكاش القديم بعد فشل الجلب: سبق عرضه في مرحلة 1
                 // إن فُكّ بنجاح، فلا إعادة فكّ ولا إعادة بناء نموذج.
@@ -373,11 +390,14 @@ where
                 }
                 Err(_) => (None, ()),
             }
+        }, |(key, buffer, ())| {
+            if let Some(buffer) = buffer {
+                batch.insert(key, buffer);
+                if batch.len() >= 12 {
+                    deliver(std::mem::take(&mut batch));
+                }
+            }
         });
-        let batch: HashMap<String, PixelBuffer> = fetched
-            .into_iter()
-            .filter_map(|(key, buffer, ())| buffer.map(|b| (key, b)))
-            .collect();
         if !batch.is_empty() {
             deliver(batch);
         }

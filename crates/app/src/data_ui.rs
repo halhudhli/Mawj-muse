@@ -28,6 +28,7 @@ use crate::{
 
 /// عنصر صف رئيسية ببياناته الخام؛ الصورة تُطلب برابطها وتُركَّب
 /// من كاش الذاكرة عند كل إعادة بناء نموذج.
+#[derive(Clone)]
 struct HomeItemData {
     id: String,
     type_: String,
@@ -39,6 +40,7 @@ struct HomeItemData {
     backdrop_url: Option<String>,
 }
 
+#[derive(Clone)]
 struct HomeRowData {
     id: String,
     title: String,
@@ -106,12 +108,28 @@ impl Store {
     }
 
     fn insert_images(&mut self, batch: HashMap<String, PixelBuffer>) {
-        // سقف ذاكرة تقريبي: عند التجاوز نفرّغ الكل (النماذج الحالية
-        // تحمل نسخها عبر Slint) بدل نمو بلا حد عبر التحديثات.
-        if self.images.len() + batch.len() > 384 {
-            self.images.clear();
-        }
+        // سقف ذاكرة بالبايتات (160MB) مع إخلاء جزئي: التفريغ
+        // الكلي السابق عند 384 صورة كان يفرض إعادة فكّ كل شيء.
+        let new_keys: std::collections::HashSet<String> =
+            batch.keys().cloned().collect();
         self.images.extend(batch);
+        let bytes = |m: &HashMap<String, PixelBuffer>| -> usize {
+            m.values().map(|b| (b.width() * b.height() * 4) as usize).sum()
+        };
+        if bytes(&self.images) > 160 * 1024 * 1024 {
+            let old: Vec<String> = self
+                .images
+                .keys()
+                .filter(|k| !new_keys.contains(*k))
+                .cloned()
+                .collect();
+            for key in old {
+                if bytes(&self.images) <= 128 * 1024 * 1024 {
+                    break;
+                }
+                self.images.remove(&key);
+            }
+        }
     }
 }
 
@@ -153,6 +171,54 @@ where
     Arc::try_unwrap(results).ok()
         .map(|m| m.into_inner().unwrap().into_iter().filter_map(|r| r).collect())
         .unwrap_or_default()
+}
+
+/// خريطة متوازية متدفقة: كل نتيجة تُسلَّم لـ`on_result` فور
+/// وصولها بترتيب الوصول لا بانتظار الكل؛ إضافة بطيئة واحدة
+/// لا تحجب ظهور الباقي (أصل «الكل أو لا شيء» في التدقيق).
+fn parallel_stream<T, R, F, C>(items: Vec<T>, job: F, mut on_result: C)
+where
+    T: Send + 'static,
+    R: Send + 'static,
+    F: Fn(T) -> R + Send + Sync + 'static,
+    C: FnMut(usize, R),
+{
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let n = items.len();
+    if n == 0 { return; }
+    let items = Arc::new(Mutex::new(
+        items.into_iter().enumerate().collect::<Vec<_>>(),
+    ));
+    let next = Arc::new(AtomicUsize::new(0));
+    let job = Arc::new(job);
+    let (tx, rx) = std::sync::mpsc::channel::<(usize, R)>();
+    let workers = n.min(6);
+    let mut handles = Vec::new();
+    for _ in 0..workers {
+        let items = items.clone();
+        let next = next.clone();
+        let job = job.clone();
+        let tx = tx.clone();
+        handles.push(std::thread::spawn(move || loop {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            if i >= n { break; }
+            let item = {
+                let mut guard = items.lock().unwrap();
+                guard
+                    .iter()
+                    .position(|(idx, _)| *idx == i)
+                    .map(|pos| guard.remove(pos).1)
+            };
+            let Some(item) = item else { continue };
+            let out = job(item);
+            if tx.send((i, out)).is_err() { break; }
+        }));
+    }
+    drop(tx);
+    for (i, out) in rx {
+        on_result(i, out);
+    }
+    for h in handles { let _ = h.join(); }
 }
 
 /// سطر قياس أداء يُلحق بـperf.txt في مجلد البيانات ويُطبع؛
@@ -439,7 +505,11 @@ fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) 
         }
     }
     let dir2 = dir.clone();
-    let fetched = parallel_map(plans, move |(url, title, row_id, type_)| {
+    // تدريجي: كل صف يظهر ويطلب صوره فور وصوله بترتيب خطته،
+    // لا بعد أبطأ كتالوج ولا بعد TMDB.
+    let mut arrived: Vec<(usize, HomeRowData)> = Vec::new();
+    let mut first_row_logged = false;
+    parallel_stream(plans, move |(url, title, row_id, type_)| {
         let (body, _) = core_net::get_cached(&dir2, &url, 6 * 3600).ok()?;
         let metas = parse_catalog_response(&body).ok()?;
         if metas.is_empty() { return None; }
@@ -453,8 +523,49 @@ fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) 
             backdrop_url: m.background.clone().or_else(|| m.poster.clone()),
         }).collect();
         Some(HomeRowData { id: row_id, title, items })
+    }, |index, fetched| {
+        let Some(row) = fetched else { return };
+        if !first_row_logged {
+            first_row_logged = true;
+            perf_log(&dir, "أول صف رئيسية ظاهر", started);
+        }
+        arrived.push((index, row));
+        arrived.sort_by_key(|(i, _)| *i);
+        let rows_now: Vec<HomeRowData> =
+            arrived.iter().map(|(_, r)| r.clone()).collect();
+        let mut requests: Vec<ImageRequest> = Vec::new();
+        {
+            let mut store = shared.lock().unwrap();
+            for row in &rows_now {
+                for item in &row.items {
+                    store.work_types.insert(
+                        item.id.clone(),
+                        (item.type_.clone(), item.title.clone()),
+                    );
+                    store.remember_poster(&item.id, item.poster_url.as_ref());
+                }
+            }
+            store.home_rows = rows_now;
+        }
+        if let Some((_, row)) = arrived.iter().find(|(i, _)| *i == index) {
+            for item in &row.items {
+                if let Some(url) = &item.poster_url {
+                    requests.push(ImageRequest::poster(url.clone()));
+                }
+            }
+        }
+        let weak2 = weak.clone();
+        let shared2 = shared.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak2.upgrade() {
+                let store = shared2.lock().unwrap();
+                refresh_home_ui(&ui, &store);
+            }
+        });
+        request_images(dir.clone(), shared.clone(), weak.clone(), requests, refresh_home_ui);
     });
-    let mut rows: Vec<HomeRowData> = fetched.into_iter().flatten().collect();
+    let mut rows: Vec<HomeRowData> =
+        arrived.into_iter().map(|(_, r)| r).collect();
     perf_log(&dir, &format!("كتالوجات الرئيسية ({} صف)", rows.len()), started);
     // صفا TMDB الرائج بمفتاح المستخدم إن وُجد (كاش قرص؛ بلا
     // مفتاح لا صفوف ولا طلبات). بعد صفوف الإضافات.
@@ -1236,6 +1347,7 @@ fn open_streams(
     let addons: Vec<InstalledAddon> = {
         let mut store = shared.lock().unwrap();
         store.stream_context = Some((type_.clone(), id.clone(), title.clone()));
+        store.stream_urls.clear();
         store
             .addons
             .iter()
@@ -1252,46 +1364,99 @@ fn open_streams(
         ui.global::<Phase1Nav>().set_screen(Phase1Screen::Streams);
     }
     std::thread::spawn(move || {
-        let mut groups: Vec<(String, String, Vec<(String, String, Vec<String>, bool)>)> = Vec::new();
-        let mut urls: Vec<(String, String)> = Vec::new();
-        for addon in &addons {
-            let url = addon.endpoint.stream_url(&type_, &id);
-            let items = core_net::get_text(&url)
-                .ok()
-                .and_then(|body| parse_stream_response(&body).ok())
-                .unwrap_or_default();
-            let mut source_items: Vec<(String, String, Vec<String>, bool)> = Vec::new();
-            for (i, stream) in items.iter().enumerate() {
-                let item_id = format!("{}:{i}", addon.manifest.id);
-                if let Some(direct) = &stream.url {
-                    urls.push((item_id.clone(), direct.clone()));
-                }
-                let text = stream
-                    .title
-                    .clone()
-                    .or_else(|| stream.description.clone())
-                    .or_else(|| stream.name.clone())
+        // متوازٍ وتدريجي: مجموعة كل إضافة تظهر فور وصولها؛ كان
+        // التسلسل يجمع أزمنة كل الإضافات قبل أول مصدر.
+        type Group = (String, String, Vec<(String, String, Vec<String>, bool)>);
+        let mut arrived: Vec<(usize, Group)> = Vec::new();
+        parallel_stream(
+            addons,
+            move |addon| {
+                let url = addon.endpoint.stream_url(&type_, &id);
+                let items = core_net::get_text(&url)
+                    .ok()
+                    .and_then(|body| parse_stream_response(&body).ok())
                     .unwrap_or_default();
-                source_items.push((
-                    item_id,
-                    stream.name.clone().unwrap_or_default(),
-                    text.lines().take(4).map(str::to_owned).collect(),
-                    stream.url.is_some(),
-                ));
-            }
-            if !source_items.is_empty() {
-                groups.push((
-                    addon.manifest.id.clone(),
-                    addon.manifest.name.clone(),
-                    source_items,
-                ));
-            }
-        }
-        {
-            let mut store = shared.lock().unwrap();
-            store.stream_urls = urls.into_iter().collect();
-        }
-        let empty = groups.is_empty();
+                let mut urls: Vec<(String, String)> = Vec::new();
+                let mut source_items: Vec<(String, String, Vec<String>, bool)> =
+                    Vec::new();
+                for (i, stream) in items.iter().enumerate() {
+                    let item_id = format!("{}:{i}", addon.manifest.id);
+                    if let Some(direct) = &stream.url {
+                        urls.push((item_id.clone(), direct.clone()));
+                    }
+                    let text = stream
+                        .title
+                        .clone()
+                        .or_else(|| stream.description.clone())
+                        .or_else(|| stream.name.clone())
+                        .unwrap_or_default();
+                    source_items.push((
+                        item_id,
+                        stream.name.clone().unwrap_or_default(),
+                        text.lines().take(4).map(str::to_owned).collect(),
+                        stream.url.is_some(),
+                    ));
+                }
+                let group = if source_items.is_empty() {
+                    None
+                } else {
+                    Some((addon.manifest.id.clone(), addon.manifest.name.clone(), source_items))
+                };
+                (group, urls)
+            },
+            |index, (group, urls)| {
+                {
+                    let mut store = shared.lock().unwrap();
+                    for (k, v) in urls {
+                        store.stream_urls.insert(k, v);
+                    }
+                }
+                let Some(group) = group else { return };
+                arrived.push((index, group));
+                arrived.sort_by_key(|(i, _)| *i);
+                let groups: Vec<Group> =
+                    arrived.iter().map(|(_, g)| g.clone()).collect();
+                let weak2 = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak2.upgrade() {
+                        let s = ui.global::<StreamsState>();
+                        s.set_groups(ModelRc::new(VecModel::from(
+                            groups
+                                .into_iter()
+                                .map(|(id, title, items)| SourceGroup {
+                                    id: id.into(),
+                                    title: title.into(),
+                                    loading: false,
+                                    state_text: "".into(),
+                                    items: ModelRc::new(VecModel::from(
+                                        items
+                                            .into_iter()
+                                            .map(|(id, badge, lines, ready)| {
+                                                SourceItem {
+                                                    id: id.into(),
+                                                    badge_text: badge.into(),
+                                                    resolution_text: "".into(),
+                                                    lines: ModelRc::new(
+                                                        VecModel::from(
+                                                            lines
+                                                                .into_iter()
+                                                                .map(SharedString::from)
+                                                                .collect::<Vec<_>>(),
+                                                        ),
+                                                    ),
+                                                    ready,
+                                                }
+                                            })
+                                            .collect::<Vec<_>>(),
+                                    )),
+                                })
+                                .collect::<Vec<_>>(),
+                        )));
+                    }
+                });
+            },
+        );
+        let empty = arrived.is_empty();
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = weak.upgrade() {
                 let s = ui.global::<StreamsState>();
@@ -1299,27 +1464,10 @@ fn open_streams(
                 if empty {
                     s.set_state_text("لا توجد مصادر متاحة من الإضافات المفعّلة.".into());
                 }
-                let groups: Vec<SourceGroup> = groups.into_iter().map(|(id, title, items)| {
-                    SourceGroup {
-                        id: id.into(), title: title.into(), loading: false,
-                        state_text: "".into(),
-                        items: ModelRc::new(VecModel::from(items.into_iter()
-                            .map(|(id, badge, lines, ready)| SourceItem {
-                                id: id.into(), badge_text: badge.into(),
-                                resolution_text: "".into(),
-                                lines: ModelRc::new(VecModel::from(
-                                    lines.into_iter().map(SharedString::from)
-                                        .collect::<Vec<_>>())),
-                                ready,
-                            }).collect::<Vec<_>>())),
-                    }
-                }).collect();
-                s.set_groups(ModelRc::new(VecModel::from(groups)));
             }
         });
     });
 }
-
 fn library_path(dir: &PathBuf) -> PathBuf { dir.join("library.txt") }
 
 fn save_library(dir: &PathBuf, store: &Store) {
@@ -3265,26 +3413,33 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
 /// القائمة؛ إضافة بطيئة لا تحجب الباقي.
 fn load_manifests(dir: &PathBuf, shared: &Shared, weak: &slint::Weak<MainWindow>, saved: Vec<(bool, String)>) {
     let dir2 = dir.clone();
-    let loaded = parallel_map(saved, move |(enabled, url)| {
-        let endpoint = AddonEndpoint::normalize(&url).ok()?;
-        let (body, _) = core_net::get_cached(&dir2, &endpoint.manifest_url(), 24 * 3600).ok()?;
-        let manifest = Manifest::parse(&body).ok()?;
-        Some(InstalledAddon { endpoint, manifest, enabled })
-    });
-    {
-        let mut store = shared.lock().unwrap();
-        for addon in loaded.into_iter().flatten() {
-            if !store.addons.iter().any(|a| a.manifest.id == addon.manifest.id) {
+    // تدريجي فعلاً: كل مانيفست يظهر فور وصوله، لا بعد أبطأ إضافة.
+    parallel_stream(
+        saved,
+        move |(enabled, url)| {
+            let endpoint = AddonEndpoint::normalize(&url).ok()?;
+            let (body, _) =
+                core_net::get_cached(&dir2, &endpoint.manifest_url(), 24 * 3600).ok()?;
+            let manifest = Manifest::parse(&body).ok()?;
+            Some(InstalledAddon { endpoint, manifest, enabled })
+        },
+        |_, loaded| {
+            let Some(addon) = loaded else { return };
+            {
+                let mut store = shared.lock().unwrap();
+                if store.addons.iter().any(|a| a.manifest.id == addon.manifest.id) {
+                    return;
+                }
                 store.addons.push(addon);
             }
-        }
-    }
-    let weak2 = weak.clone();
-    let shared2 = shared.clone();
-    let _ = slint::invoke_from_event_loop(move || {
-        if let Some(ui) = weak2.upgrade() {
-            let store = shared2.lock().unwrap();
-            refresh_addons_ui(&ui, &store);
-        }
-    });
+            let weak2 = weak.clone();
+            let shared2 = shared.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = weak2.upgrade() {
+                    let store = shared2.lock().unwrap();
+                    refresh_addons_ui(&ui, &store);
+                }
+            });
+        },
+    );
 }
