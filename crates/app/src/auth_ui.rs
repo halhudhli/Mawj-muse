@@ -277,7 +277,12 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
             *SESSION.lock().unwrap() = Some(session);
         }
     }
+    // جلسة صريحة قديمة موجودة: دخول مباشر بلا انتظار.
+    if access_token().is_some() {
+        ui.global::<Phase1Nav>().set_screen(Phase1Screen::Home);
+    }
     let restore_dir = data_dir.clone();
+    let weak_restore = ui.as_weak();
     std::thread::spawn(move || {
         let text = crate::secrets::load_blob_migrating(
             crate::secrets::names::ACCOUNT_SESSION,
@@ -289,6 +294,18 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
             if current.is_none() {
                 *current = Some(session);
             }
+        }
+        // أصل شكوى «كلما أغلق التطبيق لزم تسجيل الدخول»: الجلسة
+        // كانت تُستعاد في الذاكرة ولا يُنتقل من شاشة الدخول أبداً.
+        if access_token().is_some() {
+            let weak2 = weak_restore.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = weak2.upgrade() {
+                    if ui.global::<Phase1Nav>().get_screen() == Phase1Screen::Auth {
+                        ui.global::<Phase1Nav>().set_screen(Phase1Screen::Home);
+                    }
+                }
+            });
         }
         // تجديد الجلسة المستعادة حتى لا تموت المزامنة بعد
         // انتهاء access (نحو ساعة) بصمت.

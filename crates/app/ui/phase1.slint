@@ -43,7 +43,7 @@ export global Phase1Nav {
 // أيقونة شريط نحيف كما في مرجع 1.1: رمز فقط، المختار بخلفية
 // ذهبية شفافة وخط ذهبي على الحافة.
 component NavItem inherits Rectangle {
-    in property <string> glyph;
+    in property <image> icon;
     in property <string> nav-id;
     height: 46px;
     border-radius: 14px;
@@ -54,12 +54,14 @@ component NavItem inherits Rectangle {
         y: (parent.height - self.height) / 2;
         background: Theme.gold; border-radius: 2px;
     }
-    Text {
-        text: root.glyph;
-        color: Phase1Nav.nav-id == root.nav-id ? Theme.gold-light : Theme.muted;
-        font-size: 22px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    // أيقونة موج المتحركة الأصلية (Gentleface) في وضع السكون؛
+    // الرموز النصية السابقة لم تكن في خط ثمانية فاختفت على الجهاز.
+    Image {
+        source: root.icon;
+        width: 23px; height: 23px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        colorize: Phase1Nav.nav-id == root.nav-id ? Theme.gold-light : Theme.muted;
     }
     TouchArea { clicked => { Phase1Nav.nav-selected(root.nav-id); } }
 }
@@ -180,19 +182,19 @@ export component Phase1Shell inherits Rectangle {
                 }
                 TouchArea { clicked => { Phase1Nav.nav-selected("settings"); } }
             }
-            NavItem { glyph: "⌂"; nav-id: "home"; }
-            NavItem { glyph: "▦"; nav-id: "movies"; }
-            NavItem { glyph: "▤"; nav-id: "series"; }
-            NavItem { glyph: "✦"; nav-id: "anime"; }
-            NavItem { glyph: "☰"; nav-id: "lists"; }
-            NavItem { glyph: "⌕"; nav-id: "search"; }
-            NavItem { glyph: "▥"; nav-id: "library"; }
+            NavItem { icon: @image-url("motion/home-write.svg"); nav-id: "home"; }
+            NavItem { icon: @image-url("motion/clapperboard-clap.svg"); nav-id: "movies"; }
+            NavItem { icon: @image-url("motion/tv-channel.svg"); nav-id: "series"; }
+            NavItem { icon: @image-url("motion/sparkles-spark.svg"); nav-id: "anime"; }
+            NavItem { icon: @image-url("motion/bookmarks-cycle.svg"); nav-id: "lists"; }
+            NavItem { icon: @image-url("motion/search-scan.svg"); nav-id: "search"; }
+            NavItem { icon: @image-url("motion/book-open-turn.svg"); nav-id: "library"; }
             Rectangle { vertical-stretch: 1; }
             // وصول مؤقت حتى تُربط من أماكنها في موج (الإضافات
             // من الإعدادات، البث بمفتاحه، الجماعية من المشغّل).
-            NavItem { glyph: "⊞"; nav-id: "addons"; }
-            NavItem { glyph: "◉"; nav-id: "livetv"; }
-            NavItem { glyph: "♟"; nav-id: "party"; }
+            NavItem { icon: @image-url("motion/puzzle-plug.svg"); nav-id: "addons"; }
+            NavItem { icon: @image-url("motion/radio-tower-broadcast.svg"); nav-id: "livetv"; }
+            NavItem { icon: @image-url("motion/champagne-glasses-clink.svg"); nav-id: "party"; }
         }
     }
     // حوار إدخال المفاتيح والروابط فوق كل الشاشات.

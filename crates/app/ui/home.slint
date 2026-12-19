@@ -107,7 +107,9 @@ component HeroSection inherits Rectangle {
         Text {
             text: root.item.title;
             color: Theme.gold-light;
-            font-size: 96px;
+            // عنوان طويل لا يُقصّ: يصغر بدل elide (فيديو التجربة).
+            font-size: root.item.title.character-count > 20 ? 58px
+                : root.item.title.character-count > 14 ? 74px : 96px;
             horizontal-alignment: right;
             overflow: elide;
         }

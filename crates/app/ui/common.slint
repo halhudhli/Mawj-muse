@@ -118,13 +118,13 @@ export component SeaBackground inherits Rectangle {
     // بداية الموجات كسراً من الارتفاع: 4.1 عند 420/800، 4.2/4.3
     // عند 480/800، 1.1 أسفل البطاقة الكبيرة. الافتراضي 0.52
     // يبقي بقية الشاشات كما كانت حرفياً.
-    in property <float> wave-start: 0.52;
+    in property <float> wave-start: 0.80;
     background: Theme.sea;
-    WaveLayer { y: parent.height * root.wave-start; height: parent.height * (1 - root.wave-start); fill: #1B3348; crest-opacity: 0.12; drift: 24s; animated: root.animated; }
-    WaveLayer { y: parent.height * (root.wave-start + (1 - root.wave-start) * 0.208); height: parent.height * (1 - root.wave-start) * 0.792; fill: #16293A; crest-opacity: 0.20; drift: 21s; animated: root.animated; }
-    WaveLayer { y: parent.height * (root.wave-start + (1 - root.wave-start) * 0.417); height: parent.height * (1 - root.wave-start) * 0.583; fill: #12222F; crest-opacity: 0.30; drift: 18s; animated: root.animated; }
-    WaveLayer { y: parent.height * (root.wave-start + (1 - root.wave-start) * 0.625); height: parent.height * (1 - root.wave-start) * 0.375; fill: #0D1A26; crest-opacity: 0.42; drift: 15s; animated: root.animated; }
-    WaveLayer { y: parent.height * (root.wave-start + (1 - root.wave-start) * 0.792); height: parent.height * (1 - root.wave-start) * 0.208; fill: #0A141F; crest-opacity: 0.52; drift: 14s; animated: root.animated; }
+    WaveLayer { y: parent.height * root.wave-start; height: parent.height * (1 - root.wave-start); fill: #122636; crest-opacity: 0.07; drift: 24s; animated: root.animated; }
+    WaveLayer { y: parent.height * (root.wave-start + (1 - root.wave-start) * 0.208); height: parent.height * (1 - root.wave-start) * 0.792; fill: #10202F; crest-opacity: 0.10; drift: 21s; animated: root.animated; }
+    WaveLayer { y: parent.height * (root.wave-start + (1 - root.wave-start) * 0.417); height: parent.height * (1 - root.wave-start) * 0.583; fill: #0D1B28; crest-opacity: 0.14; drift: 18s; animated: root.animated; }
+    WaveLayer { y: parent.height * (root.wave-start + (1 - root.wave-start) * 0.625); height: parent.height * (1 - root.wave-start) * 0.375; fill: #0B1722; crest-opacity: 0.18; drift: 15s; animated: root.animated; }
+    WaveLayer { y: parent.height * (root.wave-start + (1 - root.wave-start) * 0.792); height: parent.height * (1 - root.wave-start) * 0.208; fill: #09131D; crest-opacity: 0.22; drift: 14s; animated: root.animated; }
 }
 
 // ---------- عناصر تحكم ----------

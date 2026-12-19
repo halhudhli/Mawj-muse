@@ -347,6 +347,77 @@ fn request_addon_logos(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindo
 /// النصوص تُعرض أولاً، ثم تُطلب الصور (خلفيات Hero ثم بوسترات
 /// الصفوف): كاش قرص فوراً ثم تحديث خلفي، وكل دفعة تعيد بناء
 /// النموذج مرة واحدة.
+
+/// لقطة الرئيسية (كما HomeSnapshot في موج): تُحفظ الصفوف وHero
+/// نصياً وتُعرض عند الإقلاع قبل أي شبكة، ثم تُستبدل بالطازج.
+/// بلا انتهاء صلاحية للعرض؛ الطزاجة من إعادة الجلب الخلفية.
+fn snapshot_path(dir: &PathBuf) -> PathBuf { dir.join("home-snapshot.txt") }
+fn clean_field(t: &str) -> String { t.replace(['\t', '\n', '\r'], " ") }
+fn save_home_snapshot(dir: &PathBuf, store: &Store) {
+    let mut out = String::new();
+    for h in &store.hero {
+        out.push_str(&format!("H\t{}\t{}\t{}\t{}\n", clean_field(&h.id), clean_field(&h.title), clean_field(&h.meta), h.backdrop_url.as_deref().unwrap_or("")));
+    }
+    for row in &store.home_rows {
+        out.push_str(&format!("R\t{}\t{}\n", clean_field(&row.id), clean_field(&row.title)));
+        for it in &row.items {
+            out.push_str(&format!("I\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+                clean_field(&it.id), clean_field(&it.type_), clean_field(&it.title),
+                clean_field(&it.rating), clean_field(&it.year),
+                it.poster_url.as_deref().unwrap_or(""), it.backdrop_url.as_deref().unwrap_or("")));
+        }
+    }
+    let _ = std::fs::write(snapshot_path(dir), out);
+}
+fn load_home_snapshot(dir: &PathBuf, shared: &Shared, weak: &slint::Weak<MainWindow>) -> bool {
+    let Ok(text) = std::fs::read_to_string(snapshot_path(dir)) else { return false };
+    let mut hero: Vec<HeroData> = Vec::new();
+    let mut rows: Vec<HomeRowData> = Vec::new();
+    for line in text.lines() {
+        let f: Vec<&str> = line.split('\t').collect();
+        match f.first().copied() {
+            Some("H") if f.len() >= 5 => hero.push(HeroData {
+                id: f[1].into(), title: f[2].into(), meta: f[3].into(),
+                backdrop_url: if f[4].is_empty() { None } else { Some(f[4].into()) },
+            }),
+            Some("R") if f.len() >= 3 => rows.push(HomeRowData { id: f[1].into(), title: f[2].into(), items: Vec::new() }),
+            Some("I") if f.len() >= 8 => {
+                if let Some(row) = rows.last_mut() {
+                    row.items.push(HomeItemData {
+                        id: f[1].into(), type_: f[2].into(), title: f[3].into(),
+                        rating: f[4].into(), year: f[5].into(),
+                        poster_url: if f[6].is_empty() { None } else { Some(f[6].into()) },
+                        backdrop_url: if f[7].is_empty() { None } else { Some(f[7].into()) },
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    if rows.is_empty() { return false; }
+    let mut requests: Vec<ImageRequest> = hero.iter().filter_map(|h| h.backdrop_url.clone()).map(ImageRequest::backdrop).collect();
+    for row in &rows { for it in &row.items { if let Some(u) = &it.poster_url { requests.push(ImageRequest::poster(u.clone())); } } }
+    {
+        let mut store = shared.lock().unwrap();
+        if !store.home_rows.is_empty() { return false; }
+        for row in &rows { for it in &row.items {
+            store.work_types.insert(it.id.clone(), (it.type_.clone(), it.title.clone()));
+            store.remember_poster(&it.id, it.poster_url.as_ref());
+        } }
+        store.home_rows = rows;
+        store.hero = hero;
+    }
+    let weak2 = weak.clone(); let shared2 = shared.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ui) = weak2.upgrade() {
+            let store = shared2.lock().unwrap();
+            refresh_home_ui(&ui, &store);
+        }
+    });
+    request_images(dir.clone(), shared.clone(), weak.clone(), requests, refresh_home_ui);
+    true
+}
+
 fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
     let started = std::time::Instant::now();
     let addons: Vec<InstalledAddon> = {
@@ -454,12 +525,15 @@ fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) 
     }
     let weak2 = weak.clone();
     let shared2 = shared.clone();
+    let dir_home = dir.clone();
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(ui) = weak2.upgrade() {
             let store = shared2.lock().unwrap();
             refresh_home_ui(&ui, &store);
+            refresh_continue_ui_store(&ui, &dir_home, Some(&store));
         }
     });
+    save_home_snapshot(&dir, &shared.lock().unwrap());
     request_images(dir.clone(), shared.clone(), weak.clone(), requests, refresh_home_ui);
     // بوسترات أعمال المكتبة قد تكون عُرفت الآن من الصفوف:
     // تُحفظ روابطها للإقلاع وتُطلب صورها (كاش أولاً كالعادة).
@@ -2203,13 +2277,29 @@ fn load_progress(dir: &PathBuf) -> Vec<(String, String, String, f64, f64)> {
 }
 
 fn refresh_continue_ui(ui: &MainWindow, dir: &PathBuf) {
+    refresh_continue_ui_store(ui, dir, None)
+}
+
+/// بطاقات المتابعة كانت فارغة في فيديو التجربة: الخلفية لم
+/// تُربط أبداً والعنوان يصل فارغاً من مزامنة الحساب. الآن
+/// العنوان من work_types والخلفية من بوستر العمل المعروف.
+fn refresh_continue_ui_store(ui: &MainWindow, dir: &PathBuf, store: Option<&Store>) {
     let items: Vec<ContinueItem> = load_progress(dir).into_iter()
         .filter(|(_, _, _, pos, dur)| *dur > 0.0 && *pos > 10.0 && *pos < dur * 0.95)
         .take(20)
-        .map(|(_, id, title, pos, dur)| ContinueItem {
-            id: id.into(), title: title.into(), episode_text: "".into(),
-            badge_text: format!("متبقي {} د", ((dur - pos) / 60.0).ceil() as i64).into(),
-            progress: (pos / dur) as f32, backdrop: Default::default(),
+        .map(|(_, id, title, pos, dur)| {
+            let title = if title.is_empty() {
+                store.and_then(|st| st.work_types.get(&id)).map(|(_, t)| t.clone()).unwrap_or_default()
+            } else { title };
+            let backdrop = store
+                .and_then(|st| st.poster_urls.get(&id))
+                .map(|url| store.unwrap().image(&ImageRequest::poster(url.clone())))
+                .unwrap_or_default();
+            ContinueItem {
+                id: id.into(), title: title.into(), episode_text: "".into(),
+                badge_text: format!("متبقي {} د", ((dur - pos) / 60.0).ceil() as i64).into(),
+                progress: (pos / dur) as f32, backdrop,
+            }
         }).collect();
     ui.global::<HomeState>()
         .set_continue_items(ModelRc::new(VecModel::from(items)));
@@ -3134,6 +3224,10 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
         let weak = ui.as_weak();
         std::thread::spawn(move || {
             let started = std::time::Instant::now();
+            // لقطة الرئيسية أولاً: عرض فوري قبل Keystore والشبكة.
+            if load_home_snapshot(&dir, &shared, &weak) {
+                perf_log(&dir, "عرض لقطة الرئيسية من القرص", started);
+            }
             let mut saved = load_saved(&dir);
             perf_log(&dir, "قراءة قائمة الإضافات المحفوظة", started);
             if saved.is_empty() {
