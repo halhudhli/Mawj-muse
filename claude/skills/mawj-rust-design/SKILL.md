@@ -56,8 +56,9 @@ next-episode card. Other screens: copy order and sections from Mawj code
 (skill `mawj-parity`).
 
 ## Icons and sound
-- Gentleface (MIT) line-round icons, animated set moves once on selection
-  (switch «أيقونات متحركة»). Player icons as in Mawj.
+- Gentleface (MIT) animated icons (33) and the six openers: exact list, play windows,
+  where each is used and how to port them → `references/motion-icons-and-openers.md`.
+  Player icons as in Mawj.
 - Sea sound cues (open, back, add, error), CC0 sources listed in Mawj's
   SOUNDS-CREDITS.md, each behind its switch; played through Java SoundPool.
 
