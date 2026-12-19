@@ -1,249 +1,283 @@
-<!DOCTYPE html>
-<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>افتتاحيات موج — الحروف هي الرسم</title>
+<title>موج — افتتاحية الكشّافات</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#05070c;color:#e8e2d4;font-family:system-ui,'Segoe UI',Tahoma,sans-serif}
-header{padding:22px 28px 6px}h1{margin:0;font-size:26px;color:#d6b36a}header p{color:#9aa3b2;margin:6px 0 0;font-size:14px;line-height:1.9;max-width:1100px}
-.stage{margin:14px 28px;border-radius:18px;overflow:hidden;box-shadow:0 30px 80px #000c,0 0 0 1px #d6b36a33;background:#000}
-canvas{display:block;width:100%;aspect-ratio:16/9}
-.bar{display:flex;justify-content:space-between;align-items:center;padding:10px 28px;color:#cfd6e4}
-.bar b{color:#fff;font-size:18px}.bar span{color:#8b94a7;font-size:13px}
-.prog{height:4px;background:#1a2030;margin:0 28px;border-radius:4px;overflow:hidden}.prog i{display:block;height:100%;background:linear-gradient(90deg,#d6b36a,#fff2cf);width:0}
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:10px;padding:16px 28px 8px}
-.card{background:#0d1220;border:1px solid #232c44;border-radius:12px;padding:12px;cursor:pointer;text-align:right;color:#e8e2d4;font:inherit}
-.card:hover{border-color:#d6b36a}.card.on{border-color:#d6b36a;background:#171408}.card b{display:block;font-size:15px}.card span{color:#8b94a7;font-size:12px;line-height:1.7}
-.note{padding:10px 28px 34px;color:#8b94a7;font-size:13px;line-height:2;max-width:1150px}
-</style></head><body>
-<header><h1>افتتاحيات موج — الحروف هي الرسم</h1>
-<p>الثابت الوحيد اسم التطبيق «موج». أما تصميم الحروف وتقسيمها وخطها وترتيبها فيتشكل على رسم كل افتتاحية بحرية كاملة: الحروف م، و، ج تنقسم وتتحرك وتتلون وتصير هي المشهد نفسه — النصب والقمر والكرة والريش والشعلة — ثم تستقر مقروءة. لا اسم ملصق على رسم جاهز، ولا بحر أو شعار مفروض على الكل. تشتغل تلقائياً بالتسلسل، وفي التطبيق تختار افتتاحية أو العشوائي فتأتيك مختلفة عند كل إقلاع.</p></header>
-<div class="stage"><canvas id="cv" width="1280" height="720"></canvas></div>
-<div class="bar"><b id="nm"></b><span id="meta"></span></div>
-<div class="prog"><i id="pg"></i></div>
-<div class="cards" id="cards"></div>
-<div class="note">الدرس من افتتاحيات المنصات في الفيديوهين: كل اسم مصمم ومقسّم حروفاً على رسم افتتاحيته — حرف يصير رمزاً، وحرف يحمل اللون، وترتيب الحروف يتبع المشهد لا العكس — فلا خط ثابت ولا تقسيم ثابت. هنا كل افتتاحية تعيد رسم حروف «موج» من الصفر على مشهدها. معاينة فقط — لم يُجرَّب على الجهاز، ولا كود Rust قبل الاعتماد.</div>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#04070c;color:#e8dcc0;font-family:system-ui,"Segoe UI",Tahoma,sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:18px 14px 30px}
+  .stage{width:min(1180px,100%);aspect-ratio:16/9;background:#000;border-radius:14px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.7),0 0 0 1px rgba(214,179,106,.22);cursor:pointer}
+  canvas{width:100%;height:100%;display:block}
+  .meta{width:min(1180px,100%);display:flex;justify-content:space-between;align-items:baseline;gap:16px;margin-top:16px;flex-wrap:wrap}
+  h1{font-size:22px;font-weight:700;color:#f0e2bd}
+  .sub{color:#9db0c4;font-size:14px;margin-top:4px;line-height:1.7}
+  .bar{width:min(1180px,100%);height:3px;background:rgba(214,179,106,.18);border-radius:99px;margin-top:14px;overflow:hidden}
+  .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#8a6a34,#e9cf8f)}
+  button{background:rgba(214,179,106,.12);color:#ecd9a8;border:1px solid rgba(214,179,106,.45);border-radius:99px;padding:9px 22px;font-size:15px;cursor:pointer;font-family:inherit}
+  button:active{background:rgba(214,179,106,.28)}
+</style>
+</head>
+<body>
+<div class="stage" id="stage" title="اضغط للإعادة"><canvas id="c"></canvas></div>
+<div class="meta">
+  <div>
+    <h1>الكشّافات — MAWJ</h1>
+    <div class="sub">افتتاحية واحدة للتحكيم قبل بقية الافتتاحيات. حروف MAWJ نفسها هي النصب، والكشّافات تمسحها وتلتقي فوقها. تشتغل تلقائياً وتعيد نفسها، واضغط عليها أو على الزر لإعادتها. في التطبيق: اختيار افتتاحية معينة أو عشوائي عند كل إقلاع.</div>
+  </div>
+  <button id="replay">إعادة</button>
+</div>
+<div class="bar"><i id="prog"></i></div>
+
 <script>
-const cv=document.getElementById('cv'),x=cv.getContext('2d'),W=1280,H=720,CX=640,CY=380;
-const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v)),seg=(t,a,b)=>clamp((t-a)/(b-a));
-const ez=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2,eo=t=>1-Math.pow(1-t,3),lerp=(a,b,t)=>a+(b-a)*t;
-let seed=11;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
-const stars=Array.from({length:160},()=>({x:rnd()*W,y:rnd()*H*.8,r:rnd()*1.6+.3,p:rnd()*6.28}));
-function bg(t,top='#0a101d',bot='#04060a',st=1){const g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,top);g.addColorStop(1,bot);x.fillStyle=g;x.fillRect(0,0,W,H);
- if(st)for(const s of stars){x.globalAlpha=.2+.5*Math.abs(Math.sin(t*1.3+s.p));x.fillStyle='#ffeec4';x.beginPath();x.arc(s.x,s.y,s.r,0,7);x.fill()}x.globalAlpha=1}
-function grain(){x.save();x.globalAlpha=.045;for(let i=0;i<340;i++){x.fillStyle=Math.random()>.5?'#fff':'#000';x.fillRect(Math.random()*W,Math.random()*H,1.4,1.4)}x.restore();
- const v=x.createRadialGradient(CX,H/2,H*.42,CX,H/2,H*.95);v.addColorStop(0,'rgba(0,0,0,0)');v.addColorStop(1,'rgba(0,0,0,.55)');x.fillStyle=v;x.fillRect(0,0,W,H)}
-function L(ch,px,py,s,fill,o={}){x.save();x.translate(px,py);x.rotate(o.rot||0);x.transform(1,0,o.skew||0,1,0,0);x.scale(o.sx||1,o.sy||1);
- x.font=`${o.weight||800} ${s}px ${o.font||"system-ui,'Segoe UI',Tahoma,sans-serif"}`;
- x.textAlign='center';x.textBaseline='middle';x.globalAlpha=o.alpha==null?1:o.alpha;
- if(o.depth){for(let i=o.depth;i>0;i--){x.fillStyle=o.depthColor||'#3a2a10';x.fillText(ch,i*1.6,i*2.2)}}
- if(o.glow){x.shadowColor=o.glow;x.shadowBlur=o.blur||36}
- x.fillStyle=fill;x.fillText(ch,0,0);x.shadowBlur=0;
- if(o.stroke){x.strokeStyle=o.stroke;x.lineWidth=o.lw||1.4;x.strokeText(ch,0,0)}
- x.restore()}
-function grad(y0,y1,stops){const g=x.createLinearGradient(0,y0,0,y1);for(const [p,c] of stops)g.addColorStop(p,c);return g}
-const GOLD=()=>grad(CY-170,CY+170,[[0,'#fff6da'],[.4,'#e9cf8f'],[.65,'#c39a4e'],[1,'#8a6526']]);
-function smallName(y,alpha){L('م',CX+185,y,115,GOLD(),{alpha});L('و',CX,y,115,GOLD(),{alpha});L('ج',CX-185,y,115,GOLD(),{alpha})}
-const pts=(()=>{const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
- g.font="800 300px system-ui,'Segoe UI',Tahoma,sans-serif";g.textAlign='center';g.textBaseline='middle';
- g.fillStyle='#fff';g.fillText('موج',CX,CY);const d=g.getImageData(0,0,W,H).data,out=[];
- for(let yy=0;yy<H;yy+=6)for(let xx=0;xx<W;xx+=6)if(d[(yy*W+xx)*4+3]>120)out.push([xx,yy]);return out})();
-const S=[
-{name:'طلوع القمر',dur:5.0,how:'و قمر مضيء، وم وج تلّان مظلمان على الأفق',fn(t){
- bg(t);const p=eo(seg(t,.05,.6)),q=ez(seg(t,.45,.9));
- const halo=x.createRadialGradient(CX,lerp(560,300,p),10,CX,lerp(560,300,p),420);
- halo.addColorStop(0,'rgba(255,220,150,.55)');halo.addColorStop(1,'rgba(255,220,150,0)');x.fillStyle=halo;x.fillRect(0,0,W,H);
- L('م',CX+300,lerp(640,470,p),430,'#0c1424',{sx:1.25,sy:.85,stroke:'rgba(214,179,106,.35)'});
- L('ج',CX-300,lerp(660,490,p),430,'#0a1120',{sx:1.25,sy:.85,stroke:'rgba(214,179,106,.35)'});
- L('و',CX,lerp(580,295,p),470,grad(90,500,[[0,'#fff8e2'],[.55,'#f0d48e'],[1,'#b98a3e']]),{glow:'rgba(255,220,150,.95)',blur:70});
- x.save();x.globalAlpha=.25*q;x.translate(0,1180);x.scale(1,-1);L('و',CX,295,470,'#e9cf8f',{});x.restore();
- smallName(CY+150,q);}},
-{name:'شرائط الضوء',dur:4.4,how:'الحروف أشرطة عمودية ممتدة تنساب كستار ضوء',fn(t){
- bg(t,'#05060c','#020308',0);const p=ez(seg(t,.1,.7)),q=ez(seg(t,.62,.95));
- const cols=['#ff3b30','#ff9500','#ffd60a','#32d74b','#64d2ff','#bf5af2'];
- for(let i=0;i<90;i++){const px=(i/89)*W;x.strokeStyle=cols[i%6]+'55';x.lineWidth=3;
-  x.beginPath();x.moveTo(px+Math.sin(t*8+i)*10*(1-p),-20);x.lineTo(lerp(px,CX+(px-CX)*.3,p),H+20);x.stroke()}
- const sy=lerp(3.4,1,q),sx=lerp(.55,1,q);
- L('م',CX+270,CY,300,grad(60,660,[[0,'#ff9500'],[.5,'#ffd60a'],[1,'#ff3b30']]),{sx,sy,glow:'rgba(255,170,0,.8)',blur:44});
- L('و',CX,CY,300,grad(60,660,[[0,'#64d2ff'],[.5,'#32d74b'],[1,'#0a84ff']]),{sx,sy,glow:'rgba(80,200,255,.8)',blur:44});
- L('ج',CX-270,CY,300,grad(60,660,[[0,'#bf5af2'],[.5,'#ff375f'],[1,'#7d2ae8']]),{sx,sy,glow:'rgba(210,110,255,.8)',blur:44});}},
-{name:'الكشّافات',dur:4.6,how:'الحروف نفسها هي النصب: كتل ذهبية متدرجة الأطوال',fn(t){
- bg(t,'#0a1428','#04060e');const p=eo(seg(t,.08,.55)),q=ez(seg(t,.5,.9));
- const beams=[[120,660],[360,660],[920,660],[1160,660]];
- for(let i=0;i<beams.length;i++){const [bx,by]=beams[i];
-  const sway=Math.sin(t*4.4+i*1.8)*(1-seg(t,.45,.8))*300;
-  const g=x.createLinearGradient(bx,by,CX+sway,190);g.addColorStop(0,'rgba(255,238,196,.4)');g.addColorStop(1,'rgba(255,238,196,0)');
-  x.fillStyle=g;x.beginPath();x.moveTo(bx,by);x.lineTo(CX+sway-58,180);x.lineTo(CX+sway+58,180);x.closePath();x.fill();
-  x.fillStyle='#141c30';x.fillRect(bx-13,by,26,60);x.fillStyle='#f4d98c';x.beginPath();x.arc(bx,by,11,0,7);x.fill()}
- const blocks=[['م',CX+285,300,1.18],['و',CX,400,1.42],['ج',CX-285,335,1.28]];
- for(const [ch,bx,s,sy] of blocks){
-  const baseY=665,topY=baseY-s*sy*.62;
-  x.fillStyle=grad(topY,baseY,[[0,'#2a2113'],[1,'#120d06']]);
-  x.fillRect(bx-118,topY+70,236,baseY-topY-70);
-  x.fillStyle='rgba(244,217,140,.85)';x.fillRect(bx-118,topY+70,236,3);
-  L(ch,bx,lerp(baseY+120,baseY-s*sy*.34,p),s,GOLD(),{sy,sx:.92,depth:16,depthColor:'#4a3512',glow:'rgba(214,179,106,.55)',blur:30,stroke:'rgba(255,240,200,.5)'})}
- const halo=x.createRadialGradient(CX,180,4,CX,180,260);halo.addColorStop(0,`rgba(255,244,210,${.75*q})`);halo.addColorStop(1,'rgba(255,244,210,0)');
- x.fillStyle=halo;x.fillRect(0,0,W,H);}},
-{name:'الزجاج',dur:4.4,how:'كل حرف لوح زجاجي مائل بانكسار لوني خاص',fn(t){
- bg(t,'#0b1220','#04060c');const p=eo(seg(t,.05,.55));
- const panes=[['م',CX+290,-.14,'rgba(150,210,255,'],['و',CX,.05,'rgba(190,235,255,'],['ج',CX-290,.16,'rgba(255,215,170,']];
- for(const [ch,px,rot,col] of panes){
-  const py=lerp(CY+90,CY,p),rr=rot*(1-p*.6);
-  x.save();x.translate(px,py);x.rotate(rr);
-  const g=x.createLinearGradient(-150,-210,150,210);
-  g.addColorStop(0,col+'.34)');g.addColorStop(.5,col+'.08)');g.addColorStop(1,col+'.26)');
-  x.fillStyle=g;x.beginPath();x.roundRect(-148,-215,296,430,22);x.fill();
-  x.strokeStyle='rgba(230,244,255,.65)';x.lineWidth=1.6;x.stroke();x.restore();
-  L(ch,px+5,py,330,'rgba(255,80,120,.55)',{rot:rr,sx:.94});
-  L(ch,px-5,py,330,'rgba(80,200,255,.55)',{rot:rr,sx:.94});
-  L(ch,px,py,330,grad(CY-180,CY+180,[[0,'#ffffff'],[.6,'#cfe6ff'],[1,'#8fb8dd']]),{rot:rr,sx:.94,glow:'rgba(190,225,255,.7)',blur:34})}
- const sh=seg(t,.4,.95);x.save();x.globalAlpha=.16;
- const sg=x.createLinearGradient(W*(sh*1.5-.5),0,W*(sh*1.5-.2),H);
- sg.addColorStop(0,'rgba(255,255,255,0)');sg.addColorStop(.5,'#fff');sg.addColorStop(1,'rgba(255,255,255,0)');
- x.fillStyle=sg;x.fillRect(0,0,W,H);x.restore();}},
-{name:'قوس الضوء',dur:5.2,how:'الحروف على قوس: و في القمة وم وج عند الطرفين',fn(t){
- bg(t,'#0a1326','#04060e');const p=ez(seg(t,.1,.7)),q=ez(seg(t,.5,.92));
- x.save();x.lineCap='round';
- for(let i=0;i<3;i++){x.strokeStyle=`rgba(255,${228-i*20},${165-i*28},${.95-i*.3})`;x.lineWidth=5-i*1.3;
-  x.shadowColor='rgba(255,214,130,.95)';x.shadowBlur=18;
-  x.beginPath();x.ellipse(CX,470,470,300-i*10,0,Math.PI,Math.PI+Math.PI*p);x.stroke()}x.restore();
- for(let i=0;i<30;i++){const a=Math.PI+Math.PI*(i/29);if(i/29>p)break;
-  x.fillStyle='#fff2cf';x.beginPath();x.arc(CX+Math.cos(a)*470,470+Math.sin(a)*300,2.6+1.7*Math.sin(t*10+i),0,7);x.fill()}
- L('م',CX+400,lerp(560,455,q),240,GOLD(),{rot:.22*(1-q),alpha:q,glow:'rgba(214,179,106,.8)'});
- L('و',CX,lerp(300,215,q),300,GOLD(),{alpha:q,glow:'rgba(255,224,150,.95)',blur:52});
- L('ج',CX-400,lerp(560,455,q),240,GOLD(),{rot:-.22*(1-q),alpha:q,glow:'rgba(214,179,106,.8)'});}},
-{name:'قمر البحر',dur:5.4,how:'ج قارب، وم شراع، وو قمر فوقهما',fn(t){
- bg(t,'#081426','#03060e');const p=eo(seg(t,.05,.6)),q=ez(seg(t,.5,.92));
- x.save();x.globalAlpha=p;const g=x.createRadialGradient(CX-60,180,16,CX,235,240);
- g.addColorStop(0,'#fff3cf');g.addColorStop(.6,'#e3bd6d');g.addColorStop(1,'#9a7128');
- x.fillStyle=g;x.shadowColor='rgba(227,189,109,.85)';x.shadowBlur=54;
- x.beginPath();x.arc(CX,235,155,0,7);x.fill();x.shadowBlur=0;
- x.globalCompositeOperation='destination-out';x.beginPath();x.arc(CX+74,192,134,0,7);x.fill();x.restore();
- L('م',CX+120,lerp(560,430,p),300,grad(300,560,[[0,'#fdf6e3'],[1,'#c9a86a']]),{sx:.8,sy:1.15,rot:.1,alpha:p});
- L('ج',CX-40,lerp(720,585,p),520,grad(460,700,[[0,'#7a4a22'],[.6,'#4a2c12'],[1,'#241204']]),{sx:1.5,sy:.62,alpha:p,stroke:'rgba(244,217,140,.45)'});
- for(let i=0;i<5;i++){x.strokeStyle=`rgba(90,190,205,${.5-i*.08})`;x.lineWidth=3;x.lineCap='round';
-  x.beginPath();for(let px=140;px<=1140;px+=14){const yy=668+i*13+Math.sin(px/90+t*3+i)*5;px===140?x.moveTo(px,yy):x.lineTo(px,yy)}x.stroke()}
- smallName(150,q);}},
-{name:'نجوم القمة',dur:4.8,how:'م قمة جبل، وو وج سفوح، والنجوم تاج فوقها',fn(t){
- bg(t,'#0a1730','#04060e');const p=eo(seg(t,.05,.6)),q=ez(seg(t,.45,.9));
- L('و',CX+330,lerp(700,520,p),420,grad(320,700,[[0,'#5a6f8f'],[.5,'#2c3a52'],[1,'#101827']]),{sx:1.2,sy:.9});
- L('ج',CX-330,lerp(700,520,p),420,grad(320,700,[[0,'#546a8a'],[.5,'#28364e'],[1,'#0e1624']]),{sx:1.2,sy:.9});
- L('م',CX,lerp(720,430,p),560,grad(150,700,[[0,'#ffffff'],[.22,'#aebfd6'],[.55,'#3a4c68'],[1,'#131d2e']]),{sx:.95,sy:1.25,stroke:'rgba(255,255,255,.35)'});
- for(let i=0;i<22;i++){const a=Math.PI*(i/21),pp=ez(seg(t,.1+i*.02,.8));
-  const tx=CX+Math.cos(Math.PI-a)*430,ty=330-Math.sin(a)*190;
-  const sx2=lerp(CX+Math.cos(i*2.4)*580,tx,pp),sy2=lerp(50+((i*97)%240),ty,pp);
-  x.save();x.translate(sx2,sy2);x.rotate(t*1.6+i);x.fillStyle='#f4d98c';x.shadowColor='rgba(244,217,140,.95)';x.shadowBlur=15;
-  x.beginPath();for(let k=0;k<10;k++){const r=k%2?4.6:11.5,aa=k*Math.PI/5-Math.PI/2;k?x.lineTo(Math.cos(aa)*r,Math.sin(aa)*r):x.moveTo(Math.cos(aa)*r,Math.sin(aa)*r)}x.closePath();x.fill();x.restore()}
- smallName(640,q);}},
-{name:'الكرة الدوّارة',dur:5.0,how:'و هي الكرة نفسها بخطوط طولها، وم وج في مدارها',fn(t){
- bg(t,'#060b18','#03040a');const p=eo(seg(t,.05,.55)),R=235*p;
- x.save();x.beginPath();x.arc(CX,CY-20,R,0,7);x.clip();
- const g=x.createRadialGradient(CX-90,CY-130,30,CX,CY-20,R);
- g.addColorStop(0,'#7fd4e8');g.addColorStop(.5,'#1d6f9e');g.addColorStop(1,'#0a2c52');
- x.fillStyle=g;x.fillRect(CX-R,CY-20-R,R*2,R*2);
- x.strokeStyle='rgba(200,240,255,.55)';x.lineWidth=1.7;
- for(let i=0;i<8;i++){const ph=t*1.2+i*Math.PI/8;x.beginPath();x.ellipse(CX,CY-20,Math.abs(Math.cos(ph))*R,R,0,0,7);x.stroke()}
- for(let i=-2;i<=2;i++){x.beginPath();x.ellipse(CX,CY-20+i*R*.36,R*Math.cos(i*.36),R*.15,0,0,7);x.stroke()}
- for(let i=0;i<46;i++){x.fillStyle='rgba(255,224,150,.9)';x.beginPath();
-  x.arc(CX+Math.sin(i*12.9+t*.7)*R*.82,CY-20+Math.cos(i*7.3)*R*.7,1.8,0,7);x.fill()}
- x.restore();
- L('و',CX,CY-20,560,'rgba(255,255,255,.16)',{stroke:'rgba(255,240,200,.75)',lw:2.4});
- const ring=ez(seg(t,.45,.88));x.save();x.strokeStyle='rgba(255,226,160,.95)';x.lineWidth=4;x.lineCap='round';
- x.shadowColor='rgba(255,214,130,.95)';x.shadowBlur=18;
- x.beginPath();x.ellipse(CX,CY-20,R*1.34,R*.36,-.16,Math.PI*1.05,Math.PI*1.05+Math.PI*1.9*ring);x.stroke();x.restore();
- const orb=seg(t,.2,.95)*Math.PI*2;
- L('م',CX+Math.cos(orb)*470,CY-20+Math.sin(orb)*120,150,GOLD(),{glow:'rgba(214,179,106,.85)'});
- L('ج',CX+Math.cos(orb+Math.PI)*470,CY-20+Math.sin(orb+Math.PI)*120,150,GOLD(),{glow:'rgba(214,179,106,.85)'});}},
-{name:'الريش المتفتح',dur:4.6,how:'كل حرف ريشة ملوّنة تتفتح مروحة',fn(t){
- bg(t,'#0a0a14','#040408',0);const p=ez(seg(t,.08,.72)),q=ez(seg(t,.68,.96));
- const feathers=[['م','#7c4dff','#00b0ff',.62],['و','#00e5a0','#ffd54f',0],['ج','#ff7043','#ec407a',-.62]];
- for(const [ch,c1,c2,ang] of feathers){
-  const a=lerp(0,ang,p);
-  L(ch,CX+Math.sin(a)*330,CY+120-Math.cos(a)*215,430,grad(CY-330,CY+160,[[0,c2],[.55,c1],[1,c1]]),
-   {rot:a,sx:.72,sy:1.28,glow:c1,blur:38,stroke:'rgba(255,255,255,.5)'});
-  x.fillStyle='rgba(255,255,255,.95)';x.beginPath();
-  x.arc(CX+Math.sin(a)*470,CY+120-Math.cos(a)*330,11*p,0,7);x.fill()}
- smallName(645,q);}},
-{name:'البوسترات',dur:4.6,how:'الحروف ضخمة تملأ الشاشة ومحشوة بوسترات تنقلب',fn(t){
- bg(t,'#0a0d16','#030408',0);const p=seg(t,.05,.7),q=ez(seg(t,.7,.96));
- const cols=['#274690','#7a2e4d','#1f6f5b','#8a6526','#3d348b','#935116','#14586e','#6d214f','#20504a','#5b2a86'];
- const off=document.createElement('canvas');off.width=W;off.height=H;const og=off.getContext('2d');
- og.font="900 430px system-ui,'Segoe UI',Tahoma,sans-serif";og.textAlign='center';og.textBaseline='middle';
- og.fillStyle='#fff';og.fillText('موج',CX,CY);
- og.globalCompositeOperation='source-atop';
- const tile=62,flip=Math.floor(t*16);
- for(let yy=40;yy<H-40;yy+=tile)for(let xx=90;xx<W-90;xx+=tile){
-  const idx=Math.abs(((xx*7+yy*13)>>3)+flip)%cols.length;
-  og.globalAlpha=clamp(p*1.7-((xx-90)/(W-180))*.7);
-  og.fillStyle=cols[idx];og.fillRect(xx+3,yy+3,tile-6,tile-6);
-  og.fillStyle='rgba(255,255,255,.16)';og.fillRect(xx+3,yy+3,tile-6,16)}
- x.save();x.globalAlpha=1-q;x.drawImage(off,0,0);x.restore();
- L('م',CX+330,CY,330,GOLD(),{alpha:q,depth:12,depthColor:'#4a3512',glow:'rgba(214,179,106,.7)'});
- L('و',CX,CY,330,GOLD(),{alpha:q,depth:12,depthColor:'#4a3512',glow:'rgba(214,179,106,.7)'});
- L('ج',CX-330,CY,330,GOLD(),{alpha:q,depth:12,depthColor:'#4a3512',glow:'rgba(214,179,106,.7)'});}},
-{name:'نقطة الضوء',dur:4.4,how:'الحروف درجات، وكرة النور تقفز عليها فتنضغط',fn(t){
- bg(t);const stops=[['م',CX+320],['و',CX],['ج',CX-320]];
- const hop=seg(t,.08,.74),idx=Math.min(2,Math.floor(hop*3)),fr=hop*3-idx;
- const bx=lerp(stops[idx][1],stops[Math.min(2,idx+1)][1],ez(fr));
- const by=250-Math.sin(fr*Math.PI)*150*(idx<2?1:0);
- stops.forEach(([ch,px],i)=>{
-  const squash=(i===idx&&fr<.25)?1-fr*1.1:1;
-  const lit=seg(t,.1+i*.22,.4+i*.22);
-  L(ch,px,CY+80,340,lit>.5?GOLD():'#2a3648',{sy:squash,sx:Math.min(1.18,2-squash),glow:lit>.5?'rgba(214,179,106,.85)':null,blur:36})});
- const g=x.createRadialGradient(bx,by,2,bx,by,100);
- g.addColorStop(0,'rgba(255,246,218,1)');g.addColorStop(.25,'rgba(255,214,130,.9)');g.addColorStop(1,'rgba(255,214,130,0)');
- x.fillStyle=g;x.beginPath();x.arc(bx,by,100,0,7);x.fill();
- x.fillStyle='#fff6da';x.beginPath();x.arc(bx,by,19,0,7);x.fill();}},
-{name:'الشعلة الذهبية',dur:5.0,how:'ج كأس، وو لهب، وم دخان يتصاعد',fn(t){
- bg(t,'#0d0a08','#040303',0);const p=eo(seg(t,.08,.55)),q=ez(seg(t,.5,.92));
- L('م',CX+250,lerp(430,300,p),300,'rgba(190,180,170,.5)',{sx:1.1,sy:1.3,rot:.12,alpha:.75*p});
- for(let i=0;i<3;i++){const fh=(330-i*80)*p*(1+.07*Math.sin(t*11+i*2)),fw=105-i*26;
-  const g=x.createLinearGradient(0,520,0,520-fh);
-  g.addColorStop(0,['rgba(255,110,30,.96)','rgba(255,175,55,.96)','rgba(255,242,205,.98)'][i]);
-  g.addColorStop(1,'rgba(255,150,50,0)');x.fillStyle=g;x.beginPath();
-  x.moveTo(CX-fw,520);x.quadraticCurveTo(CX-fw*.72,520-fh*.55,CX+Math.sin(t*7+i)*16,520-fh);
-  x.quadraticCurveTo(CX+fw*.72,520-fh*.55,CX+fw,520);x.closePath();x.fill()}
- L('و',CX,400,300,grad(250,540,[[0,'#fff6da'],[.55,'#ffb347'],[1,'#e85d04']]),{alpha:.92*p,glow:'rgba(255,170,60,.95)',blur:52});
- L('ج',CX-60,585,430,grad(440,700,[[0,'#f4d98c'],[.6,'#a87c2e'],[1,'#5e4212']]),{sx:1.35,sy:.8,alpha:p,depth:10,depthColor:'#33230a'});
- for(let i=0;i<40;i++){const ph=((t*.5+i/40)%1);
-  x.fillStyle=`rgba(255,205,120,${.9*(1-ph)})`;x.beginPath();
-  x.arc(CX+Math.sin(i*7+ph*9)*70,520-ph*400,2.6*(1-ph)+.6,0,7);x.fill()}
- L('م',CX+330,180,110,GOLD(),{alpha:q});L('ج',CX-330,180,110,GOLD(),{alpha:q});}},
-{name:'شعار الغيوم',dur:5.2,how:'الحروف نفسها درع، والغيوم تنقشع عنها',fn(t){
- bg(t,'#101c30','#05080f');const p=ez(seg(t,.12,.8));
- L('م',CX+300,CY-40,360,grad(CY-260,CY+200,[[0,'#f7e3ac'],[.55,'#c39a4e'],[1,'#7a5a1e']]),{depth:18,depthColor:'#3d2c0d',glow:'rgba(214,179,106,.6)'});
- L('و',CX,CY-95,400,grad(CY-320,CY+160,[[0,'#fff6da'],[.55,'#e9cf8f'],[1,'#8a6526']]),{depth:20,depthColor:'#3d2c0d',glow:'rgba(255,224,150,.85)',blur:44});
- L('ج',CX-300,CY-40,360,grad(CY-260,CY+200,[[0,'#f7e3ac'],[.55,'#c39a4e'],[1,'#7a5a1e']]),{depth:18,depthColor:'#3d2c0d',glow:'rgba(214,179,106,.6)'});
- x.save();x.strokeStyle='rgba(244,217,140,.85)';x.lineWidth=4;x.lineCap='round';
- x.beginPath();x.moveTo(CX-470,CY+185);x.quadraticCurveTo(CX,CY+285,CX+470,CY+185);x.stroke();x.restore();
- for(let i=0;i<52;i++){const side=i%2?1:-1;
-  const bx=CX+side*(90+((i*53)%460)),by=70+((i*89)%580);
-  const cx2=bx+side*p*600,cy2=by+Math.sin(i*3+t)*14,r=56+((i*37)%76);
-  const g=x.createRadialGradient(cx2,cy2,4,cx2,cy2,r);
-  g.addColorStop(0,'rgba(230,238,250,.55)');g.addColorStop(1,'rgba(230,238,250,0)');
-  x.fillStyle=g;x.beginPath();x.arc(cx2,cy2,r,0,7);x.fill()}}},
-{name:'جسيمات الذهب',dur:4.8,how:'جسيمات تتجمع في حروف ضخمة ثم تستقر ذهباً',fn(t){
- bg(t,'#070a12','#020308',0);const p=ez(seg(t,.06,.78));
- for(let i=0;i<pts.length;i+=2){const tx=pts[i][0],ty=pts[i][1];
-  const a=i*2.39996,rad=460+((i*31)%280);
-  const sx2=CX+Math.cos(a)*rad,sy2=CY+Math.sin(a)*rad*.62;
-  const px=lerp(sx2,tx,p)+Math.sin(t*6+i)*9*(1-p),py=lerp(sy2,ty,p)+Math.cos(t*5+i)*9*(1-p);
-  x.fillStyle=`rgba(244,217,140,${.3+.7*p})`;x.beginPath();x.arc(px,py,2,0,7);x.fill()}
- const q=seg(t,.78,.97);
- L('م',CX+330,CY,300,GOLD(),{alpha:q,glow:'rgba(214,179,106,.8)'});
- L('و',CX,CY,300,GOLD(),{alpha:q,glow:'rgba(214,179,106,.8)'});
- L('ج',CX-330,CY,300,GOLD(),{alpha:q,glow:'rgba(214,179,106,.8)'});}},
-];
-const cardsEl=document.getElementById('cards'),nm=document.getElementById('nm'),meta=document.getElementById('meta'),pg=document.getElementById('pg');
-let cur=0,start=performance.now();
-S.forEach((s,i)=>{const b=document.createElement('button');b.className='card';
- b.innerHTML=`<b>${i+1}. ${s.name}</b><span>${s.dur.toFixed(1)}ث — ${s.how}</span>`;
- b.onclick=()=>{cur=i;start=performance.now()};cardsEl.appendChild(b)});
-function frame(now){let t=(now-start)/1000/S[cur].dur;
- if(t>=1){cur=(cur+1)%S.length;start=now;t=0}
- const sc=S[cur];sc.fn(clamp(t));grain();
- nm.textContent=`${cur+1}. ${sc.name}`;meta.textContent=`${sc.dur.toFixed(1)} ثانية — ${sc.how}`;
- pg.style.width=(t*100)+'%';
- [...cardsEl.children].forEach((c,i)=>c.classList.toggle('on',i===cur));
- requestAnimationFrame(frame)}
+"use strict";
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+const stage=document.getElementById('stage'),prog=document.getElementById('prog');
+let W=1280,H=720,DPR=1;
+function resize(){
+  const r=stage.getBoundingClientRect();
+  DPR=Math.min(devicePixelRatio||1,2);
+  W=Math.max(320,r.width);H=W*9/16;
+  cv.width=W*DPR;cv.height=H*DPR;
+}
+addEventListener('resize',resize);resize();
+
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
+const easeOut=t=>1-Math.pow(1-clamp(t,0,1),3);
+const seg=(t,a,b)=>smooth((t-a)/(b-a));
+let seed=7;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
+
+const stars=[];for(let i=0;i<260;i++)stars.push({x:rnd(),y:rnd()*0.72,r:rnd()*1.4+0.3,p:rnd()*6.28,s:0.4+rnd()*1.4});
+const dust=[];for(let i=0;i<220;i++)dust.push({x:rnd(),y:rnd(),r:rnd()*1.8+0.4,v:0.004+rnd()*0.012,p:rnd()*6.28});
+
+const cloud=document.createElement('canvas');cloud.width=480;cloud.height=200;
+{const g=cloud.getContext('2d');
+ for(let i=0;i<46;i++){const x=60+rnd()*360,y=70+rnd()*60,r=34+rnd()*72;
+  const gr=g.createRadialGradient(x,y,0,x,y,r);
+  gr.addColorStop(0,'rgba(190,205,230,0.16)');gr.addColorStop(1,'rgba(190,205,230,0)');
+  g.fillStyle=gr;g.beginPath();g.arc(x,y,r,0,6.29);g.fill();}}
+const grain=document.createElement('canvas');grain.width=grain.height=160;
+{const g=grain.getContext('2d'),im=g.createImageData(160,160);
+ for(let i=0;i<im.data.length;i+=4){const v=Math.random()*255|0;im.data[i]=im.data[i+1]=im.data[i+2]=v;im.data[i+3]=255;}
+ g.putImageData(im,0,0);}
+
+/* MAWJ as architecture: each letter a deco monument block.
+   Unit space: letter height 210, baseline y=210. */
+function letterPath(g,kind,x,y,s){
+  const P=(px,py)=>[x+px*s,y+py*s];
+  g.beginPath();
+  const poly=pts=>{pts.forEach((p,i)=>{const q=P(p[0],p[1]);i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1])});g.closePath()};
+  if(kind==='M')poly([[0,210],[0,0],[34,0],[75,96],[116,0],[150,0],[150,210],[114,210],[114,74],[75,158],[36,74],[36,210]]);
+  else if(kind==='A'){
+    poly([[0,210],[58,0],[92,0],[150,210],[110,210],[99,158],[51,158],[40,210]]);
+    const a=P(75,64),b=P(89,122),c=P(61,122);
+    g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.lineTo(c[0],c[1]);g.closePath();
+  }
+  else if(kind==='W')poly([[0,0],[36,0],[54,138],[75,34],[96,138],[114,0],[150,0],[124,210],[94,210],[75,116],[56,210],[26,210]]);
+  else if(kind==='J'){
+    const a=P(48,0),b=P(150,0),c=P(150,36),d=P(112,36),e=P(112,142);
+    g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.lineTo(c[0],c[1]);g.lineTo(d[0],d[1]);g.lineTo(e[0],e[1]);
+    g.arc(x+62*s,y+142*s,50*s,0,Math.PI,false);
+    g.lineTo(x+12*s,y+104*s);g.lineTo(x+50*s,y+104*s);
+    g.arc(x+62*s,y+142*s,12*s,Math.PI,0,true);
+    g.lineTo(x+74*s,y+36*s);g.lineTo(x+48*s,y+36*s);g.closePath();
+  }
+}
+const LETTERS=['M','A','W','J'];
+const LW=150,GAP=26,TOTAL=LW*4+GAP*3;
+
+function drawMonument(t,lit,gild){
+  const s=(W*0.62)/TOTAL;
+  const wordW=TOTAL*s, x0=(W-wordW)/2;
+  const baseY=H*0.74, topY=baseY-210*s;
+  const depth=15*s;
+
+  let gr=ctx.createRadialGradient(W/2,baseY+34*s,10,W/2,baseY+34*s,wordW*0.72);
+  gr.addColorStop(0,'rgba(0,0,0,0.62)');gr.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=gr;ctx.fillRect(0,baseY-10,W,H-baseY+10);
+
+  // tiered plinth the letters stand on
+  for(let i=0;i<3;i++){
+    const w=wordW+(i*2+1)*46*s, h=15*s, y=baseY+i*15*s;
+    const px=(W-w)/2;
+    const g2=ctx.createLinearGradient(0,y,0,y+h);
+    const k=0.55+lit*0.45;
+    g2.addColorStop(0,`rgb(${122*k|0},${96*k|0},${54*k|0})`);
+    g2.addColorStop(0.12,`rgb(${196*k|0},${158*k|0},${92*k|0})`);
+    g2.addColorStop(1,`rgb(${62*k|0},${46*k|0},${26*k|0})`);
+    ctx.fillStyle=g2;ctx.fillRect(px,y,w,h);
+    ctx.fillStyle=`rgba(255,232,170,${0.5*lit})`;ctx.fillRect(px,y,w,Math.max(1,1.6*s));
+  }
+
+  LETTERS.forEach((kind,i)=>{
+    const lx=x0+i*(LW+GAP)*s;
+    for(let d=6;d>=1;d--){
+      letterPath(ctx,kind,lx+depth*d/6,topY+depth*0.62*d/6,s);
+      const k=0.30+lit*0.30;
+      ctx.fillStyle=`rgb(${96*k+18|0},${72*k+12|0},${38*k+6|0})`;
+      ctx.fill('evenodd');
+    }
+    letterPath(ctx,kind,lx,topY,s);
+    const fg=ctx.createLinearGradient(0,topY,0,baseY);
+    const hi=0.34+lit*0.66;
+    fg.addColorStop(0,`rgb(${246*hi|0},${222*hi|0},${160*hi|0})`);
+    fg.addColorStop(0.35,`rgb(${214*hi|0},${179*hi|0},${106*hi|0})`);
+    fg.addColorStop(0.72,`rgb(${150*hi|0},${116*hi|0},${62*hi|0})`);
+    fg.addColorStop(1,`rgb(${104*hi|0},${78*hi|0},${40*hi|0})`);
+    ctx.fillStyle=fg;ctx.fill('evenodd');
+
+    ctx.save();letterPath(ctx,kind,lx,topY,s);ctx.clip('evenodd');
+    ctx.strokeStyle=`rgba(70,48,18,${0.20+lit*0.16})`;ctx.lineWidth=Math.max(1,s*1.1);
+    for(let yy=topY+26*s;yy<baseY-8*s;yy+=26*s){ctx.beginPath();ctx.moveTo(lx-4,yy);ctx.lineTo(lx+LW*s+4,yy);ctx.stroke();}
+    const vg=ctx.createLinearGradient(lx,0,lx+LW*s,0);
+    vg.addColorStop(0,`rgba(255,246,214,${0.20*lit})`);vg.addColorStop(0.5,'rgba(255,246,214,0)');
+    vg.addColorStop(1,'rgba(20,12,2,0.34)');
+    ctx.fillStyle=vg;ctx.fillRect(lx,topY,LW*s,210*s);
+    if(gild>0&&gild<1){
+      const bx=x0-120*s+gild*(wordW+240*s);
+      const bg=ctx.createLinearGradient(bx-90*s,0,bx+90*s,0);
+      bg.addColorStop(0,'rgba(255,240,190,0)');
+      bg.addColorStop(0.5,'rgba(255,240,190,0.55)');
+      bg.addColorStop(1,'rgba(255,240,190,0)');
+      ctx.globalCompositeOperation='lighter';ctx.fillStyle=bg;
+      ctx.fillRect(lx,topY,LW*s,210*s);ctx.globalCompositeOperation='source-over';
+    }
+    ctx.restore();
+
+    letterPath(ctx,kind,lx,topY,s);
+    ctx.strokeStyle=`rgba(255,238,190,${0.25+lit*0.55})`;
+    ctx.lineWidth=Math.max(1,s*1.6);ctx.stroke();
+  });
+  return {x0,wordW,baseY,topY,s};
+}
+
+function beam(x,y,tx,ty,width,alpha){
+  const dx=tx-x,dy=ty-y,len=Math.hypot(dx,dy),nx=-dy/len,ny=dx/len;
+  for(const [wMul,aMul] of [[2.6,0.10],[1.5,0.16],[0.7,0.22]]){
+    const w=width*wMul;
+    const g=ctx.createLinearGradient(x,y,tx,ty);
+    g.addColorStop(0,`rgba(255,244,205,${alpha*aMul*2.2})`);
+    g.addColorStop(0.55,`rgba(240,226,180,${alpha*aMul})`);
+    g.addColorStop(1,'rgba(240,226,180,0)');
+    ctx.fillStyle=g;ctx.beginPath();
+    ctx.moveTo(x,y);ctx.lineTo(tx+nx*w,ty+ny*w);ctx.lineTo(tx-nx*w,ty-ny*w);ctx.closePath();ctx.fill();
+  }
+  const lg=ctx.createRadialGradient(x,y,0,x,y,width*1.5);
+  lg.addColorStop(0,`rgba(255,250,225,${alpha})`);lg.addColorStop(0.25,`rgba(255,236,180,${alpha*0.5})`);lg.addColorStop(1,'rgba(255,236,180,0)');
+  ctx.fillStyle=lg;ctx.beginPath();ctx.arc(x,y,width*1.5,0,6.29);ctx.fill();
+}
+function tower(x,baseY,h){
+  ctx.fillStyle='#05080e';
+  ctx.beginPath();
+  ctx.moveTo(x-26,baseY);ctx.lineTo(x-13,baseY-h);ctx.lineTo(x+13,baseY-h);ctx.lineTo(x+26,baseY);ctx.closePath();ctx.fill();
+  ctx.fillRect(x-20,baseY-h-12,40,14);
+  ctx.strokeStyle='rgba(150,175,210,0.20)';ctx.lineWidth=1.4;
+  for(let i=1;i<4;i++){const y1=baseY-h*i/4,y2=baseY-h*(i-1)/4,w1=26-13*i/4,w2=26-13*(i-1)/4;
+    ctx.beginPath();ctx.moveTo(x-w1,y1);ctx.lineTo(x+w2,y2);ctx.moveTo(x+w1,y1);ctx.lineTo(x-w2,y2);ctx.stroke();}
+  ctx.fillStyle='rgba(255,240,200,0.9)';
+  ctx.beginPath();ctx.arc(x,baseY-h-5,4.5,0,6.29);ctx.fill();
+}
+
+const DUR=6.4;
+let start=performance.now();
+function restart(){start=performance.now()}
+stage.addEventListener('click',restart);
+document.getElementById('replay').addEventListener('click',restart);
+
+function frame(now){
+  let t=((now-start)/1000)%DUR;
+  prog.style.width=(t/DUR*100)+'%';
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+
+  const fadeIn=seg(t,0,0.7), fadeOut=1-seg(t,5.7,6.4);
+  const lit=seg(t,0.9,3.0);
+  const gild=clamp((t-3.1)/1.1,0,1);
+  const converge=seg(t,2.6,3.8);
+
+  const cam=1+0.075*easeOut(t/5.6);
+  ctx.save();
+  ctx.translate(W/2,H*0.56);ctx.scale(cam,cam);ctx.translate(-W/2,-H*0.56+6*easeOut(t/5.6));
+
+  const sky=ctx.createLinearGradient(0,0,0,H);
+  sky.addColorStop(0,'#060b18');sky.addColorStop(0.55,'#0b1626');sky.addColorStop(0.8,'#12203a');sky.addColorStop(1,'#070d14');
+  ctx.fillStyle=sky;ctx.fillRect(-60,-60,W+120,H+120);
+  const hz=ctx.createRadialGradient(W/2,H*0.72,10,W/2,H*0.72,W*0.55);
+  hz.addColorStop(0,`rgba(232,196,120,${0.20*lit+0.05})`);hz.addColorStop(1,'rgba(232,196,120,0)');
+  ctx.fillStyle=hz;ctx.fillRect(0,0,W,H);
+  for(const st of stars){
+    const a=(0.25+0.75*Math.abs(Math.sin(t*st.s+st.p)))*(1-0.55*lit);
+    ctx.fillStyle=`rgba(225,235,255,${a*0.85})`;
+    ctx.beginPath();ctx.arc(st.x*W,st.y*H,st.r,0,6.29);ctx.fill();
+  }
+  ctx.globalAlpha=0.85;
+  for(let i=0;i<5;i++){
+    const cw=W*0.62,ch=cw*200/480;
+    const cx=((i*0.37+t*0.006*(1+i*0.35))%1.5-0.25)*W;
+    ctx.drawImage(cloud,cx,H*(0.04+i*0.11),cw,ch);
+  }
+  ctx.globalAlpha=1;
+
+  const gd=ctx.createLinearGradient(0,H*0.74,0,H);
+  gd.addColorStop(0,'#0a1220');gd.addColorStop(1,'#03060a');
+  ctx.fillStyle=gd;ctx.fillRect(-60,H*0.74,W+120,H*0.26+60);
+
+  const geo=drawMonument(t,lit,gild);
+  const meetX=W/2,meetY=geo.topY-H*0.16;
+  if(converge>0){
+    const r=H*0.075*converge;
+    const sg=ctx.createRadialGradient(meetX,meetY,0,meetX,meetY,r*4.2);
+    sg.addColorStop(0,`rgba(255,246,214,${0.95*converge})`);
+    sg.addColorStop(0.22,`rgba(240,205,130,${0.55*converge})`);
+    sg.addColorStop(1,'rgba(240,205,130,0)');
+    ctx.globalCompositeOperation='lighter';ctx.fillStyle=sg;
+    ctx.beginPath();ctx.arc(meetX,meetY,r*4.2,0,6.29);ctx.fill();
+    ctx.fillStyle=`rgba(255,238,196,${converge})`;
+    ctx.beginPath();ctx.arc(meetX,meetY,r,0,6.29);ctx.fill();
+    ctx.globalCompositeOperation='source-over';
+  }
+
+  const lamps=[
+    {x:W*0.055,y:H*0.80,h:H*0.30,ph:0.0,amp:0.34},
+    {x:W*0.205,y:H*0.815,h:H*0.215,ph:1.7,amp:0.26},
+    {x:W*0.795,y:H*0.815,h:H*0.215,ph:3.4,amp:0.26},
+    {x:W*0.945,y:H*0.80,h:H*0.30,ph:5.1,amp:0.34},
+  ];
+  ctx.globalCompositeOperation='lighter';
+  lamps.forEach((L,i)=>{
+    const lampY=L.y-L.h-5;
+    const sweepX=W/2+Math.sin(t*0.85+L.ph)*W*L.amp;
+    const sweepY=H*0.16+Math.cos(t*0.63+L.ph)*H*0.10;
+    const tx=lerp(sweepX,meetX,converge),ty=lerp(sweepY,meetY,converge);
+    const ignite=seg(t,0.25+i*0.22,0.9+i*0.22);
+    beam(L.x,lampY,tx,ty,H*0.055,ignite*(0.75+0.25*Math.sin(t*2.1+L.ph)));
+  });
+  for(const d of dust){
+    const yy=((d.y-t*d.v)%1+1)%1;
+    const a=0.10+0.5*converge*Math.max(0,1-Math.abs(d.x-0.5)*2.4);
+    ctx.fillStyle=`rgba(255,240,200,${a*0.5})`;
+    ctx.beginPath();ctx.arc(d.x*W+Math.sin(t+d.p)*8,yy*H,d.r,0,6.29);ctx.fill();
+  }
+  ctx.globalCompositeOperation='source-over';
+  lamps.forEach(L=>tower(L.x,L.y,L.h));
+
+  ctx.restore();
+
+  const vg=ctx.createRadialGradient(W/2,H/2,H*0.42,W/2,H/2,H*0.95);
+  vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,0.52)');
+  ctx.fillStyle=vg;ctx.fillRect(0,0,W,H);
+  ctx.globalAlpha=0.05;
+  const pat=ctx.createPattern(grain,'repeat');
+  ctx.save();ctx.translate((Math.random()*160)|0,(Math.random()*160)|0);
+  ctx.fillStyle=pat;ctx.fillRect(-160,-160,W+320,H+320);ctx.restore();
+  ctx.globalAlpha=1;
+  const black=1-Math.min(fadeIn,fadeOut);
+  if(black>0){ctx.fillStyle=`rgba(0,0,0,${black})`;ctx.fillRect(0,0,W,H);}
+
+  requestAnimationFrame(frame);
+}
 requestAnimationFrame(frame);
-</script></body></html>
+</script>
+</body>
+</html>
