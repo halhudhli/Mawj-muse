@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>افتتاحيات موج الست — معاينة للاعتماد</title>
+<style>
+body{background:#070D14;color:#EDE3C8;font-family:system-ui,sans-serif;margin:0;padding:24px}
+h1{color:#D6B36A;font-size:28px} .sub{color:#9db4c6}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:20px}
+.card{background:#0B1622;border:1px solid #D6B36A33;border-radius:18px;padding:14px}
+canvas{width:100%;aspect-ratio:16/10;background:#000;border-radius:12px;display:block}
+.row{display:flex;justify-content:space-between;align-items:center;margin-top:10px}
+button{background:#D6B36A;color:#14100a;border:0;border-radius:999px;padding:9px 22px;font-size:16px;cursor:pointer}
+.dur{color:#9db4c6} .desc{color:#c8d6e2;font-size:14px;line-height:1.7}
+footer{color:#9db4c6;font-size:13px;line-height:1.9;margin-top:26px;white-space:pre-wrap}
+</style></head><body>
+<h1>افتتاحيات موج الست</h1>
+<p class="sub">معاينة فقط للاعتماد — منقولة من كود موج الأصلي MawjIdents.kt (28fa0ca) بنفس الأسماء والمدد والألوان وتوقيتات المراحل. لم تُبنَ في التطبيق بعد.</p>
+<div class="grid" id="grid"></div>
+<footer id="src"></footer>
+<script>
+const TAU=Math.PI*2;
+const clamp01=x=>Math.max(0,Math.min(1,x));
+const seg=(p,a,b)=>clamp01((p-a)/(b-a));
+const easeInOut=x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2;
+const easeOut=x=>1-Math.pow(1-x,3);
+const lerp=(a,b,t)=>a+(b-a)*t;
+// ألوان الأصل سطر 102-111
+const SeaNight='#071A2E',SeaDeep='#0B2D4A',SeaMid='#145B7A',SeaLight='#2E9AB0',SeaFoam='#D8F3F5';
+const MoonLight='#FFF6DC',MoonMid='#EDCB78',MoonDark='#C9963A';
+function wave(ctx,x0,x1,base,amp,len,phase,steps,fill,bottom){
+ ctx.beginPath();
+ for(let i=0;i<=steps;i++){const x=x0+(x1-x0)*i/steps;
+  const y=base+amp*Math.sin(x/len*TAU+phase)+amp*.35*Math.sin(x/len*TAU*2.3-phase*1.4);
+  i?ctx.lineTo(x,y):ctx.moveTo(x,y);}
+ if(fill){ctx.lineTo(x1,bottom);ctx.lineTo(x0,bottom);ctx.closePath();ctx.fill();}
+ else ctx.stroke();
+}
+// drawMoonMark سطر 135-168: قمر ذهبي، مثلث منحوت، ثلاث موجات داخلية
+function moonMark(ctx,cx,cy,r,alpha,t,carve=1,sea=1,glow=1){
+ if(alpha<=0||r<=0)return; const u=r/92;
+ ctx.save(); ctx.globalAlpha=alpha;
+ if(glow>0){const g=ctx.createRadialGradient(cx,cy,0,cx,cy,r*1.7);
+  g.addColorStop(0,'rgba(237,203,120,'+(.32*glow)+')');g.addColorStop(1,'rgba(237,203,120,0)');
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,r*1.7,0,TAU);ctx.fill();}
+ const g=ctx.createRadialGradient(cx-.25*r,cy-.35*r,0,cx,cy,r*1.7);
+ g.addColorStop(0,MoonLight);g.addColorStop(.5,MoonMid);g.addColorStop(1,MoonDark);
+ ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,r,0,TAU);ctx.fill();
+ if(carve>0){ctx.save();ctx.globalAlpha=alpha*carve;ctx.fillStyle=SeaNight;ctx.beginPath();
+  ctx.moveTo(cx-29*u,cy-48*u);ctx.lineTo(cx+31*u,cy-13*u);ctx.lineTo(cx-29*u,cy+21*u);ctx.closePath();ctx.fill();ctx.restore();}
+ if(sea>0){ctx.save();ctx.globalAlpha=alpha*sea;ctx.beginPath();ctx.arc(cx,cy,r,0,TAU);ctx.clip();
+  const x0=cx-r,x1=cx+r,bottom=cy+r,len=r*1.6;
+  let wg=ctx.createLinearGradient(0,cy+34*u,0,bottom);wg.addColorStop(0,SeaDeep);wg.addColorStop(1,SeaNight);
+  ctx.fillStyle=wg;wave(ctx,x0,x1,cy+40*u,6*u,len,t*.9,48,true,bottom);
+  wg=ctx.createLinearGradient(x0,0,x1,0);wg.addColorStop(0,SeaMid);wg.addColorStop(.5,SeaLight);wg.addColorStop(1,SeaMid);
+  ctx.fillStyle=wg;wave(ctx,x0,x1,cy+60*u,5*u,len*.8,t*1.4+1,48,true,bottom);
+  ctx.strokeStyle=SeaFoam;ctx.globalAlpha=alpha*sea*.85;ctx.lineWidth=2.4*u;
+  wave(ctx,x0,x1,cy+60*u,5*u,len*.8,t*1.4+1,48,false);
+  ctx.globalAlpha=alpha*sea;ctx.fillStyle=SeaNight;
+  wave(ctx,x0,x1,cy+80*u,4*u,len*.7,t*2+2,48,true,bottom);
+  ctx.restore();}
+ ctx.restore();
+}
+function wordBlock(ctx,cx,top,px,alpha,latinAlpha,glint=-1,colors){
+ if(alpha>0){ctx.save();ctx.globalAlpha=alpha;ctx.textAlign='center';ctx.textBaseline='top';
+  ctx.font='900 '+px+'px serif';
+  const g=ctx.createLinearGradient(0,top+px*.2,0,top+px*.85);
+  (colors||[MoonLight,MoonMid,MoonDark]).forEach((c,i,a)=>g.addColorStop(i/(a.length-1),c));
+  ctx.fillStyle=g;ctx.fillText('مَوج',cx,top);
+  if(glint>.001&&glint<.999){ctx.globalAlpha=alpha*.8;ctx.fillStyle='#fff';
+   ctx.save();ctx.beginPath();ctx.rect(cx-px*.9+px*1.8*glint-px*.2,top,px*.4,px*1.2);ctx.clip();
+   ctx.fillText('مَوج',cx,top);ctx.restore();}
+  ctx.restore();}
+ if(latinAlpha>0){ctx.save();ctx.globalAlpha=latinAlpha;ctx.textAlign='center';ctx.textBaseline='top';
+  ctx.font='600 '+(px*.13)+'px sans-serif';ctx.fillStyle='#E9C46A';
+  try{ctx.letterSpacing=(px*.13*.6)+'px';}catch(e){}
+  ctx.fillText('MAWJ',cx,top+px*1.05);ctx.restore();}
+ return top+px*1.3;
+}
+function lockup(ctx,w,h,t,markA,wordA,latinA,glint,rise,carve=1,scaleK=1){
+ const r=Math.min(w,h)*.13*scaleK,px=Math.min(w*.15,h*.15)*scaleK;
+ const blockH=r*2+r*.35+px*1.75,top=h/2-blockH/2,cx=w/2,cy=top+r;
+ moonMark(ctx,cx,cy,r,markA,t,carve);
+ wordBlock(ctx,cx,cy+r*1.15+(1-rise)*h*.03,px,wordA,latinA,glint);
+}
+function stars(ctx,w,h,list,t,alpha){
+ if(alpha<=0)return;ctx.save();ctx.fillStyle='#fff';
+ for(const s of list){const tw=.45+.55*Math.sin(t*2.2+s[3]);
+  ctx.globalAlpha=.75*tw*alpha;ctx.beginPath();ctx.arc(s[0]*w,s[1]*h,s[2],0,TAU);ctx.fill();}
+ ctx.restore();
+}
+function rng(seed){let s=seed;return()=>{s=(s*1103515245+12345)%2147483648;return s/2147483648;};}
+function makeStars(seed,n,maxY){const r=rng(seed);return Array.from({length:n},()=>[r(),r()*maxY,.4+r()*1.3,r()*TAU]);}
+
+const STYLES=[
+{name:'طلوع القمر',dur:5000,desc:'يطلع القمر الذهبي من خلف البحر في ليل مرصّع بالنجوم، وينعكس ضوؤه على الموج، ثم يُنحت فيه زر التشغيل ويظهر «مَوج».',
+ draw(ctx,w,h,t){const p=clamp01(t/5),cx=w/2,out=1-seg(p,.93,1),horizon=h*.64;
+  ctx.fillStyle='#02050C';ctx.fillRect(0,0,w,h);
+  const scene=(1-seg(p,.60,.74))*out,st=makeStars(5,130,.62);
+  if(scene>0){ctx.save();ctx.globalAlpha=scene;
+   let g=ctx.createLinearGradient(0,0,0,horizon);g.addColorStop(0,'#040A18');g.addColorStop(.5,'#0E2446');g.addColorStop(1,'#1B3B62');
+   ctx.fillStyle=g;ctx.fillRect(0,0,w,horizon);ctx.restore();
+   stars(ctx,w,h,st,t,seg(p,0,.2)*scene);
+   const rise=easeOut(seg(p,.05,.55)),r=Math.min(w,h)*.13,px=Math.min(w*.15,h*.15);
+   const finalY=h/2-(r*2+r*.35+px*1.75)/2+r;
+   const cy=lerp(horizon+r*1.1,finalY,rise);
+   ctx.save();ctx.beginPath();ctx.rect(0,0,w,horizon+1);ctx.clip();
+   moonMark(ctx,cx,cy,r,scene,t,0,0,1.4);ctx.restore();
+   g=ctx.createLinearGradient(0,horizon,0,h);g.addColorStop(0,SeaDeep);g.addColorStop(1,SeaNight);
+   ctx.save();ctx.globalAlpha=scene;ctx.fillStyle=g;ctx.fillRect(0,horizon,w,h-horizon);ctx.restore();
+   const refl=rise*scene,bands=26;
+   for(let i=0;i<bands;i++){const y=horizon+(h-horizon)*(i+.5)/bands,k=1-i/bands;
+    const half=r*(.35+.9*(1-k))*(.6+.4*Math.sin(t*3.1+i*1.7)),shift=r*.12*Math.sin(t*1.9+i*2.3);
+    ctx.strokeStyle=MoonLight;ctx.globalAlpha=.6*k*refl;ctx.lineWidth=(h-horizon)/bands*.22;ctx.lineCap='round';
+    ctx.beginPath();ctx.moveTo(cx-half+shift,y);ctx.lineTo(cx+half*.55+shift,y);ctx.stroke();
+    ctx.strokeStyle=MoonMid;ctx.globalAlpha=.45*k*refl;
+    ctx.beginPath();ctx.moveTo(cx+half*.7+shift,y);ctx.lineTo(cx+half+shift,y);ctx.stroke();}
+   ctx.globalAlpha=1;
+   for(let l=0;l<3;l++){ctx.strokeStyle=SeaLight;ctx.globalAlpha=.35*scene;ctx.lineWidth=1.6;
+    wave(ctx,0,w,horizon+(h-horizon)*(.12+l*.3),h*.006*(l+1),w*(.35-l*.06),t*(.8+l*.5)+l,90,false);}
+   ctx.globalAlpha=1;}
+  const lock=seg(p,.60,.74)*out;
+  if(lock>0){stars(ctx,w,h,st,t,.6*lock);
+   lockup(ctx,w,h,t,lock,easeOut(seg(p,.66,.80))*out,seg(p,.74,.86)*out,seg(p,.78,.94),easeOut(seg(p,.66,.80)),easeOut(seg(p,.62,.74)));}}},
+{name:'شرائط الضوء',dur:4400,desc:'مستوحاة من افتتاحية نتفليكس: يتوهّج القمر ثم ينفجر منه ستار من خيوط الضوء الذهبية والفيروزية، وتلتئم الخيوط ليعود الشعار.',
+ draw(ctx,w,h,t){const p=clamp01(t/4.4),cx=w/2,cy=h/2,out=1-seg(p,.94,1);
+  ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);
+  const intro=easeOut(seg(p,.02,.18))*(1-seg(p,.30,.40));
+  if(intro>0)moonMark(ctx,cx,cy,Math.min(w,h)*.13*lerp(1,1.25,seg(p,.18,.40)),intro,t,1,1,1+seg(p,.2,.4)*2);
+  const curtain=Math.max(0,Math.min(1,seg(p,.28,.40)-seg(p,.70,.80)));
+  if(curtain>0){const spread=lerp(.04,1.2,easeOut(seg(p,.28,.60)))*lerp(1,.02,easeInOut(seg(p,.64,.80)));
+   const pal=['#EDCB78','#FFF6DC','#2E9AB0','#55D6E6','#145B7A','#3D7BFF','#C9963A','#D8F3F5'];
+   const r=rng(7);ctx.save();ctx.globalCompositeOperation='lighter';
+   for(let i=0;i<96;i++){let x0=r()*2-1;x0=x0*Math.abs(x0)*.6+x0*.4;
+    const sw0=.002+r()*r()*.016,col=pal[Math.floor(r()*8)],ph=r()*TAU,sp=2+r()*6,dep=.4+r()*.6;
+    const flick=.65+.35*Math.sin(t*sp+ph),x=cx+x0*spread*w*(.6+dep*.6);
+    const sw=Math.max(1,sw0*w*(.6+spread*.8)*dep),a=curtain*flick*dep;
+    const g=ctx.createLinearGradient(0,0,0,h);
+    g.addColorStop(0,'transparent');g.addColorStop(.35,col);g.addColorStop(.5,'#fff');g.addColorStop(.65,col);g.addColorStop(1,'transparent');
+    ctx.globalAlpha=a;ctx.fillStyle=g;ctx.fillRect(x-sw/2,0,sw,h);}
+   ctx.restore();
+   const seam=seg(p,.64,.78)*(1-seg(p,.78,.84));
+   if(seam>0){const g=ctx.createLinearGradient(cx-w*.06,0,cx+w*.06,0);
+    g.addColorStop(0,'transparent');g.addColorStop(.5,MoonLight);g.addColorStop(1,'transparent');
+    ctx.save();ctx.globalAlpha=seam;ctx.globalCompositeOperation='lighter';ctx.fillStyle=g;
+    ctx.fillRect(cx-w*.06,0,w*.12,h);ctx.restore();}}
+  const settle=easeOut(seg(p,.80,.92));
+  if(settle>0)lockup(ctx,w,h,t,settle*out,settle*out,seg(p,.84,.94)*out,seg(p,.84,.99),settle);}},
+{name:'الكشّافات',dur:4600,desc:'مستوحاة من افتتاحية فوكس للقرن العشرين: كشّافات ضوء تتمايل فوق البحر في ليل ضبابي، ثم تلتقي كلها على القمر فيتوهّج ويظهر الاسم.',
+ draw(ctx,w,h,t){const p=clamp01(t/4.6),cx=w/2,out=1-seg(p,.93,1),horizon=h*.80;
+  ctx.fillStyle='#02050C';ctx.fillRect(0,0,w,h);
+  let g=ctx.createLinearGradient(0,0,0,horizon);g.addColorStop(0,'#030814');g.addColorStop(.5,'#0B1C36');g.addColorStop(1,'#16304F');
+  ctx.save();ctx.globalAlpha=out;ctx.fillStyle=g;ctx.fillRect(0,0,w,horizon);ctx.restore();
+  stars(ctx,w,h,makeStars(9,110,.6),t,seg(p,0,.2)*out*.8);
+  const r=Math.min(w,h)*.13,px=Math.min(w*.15,h*.15);
+  const cy=h/2-(r*2+r*.35+px*1.75)/2+r;
+  const meet=easeInOut(seg(p,.42,.62)),beamA=seg(p,.04,.18)*(1-.65*seg(p,.70,.86))*out;
+  ctx.save();ctx.globalCompositeOperation='lighter';
+  for(let i=0;i<6;i++){const side=i%2?-1:1,k=Math.floor(i/2);
+   const bx=cx+side*w*(.12+.16*k),by=horizon;
+   const sway=Math.sin(t*(.9+.25*k)+i*1.3)*.42;
+   const free=-Math.PI/2+side*(.18+.12*k)+sway;
+   const ang=lerp(free,Math.atan2(cy-by,cx-bx),meet),len=h*1.4,spread=lerp(.065,.035,meet);
+   const bg=ctx.createRadialGradient(bx,by,0,bx,by,len);
+   bg.addColorStop(0,'rgba(255,243,214,'+(.55*beamA)+')');bg.addColorStop(.5,'rgba(191,216,245,'+(.18*beamA)+')');bg.addColorStop(1,'transparent');
+   ctx.fillStyle=bg;ctx.beginPath();ctx.moveTo(bx,by);
+   ctx.lineTo(bx+Math.cos(ang-spread)*len,by+Math.sin(ang-spread)*len);
+   ctx.lineTo(bx+Math.cos(ang+spread)*len,by+Math.sin(ang+spread)*len);ctx.closePath();ctx.fill();
+   ctx.fillStyle=MoonLight;ctx.globalAlpha=.9*beamA;ctx.beginPath();ctx.arc(bx,by,3.5,0,TAU);ctx.fill();ctx.globalAlpha=1;}
+  ctx.restore();
+  g=ctx.createLinearGradient(0,horizon,0,h);g.addColorStop(0,SeaDeep);g.addColorStop(1,SeaNight);
+  ctx.save();ctx.globalAlpha=out;ctx.fillStyle=g;ctx.fillRect(0,horizon,w,h-horizon);ctx.restore();
+  for(let l=0;l<3;l++){ctx.strokeStyle=SeaLight;ctx.globalAlpha=.35*out;ctx.lineWidth=1.5;
+   wave(ctx,0,w,horizon+(h-horizon)*(.18+l*.3),h*.005*(l+1),w*(.32-l*.05),t*(.9+l*.5)+l,90,false);}
+  ctx.globalAlpha=1;
+  const lit=easeOut(seg(p,.56,.70));
+  if(lit>0){const flash=seg(p,.58,.64)*(1-seg(p,.64,.82));
+   if(flash>0){const fg=ctx.createRadialGradient(cx,cy,0,cx,cy,r*3);
+    fg.addColorStop(0,'rgba(255,246,220,'+(.5*flash)+')');fg.addColorStop(1,'transparent');
+    ctx.save();ctx.globalCompositeOperation='lighter';ctx.fillStyle=fg;
+    ctx.beginPath();ctx.arc(cx,cy,r*3,0,TAU);ctx.fill();ctx.restore();}
+   moonMark(ctx,cx,cy,r*lerp(.85,1,lit),lit*out,t);
+   wordBlock(ctx,cx,cy+r*1.15+(1-easeOut(seg(p,.66,.80)))*h*.025,px,easeOut(seg(p,.66,.80))*out,seg(p,.74,.86)*out,seg(p,.78,.94));}}},
+{name:'النبض',dur:4200,desc:'مستوحاة من افتتاحية HBO Max: نبضات ضوء بنفسجية وزرقاء تنتشر في الظلام، وخط وهج سينمائي يكشف الشعار.',
+ draw(ctx,w,h,t){const p=clamp01(t/4.2),cx=w/2,cy=h/2,out=1-seg(p,.93,1);
+  ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);
+  const haze=seg(p,0,.25)*out,breath=.75+.25*Math.sin(t*3.2);
+  let g=ctx.createRadialGradient(cx,cy,0,cx,cy,Math.max(w,h)*.6);
+  g.addColorStop(0,'rgba(91,43,214,'+(.55*haze*breath)+')');g.addColorStop(.5,'rgba(26,42,138,'+(.35*haze)+')');g.addColorStop(1,'transparent');
+  ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+  for(let i=0;i<5;i++){const k=(t*.55+i/5)%1;
+   const a=(1-k)*seg(p,.05,.25)*(1-seg(p,.62,.75))*out;
+   if(a>0){ctx.strokeStyle='rgba(184,166,255,'+(.45*a)+')';ctx.lineWidth=2.5-1.5*k;
+    ctx.beginPath();ctx.arc(cx,cy,Math.min(w,h)*(.08+.6*k),0,TAU);ctx.stroke();}}
+  const flare=seg(p,.34,.50)*(1-seg(p,.56,.72));
+  if(flare>0){ctx.save();ctx.globalCompositeOperation='lighter';
+   const fg=ctx.createLinearGradient(0,0,w,0);
+   fg.addColorStop(0,'transparent');fg.addColorStop(.4,'rgba(143,184,255,'+(.9*flare)+')');
+   fg.addColorStop(.5,'rgba(255,255,255,'+flare+')');fg.addColorStop(.6,'rgba(143,184,255,'+(.9*flare)+')');fg.addColorStop(1,'transparent');
+   ctx.fillStyle=fg;ctx.fillRect(0,cy-h*.006,w,h*.012);
+   const cg=ctx.createRadialGradient(cx,cy,0,cx,cy,h*.18);
+   cg.addColorStop(0,'rgba(255,255,255,'+flare+')');cg.addColorStop(.5,'rgba(124,108,255,'+(.4*flare)+')');cg.addColorStop(1,'transparent');
+   ctx.fillStyle=cg;ctx.beginPath();ctx.arc(cx,cy,h*.18,0,TAU);ctx.fill();ctx.restore();}
+  const reveal=easeOut(seg(p,.44,.62));
+  if(reveal>0)lockup(ctx,w,h,t,reveal*out,easeOut(seg(p,.56,.72))*out,seg(p,.62,.80)*out,seg(p,.74,.92),easeOut(seg(p,.56,.72)),1,lerp(.9,1,reveal));}},
+{name:'الزجاج',dur:4400,desc:'مستوحاة من افتتاحية Apple TV: لوح زجاجي يدور في الضوء ويلمع، وفي داخله القمر والموج، وانعكاسه تحته.',
+ draw(ctx,w,h,t){const p=clamp01(t/4.4),cx=w/2,out=1-seg(p,.93,1);
+  ctx.fillStyle='#05070D';ctx.fillRect(0,0,w,h);
+  let g=ctx.createRadialGradient(cx,h*.4,0,cx,h*.4,Math.max(w,h)*.6);
+  g.addColorStop(0,'rgba(22,33,58,'+out+')');g.addColorStop(1,'transparent');
+  ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+  const tile=Math.min(w,h)*.34,px=Math.min(w*.13,h*.13);
+  const blockH=tile+tile*.12+px*1.75,top=h/2-blockH/2,cy=top+tile/2;
+  const turn=easeOut(seg(p,.04,.50)),angle=(1-turn)*80*Math.PI/180;
+  const sx=Math.max(.04,Math.cos(angle)),enter=seg(p,.02,.14)*out;
+  function tileDraw(alpha,flip){
+   ctx.save();ctx.translate(cx,cy);ctx.scale(sx,flip);ctx.translate(-cx,-cy);
+   ctx.globalAlpha=alpha;
+   const tlx=cx-tile/2,tly=cy-tile/2;
+   const tg=ctx.createLinearGradient(tlx,tly,tlx+tile,tly+tile);
+   tg.addColorStop(0,'rgba(255,255,255,.16)');tg.addColorStop(.5,'rgba(255,255,255,.04)');tg.addColorStop(1,'rgba(255,255,255,.10)');
+   ctx.fillStyle=tg;ctx.beginPath();ctx.roundRect(tlx,tly,tile,tile,tile*.24);ctx.fill();
+   ctx.strokeStyle='rgba(255,255,255,.35)';ctx.lineWidth=1.4;ctx.stroke();
+   moonMark(ctx,cx,cy,tile*.30,alpha,t,1,1,.6);
+   const sweep=seg(p,.40,.70);
+   if(sweep>.001&&sweep<.999){ctx.save();ctx.beginPath();ctx.roundRect(tlx,tly,tile,tile,tile*.24);ctx.clip();
+    const x=tlx-tile*.4+tile*1.8*sweep;
+    const sg=ctx.createLinearGradient(x-tile*.2,tly,x+tile*.2,tly+tile);
+    sg.addColorStop(0,'transparent');sg.addColorStop(.5,'rgba(255,255,255,'+(.45*alpha)+')');sg.addColorStop(1,'transparent');
+    ctx.fillStyle=sg;ctx.fillRect(tlx,tly,tile,tile);ctx.restore();}
+   ctx.restore();}
+  if(enter>0){tileDraw(enter,1);
+   const floor=cy+tile/2+tile*.04;
+   ctx.save();ctx.beginPath();ctx.rect(0,floor,w,tile*.45);ctx.clip();
+   ctx.translate(0,2*floor);tileDraw(enter*.16,-1);ctx.restore();
+   const fg=ctx.createLinearGradient(0,floor,0,floor+tile*.45);
+   fg.addColorStop(0,'transparent');fg.addColorStop(1,'#05070D');
+   ctx.fillStyle=fg;ctx.fillRect(0,floor,w,tile*.45);}
+  const nameIn=easeOut(seg(p,.58,.76))*out;
+  if(nameIn>0)wordBlock(ctx,cx,cy+tile/2+tile*.14+(1-nameIn)*h*.02,px,nameIn,seg(p,.68,.84)*out,seg(p,.76,.94),['#FFFFFF','#DDE3EC','#A9B3C2']);}},
+{name:'الستائر الملوّنة',dur:4000,desc:'مستوحاة من Hulu وPrime Video: ستائر بألوان البحر والقمر تنسحب تباعاً، ثم ترتسم موجة تحت الاسم.',
+ draw(ctx,w,h,t){const p=clamp01(t/4),cx=w/2,out=1-seg(p,.93,1);
+  ctx.fillStyle='#04060B';ctx.fillRect(0,0,w,h);
+  const r=Math.min(w,h)*.13,px=Math.min(w*.15,h*.15);
+  const blockH=r*2+r*.35+px*1.75,cy=h/2-blockH/2+r;
+  moonMark(ctx,cx,cy,r,out*Math.max(.001,seg(p,.30,.45)),t);
+  const bottom=wordBlock(ctx,cx,cy+r*1.15,px,easeOut(seg(p,.42,.60))*out,0,seg(p,.70,.88));
+  const draw=easeInOut(seg(p,.56,.80));
+  if(draw>0){const x0=cx-px*1.1,x1=x0+px*2.2*draw;
+   const g=ctx.createLinearGradient(cx-px*1.1,0,cx+px*1.1,0);
+   g.addColorStop(0,SeaLight);g.addColorStop(1,MoonMid);
+   ctx.save();ctx.globalAlpha=out;ctx.strokeStyle=g;ctx.lineWidth=px*.045;ctx.lineCap='round';
+   wave(ctx,x0,x1,bottom+px*.18,px*.05,px*.9,0,40,false);ctx.restore();}
+  const cols=[SeaNight,SeaMid,SeaLight,MoonMid,SeaDeep,MoonDark,SeaMid],n=cols.length,pw=w/n;
+  for(let i=0;i<n;i++){const k=easeInOut(seg(p,.06+i*.045,.34+i*.045));
+   if(k>=1)continue;const y=-h*k;
+   ctx.fillStyle=cols[i];ctx.fillRect(i*pw-1,y,pw+2,h);
+   const g=ctx.createLinearGradient(0,y,0,y+h*.3);
+   g.addColorStop(0,'rgba(255,255,255,.10)');g.addColorStop(1,'transparent');
+   ctx.fillStyle=g;ctx.fillRect(i*pw-1,y,pw+2,h*.3);}}}
+];
+const grid=document.getElementById('grid');
+STYLES.forEach((s,idx)=>{
+ const card=document.createElement('div');card.className='card';
+ card.innerHTML='<canvas width="1280" height="800"></canvas><div class="row"><strong>'+(idx+1)+'. '+s.name+'</strong><span class="dur">'+(s.dur/1000)+' ثانية</span><button>تشغيل</button></div><p class="desc">'+s.desc+'</p>';
+ grid.appendChild(card);
+ const cv=card.querySelector('canvas'),ctx=cv.getContext('2d');
+ s.draw(ctx,1280,800,s.dur/1000*.92);
+ let raf=null;
+ card.querySelector('button').onclick=()=>{
+  if(raf)cancelAnimationFrame(raf);
+  const start=performance.now();
+  const frame=now=>{const t=(now-start)/1000;
+   if(t<=s.dur/1000){s.draw(ctx,1280,800,t);raf=requestAnimationFrame(frame);}
+   else s.draw(ctx,1280,800,s.dur/1000*.92);};
+  raf=requestAnimationFrame(frame);};
+});
+document.getElementById('src').textContent=
+'مصدر القيم — MawjIdents.kt عند 28fa0ca:\n'+
+'الأسماء والمدد والوصف: الأسطر 51-57 (5000/4400/4600/4200/4400/4000 مللي ثانية).\n'+
+'ألوان البحر والقمر: الأسطر 102-111. علامة القمر والمثلث والموجات الداخلية: 135-168.\n'+
+'كتلة الاسم «مَوج» وMAWJ: الأسطر 170-210. تركيب الشعار فوق الاسم: 231-243.\n'+
+'طلوع القمر: 270-330 (أفق 0.64، صعود 0.05-0.55، مشهد يختفي 0.60-0.74، اسم 0.66-0.80).\n'+
+'شرائط الضوء: 338-394 (96 خيطاً، لوحة الأسطر 333-336، ستار 0.28-0.80، استقرار 0.80-0.92).\n'+
+'الكشّافات: 396-455 (6 كشافات، أفق 0.80، التقاء 0.42-0.62، إضاءة 0.56-0.70).\n'+
+'النبض: 457-493 (5 حلقات، وهج 0.34-0.72، كشف 0.44-0.62).\n'+
+'الزجاج: 495-552 (لوح 0.34 من الأصغر، دوران 80 درجة 0.04-0.50، مسح 0.40-0.70، اسم 0.58-0.76).\n'+
+'الستائر: 554-593 (7 ستائر بألوان السطر 554، انسحاب يبدأ 0.06 ويتدرج 0.045 لكل ستارة).\n'+
+'غير المؤكد: خط «مَوج» هنا خط نظام لا mawj_swash الأصلي، ومواضع النجوم والخيوط عشوائية ببذور الأصل (5/7/9) لكن مولّد العشوائية في المتصفح يختلف عن Kotlin فتختلف المواضع الدقيقة؛ التوقيتات والألوان والمدد من الكود حرفياً.';
+</script></body></html>
