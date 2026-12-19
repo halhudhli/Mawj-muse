@@ -68,6 +68,9 @@ export global SettingsState {
     // ومنها صفوف الإدخال النصي للمفاتيح تُملأ من Rust.
     in property <bool> subpage-open: false;
     in property <bool> switches-open: false;
+    // الإضافات صفحة فرعية داخل العمق/المحتوى كما في موج،
+    // لا أيقونة في الشريط الجانبي (تصحيح abonoura).
+    in property <bool> addons-open: false;
     in property <[SettingRowItem]> rows;
     in property <[SwitchItem]> switches;
     in property <string> error-text: "";   // يمرّره Rust؛ لا نص مخترع

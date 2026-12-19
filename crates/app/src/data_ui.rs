@@ -2126,7 +2126,17 @@ fn open_settings_page(ui: &MainWindow, dir: &PathBuf, page: core_settings::PageI
         *CURRENT_SETTINGS_PAGE.lock().unwrap() = None;
         state.set_subpage_open(false);
         state.set_switches_open(true);
+        state.set_addons_open(false);
         refresh_settings_ui(ui, dir);
+        return;
+    }
+    if page == core_settings::PageId::Addons {
+        // الصفحة الغنية نفسها داخل العمق/المحتوى كما في موج،
+        // لا صفحة الصفوف العامة بحقل رابط وحيد.
+        *CURRENT_SETTINGS_PAGE.lock().unwrap() = None;
+        state.set_subpage_open(false);
+        state.set_switches_open(false);
+        state.set_addons_open(true);
         return;
     }
     let Some(def) = core_settings::page(page) else {
@@ -2136,6 +2146,7 @@ fn open_settings_page(ui: &MainWindow, dir: &PathBuf, page: core_settings::PageI
         state.set_rows(ModelRc::new(VecModel::from(Vec::<SettingRowItem>::new())));
         state.set_error_text("لم تُبنَ هذه الصفحة بعد.".into());
         state.set_switches_open(false);
+        state.set_addons_open(false);
         state.set_subpage_open(true);
         return;
     };
@@ -2143,6 +2154,7 @@ fn open_settings_page(ui: &MainWindow, dir: &PathBuf, page: core_settings::PageI
     state.set_page_title(def.title.into());
     state.set_rows(ModelRc::new(VecModel::from(build_setting_rows(dir, def))));
     state.set_switches_open(false);
+    state.set_addons_open(false);
     state.set_subpage_open(true);
 }
 
@@ -2643,7 +2655,6 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
             let nav = ui.global::<Phase1Nav>();
             nav.set_nav_id(id.clone());
             nav.set_screen(match id.as_str() {
-                "addons" => Phase1Screen::Addons,
                 "library" | "lists" => Phase1Screen::Library,
                 "search" => Phase1Screen::Search,
                 "livetv" => Phase1Screen::Livetv,
@@ -2902,12 +2913,23 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
     }
     {
         let weak2 = ui.as_weak();
+        let dir_back = data_dir.clone();
         ui.global::<SettingsState>().on_back(move || {
             *CURRENT_SETTINGS_PAGE.lock().unwrap() = None;
             if let Some(ui) = weak2.upgrade() {
                 let state = ui.global::<SettingsState>();
+                if state.get_addons_open() {
+                    // رجوع الإضافات إلى صفحة المحتوى لا المدخل.
+                    open_settings_page(
+                        &ui,
+                        &dir_back,
+                        core_settings::PageId::ContentDiscovery,
+                    );
+                    return;
+                }
                 state.set_subpage_open(false);
                 state.set_switches_open(false);
+                state.set_addons_open(false);
                 state.set_error_text("".into());
             }
         });
@@ -3391,6 +3413,19 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
         let shared = shared.clone();
         let dir = data_dir.clone();
         let weak = ui.as_weak();
+        {
+            let weak_back = ui.as_weak();
+            let dir_back = data_dir.clone();
+            ui.global::<AddonsState>().on_back(move || {
+                if let Some(ui) = weak_back.upgrade() {
+                    open_settings_page(
+                        &ui,
+                        &dir_back,
+                        core_settings::PageId::ContentDiscovery,
+                    );
+                }
+            });
+        }
         ui.global::<AddonsState>().on_install(move |url: SharedString| {
             let shared = shared.clone();
             let dir = dir.clone();

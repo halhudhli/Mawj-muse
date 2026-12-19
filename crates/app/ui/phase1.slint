@@ -56,9 +56,21 @@ component NavItem inherits Rectangle {
     }
     // أيقونة موج المتحركة الأصلية (Gentleface) في وضع السكون؛
     // الرموز النصية السابقة لم تكن في خط ثمانية فاختفت على الجهاز.
+    // حركة الأيقونة المختارة: نبض حجم هادئ؛ أيقونات Gentleface
+    // المتحركة (SMIL) تُرسم ساكنة في Slint فتُحرَّك هنا.
+    property <float> pulse: 0;
+    init => { pulse = 1; }
+    animate pulse {
+        duration: 1400ms;
+        iteration-count: Phase1Nav.nav-id == root.nav-id ? -1 : 1;
+        easing: ease-in-out;
+        direction: alternate;
+    }
     Image {
         source: root.icon;
-        width: 23px; height: 23px;
+        width: 23px * (Phase1Nav.nav-id == root.nav-id
+            ? 1 + 0.14 * root.pulse : 1);
+        height: self.width;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         colorize: Phase1Nav.nav-id == root.nav-id ? Theme.gold-light : Theme.muted;
@@ -96,11 +108,6 @@ export component Phase1Shell inherits Rectangle {
         width: parent.width - 76px;
         height: parent.height;
     }
-    if Phase1Nav.screen == Phase1Screen.addons: AddonsPage {
-        x: 0; y: 0;
-        width: parent.width - 76px;
-        height: parent.height;
-    }
     if Phase1Nav.screen == Phase1Screen.details: DetailsPage {
         x: 0; y: 0; width: parent.width; height: parent.height;
     }
@@ -116,13 +123,16 @@ export component Phase1Shell inherits Rectangle {
     if Phase1Nav.screen == Phase1Screen.livetv: LiveTvPage {
         x: 0; y: 0; width: parent.width - 76px; height: parent.height;
     }
-    if Phase1Nav.screen == Phase1Screen.settings && !SettingsState.subpage-open && !SettingsState.switches-open: SettingsHubPage {
+    if Phase1Nav.screen == Phase1Screen.settings && !SettingsState.subpage-open && !SettingsState.switches-open && !SettingsState.addons-open: SettingsHubPage {
         x: 0; y: 0; width: parent.width - 76px; height: parent.height;
     }
     if Phase1Nav.screen == Phase1Screen.settings && SettingsState.subpage-open: SettingsPage {
         x: 0; y: 0; width: parent.width - 76px; height: parent.height;
     }
     if Phase1Nav.screen == Phase1Screen.settings && SettingsState.switches-open: SwitchesPage {
+        x: 0; y: 0; width: parent.width - 76px; height: parent.height;
+    }
+    if Phase1Nav.screen == Phase1Screen.settings && SettingsState.addons-open: AddonsPage {
         x: 0; y: 0; width: parent.width - 76px; height: parent.height;
     }
     if Phase1Nav.screen == Phase1Screen.party: PartyPage {
@@ -190,9 +200,8 @@ export component Phase1Shell inherits Rectangle {
             NavItem { icon: @image-url("motion/search-scan.svg"); nav-id: "search"; }
             NavItem { icon: @image-url("motion/book-open-turn.svg"); nav-id: "library"; }
             Rectangle { vertical-stretch: 1; }
-            // وصول مؤقت حتى تُربط من أماكنها في موج (الإضافات
-            // من الإعدادات، البث بمفتاحه، الجماعية من المشغّل).
-            NavItem { icon: @image-url("motion/puzzle-plug.svg"); nav-id: "addons"; }
+            // الإضافات داخل إعدادات العمق/المحتوى كما في موج،
+            // لا في الشريط. البث والجماعية مؤقتان حتى ربطهما.
             NavItem { icon: @image-url("motion/radio-tower-broadcast.svg"); nav-id: "livetv"; }
             NavItem { icon: @image-url("motion/champagne-glasses-clink.svg"); nav-id: "party"; }
         }

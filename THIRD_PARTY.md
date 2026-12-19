@@ -15,4 +15,9 @@
   Realtime في المشاهدة الجماعية، بلا tokio. MIT/Apache-2.0.
 - **ureq** 2 (tls/gzip) — HTTP في core-net. MIT/Apache-2.0.
 
+- **Gentleface** — https://gentleface.com/ : أيقونات الواجهة
+  المتحركة في `crates/app/ui/motion/` (line-round). MIT،
+  نص الترخيص الكامل في `licenses/gentleface-MIT.txt`.
+  لا تُستعمل أيقونات `brand-*`.
+
 كل تبعية جديدة تُضاف هنا بترخيصها وسببها قبل دمجها.

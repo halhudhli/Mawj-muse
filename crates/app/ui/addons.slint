@@ -27,6 +27,7 @@ export global AddonsState {
     callback configure-addon(string);
     callback update-addon(string);
     callback move-addon(string, int);      // -1 لأعلى، +1 لأسفل
+    callback back();
 }
 
 component Badge inherits Rectangle {
@@ -233,12 +234,13 @@ export component AddonsPage inherits Rectangle {
                 border-color: Theme.muted.with-alpha(0.14);
                 border-width: 1px;
                 Text {
-                    text: "✦";
+                    text: "›";
                     color: Theme.ink;
                     font-size: 20px;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
+                TouchArea { clicked => { AddonsState.back(); } }
             }
         }
         // تثبيت: الحقل يميناً وزر «تثبيت» يساره (RTL).
