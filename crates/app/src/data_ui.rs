@@ -3523,7 +3523,17 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
     }
     // بوسترات المكتبة من كاش القرص فوراً ثم تحديث خلفي.
     request_library_images(data_dir.clone(), shared.clone(), ui.as_weak());
-    load_livetv(data_dir.clone(), shared.clone(), ui.as_weak());
+    // البث المباشر وEPG لا ينافسان الإقلاع: تأجيل 6 ثوانٍ أو
+    // حتى دخول صفحته (زر التحديث/حفظ الرابط يجلب فوراً).
+    {
+        let dir_l = data_dir.clone();
+        let shared_l = shared.clone();
+        let weak_l = ui.as_weak();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(6));
+            load_livetv(dir_l, shared_l, weak_l);
+        });
+    }
     *PROGRESS_DIR.lock().unwrap() = Some(data_dir.clone());
     refresh_continue_ui_store(ui, &data_dir, Some(&shared.lock().unwrap()));
     request_continue_images(data_dir.clone(), shared.clone(), ui.as_weak());
@@ -3771,6 +3781,18 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                 let _ = tx.send(crate::auth_ui::pull_addon_urls_wait());
             });
             let known: Vec<String> = saved.iter().map(|(_, u)| u.clone()).collect();
+            // أول صف لا ينتظر انضمام كل المانيفستات: جلب مبكر
+            // بعد 400ms بما وصل، ثم الجلب الكامل بعد اكتمالها؛
+            // منع تكرار الصور قيد الطيران يمنع ازدواج الفكّ.
+            {
+                let dir_e = dir.clone();
+                let shared_e = shared.clone();
+                let weak_e = weak.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(400));
+                    fetch_home_rows(dir_e, shared_e, weak_e);
+                });
+            }
             load_manifests(&dir, &shared, &weak, saved);
             perf_log(&dir, "مانيفستات الإضافات المحلية", started);
             request_addon_logos(dir.clone(), shared.clone(), weak.clone());

@@ -70,7 +70,7 @@ component NavItem inherits Rectangle {
     }
     Image {
         source: root.icon;
-        width: 23px;
+        width: 22px;
         height: self.width;
         opacity: Phase1Nav.nav-id == root.nav-id
             ? 0.72 + 0.28 * root.pulse : 1;
@@ -106,10 +106,13 @@ export component Phase1Shell inherits Rectangle {
         width: parent.width;
         height: parent.height;
     }
-    if Phase1Nav.screen == Phase1Screen.home: HomePage {
+    // الرئيسية حية عند التنقل: لا هدم ولا إعادة بناء 240 بطاقة
+    // ولا فقدان موضع التمرير عند كل رجوع (تجربة 159).
+    HomePage {
         x: 0; y: 0;
         width: parent.width - 76px;
         height: parent.height;
+        visible: Phase1Nav.screen == Phase1Screen.home;
     }
     if Phase1Nav.screen == Phase1Screen.details: DetailsPage {
         x: 0; y: 0; width: parent.width; height: parent.height;
