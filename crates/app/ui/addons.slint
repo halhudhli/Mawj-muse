@@ -11,6 +11,7 @@ export global AddonsState {
     in-out property <string> install-url;
     in property <bool> installing: false;
     in property <string> error-text: "";   // رابط/مانيفست/مهلة — من Rust
+    in property <string> sync-text: "";    // تشخيص مزامنة إضافات الحساب عند فشلها — من Rust، بلا أسرار
     in property <string> empty-text: "";   // حالة الفراغ — نصها غير مؤكد
     in property <int> active-count: 0;     // قالب "{n} نشطة"
     // اختبار مزوّد (3.10، services_ui::bind): جلب مانيفست
@@ -320,6 +321,23 @@ export component AddonsPage inherits Rectangle {
                 x: 18px;
                 width: parent.width - 36px;
                 text: AddonsState.error-text;
+                color: Theme.gold-light;
+                font-size: 16px;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+        if AddonsState.sync-text != "": Rectangle {
+            border-radius: 14px;
+            background: Theme.gold.with-alpha(0.12);
+            border-color: Theme.gold.with-alpha(0.45);
+            border-width: 1px;
+            height: 54px;
+            Text {
+                x: 18px;
+                width: parent.width - 36px;
+                text: AddonsState.sync-text;
                 color: Theme.gold-light;
                 font-size: 16px;
                 horizontal-alignment: right;

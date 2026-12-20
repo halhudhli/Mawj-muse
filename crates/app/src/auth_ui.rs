@@ -10,7 +10,7 @@
 //! «المتابعة بدون حساب» محلية كما في موج.
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use core_addons::json::Json;
@@ -28,7 +28,177 @@ const FALLBACK_BASE: &str = "https://api-two.nuvioapp.space";
 // الخادم كل دخول بـ401 (سبب «مشكلة الدخول» المؤكد عملياً).
 pub(crate) const PUBLISHABLE: &str = include_str!("publishable_key.txt");
 
-static SESSION: Mutex<Option<(String, String)>> = Mutex::new(None);
+/// جلسة حساب واحدة بحالة واضحة (إصلاح سحب الإضافات 164):
+/// الاستعادة والدخول والتجديد كلها تمر من هذه البوابة، فلا
+/// يسابق سحبٌ تجديداً ولا يستخدم رمزاً منتهياً بصمت.
+#[derive(Clone)]
+pub(crate) struct Session {
+    pub access: String,
+    pub refresh: String,
+    /// وقت انتهاء access (ثوانٍ Unix) من expires_in أو من
+    /// حقل exp داخل JWT نفسه للجلسات القديمة المحفوظة.
+    pub expires_at: Option<i64>,
+}
+
+enum GateState {
+    /// الاستعادة من التخزين لم تنتهِ بعد.
+    Restoring,
+    NoSession,
+    Ready(Session),
+}
+
+static SESSION_GATE: Mutex<GateState> = Mutex::new(GateState::Restoring);
+static SESSION_GATE_CV: Condvar = Condvar::new();
+/// يسلّسل التجديد: خيط واحد يجدّد والباقي ينتظر نتيجته.
+static REFRESH_LOCK: Mutex<()> = Mutex::new(());
+static AUTH_DATA_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// خطأ مزامنة مهيكل بدل ابتلاع الفشل في قائمة فارغة؛
+/// تشخيصه عربي وبلا أي رمز أو جسم رد من الخادم.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SyncError {
+    NoSession,
+    SessionExpired,
+    Http(u16),
+    Network,
+    Parse,
+}
+
+impl SyncError {
+    pub fn diag(&self) -> String {
+        match self {
+            SyncError::NoSession => "تشخيص مزامنة الإضافات: لا جلسة حساب".to_owned(),
+            SyncError::SessionExpired => {
+                "تشخيص مزامنة الإضافات: انتهت الجلسة ورفض الخادم تجديدها؛ يلزم تسجيل الدخول مجدداً".to_owned()
+            }
+            SyncError::Http(code) => {
+                format!("تشخيص مزامنة الإضافات: رفض الخادم الطلب (HTTP {code})")
+            }
+            SyncError::Network => {
+                "تشخيص مزامنة الإضافات: تعذّر الاتصال بالخادم".to_owned()
+            }
+            SyncError::Parse => {
+                "تشخيص مزامنة الإضافات: رد الخادم غير مفهوم".to_owned()
+            }
+        }
+    }
+}
+
+/// تصنيف خطأ خام من طبقة الشبكة («HTTP 401: …» أو نقل).
+fn classify_raw(raw: &str) -> SyncError {
+    let lower = raw.to_ascii_lowercase();
+    if let Some(pos) = lower.find("http ") {
+        let digits: String = lower[pos + 5..]
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        if let Ok(code) = digits.parse::<u16>() {
+            return SyncError::Http(code);
+        }
+    }
+    SyncError::Network
+}
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// التجديد استباقي: قبل الانتهاء بدقيقة لا بعده.
+fn needs_refresh(expires_at: Option<i64>, now: i64) -> bool {
+    matches!(expires_at, Some(exp) if exp - now <= 60)
+}
+
+/// فك base64url بلا مكتبة (حمولة JWT فقط).
+fn base64url_decode(input: &str) -> Option<Vec<u8>> {
+    fn val(c: u8) -> Option<u32> {
+        match c {
+            b'A'..=b'Z' => Some((c - b'A') as u32),
+            b'a'..=b'z' => Some((c - b'a' + 26) as u32),
+            b'0'..=b'9' => Some((c - b'0' + 52) as u32),
+            b'-' => Some(62),
+            b'_' => Some(63),
+            _ => None,
+        }
+    }
+    let bytes = input.trim_end_matches('=').as_bytes();
+    let mut out = Vec::new();
+    let mut acc: u32 = 0;
+    let mut bits = 0;
+    for &c in bytes {
+        acc = (acc << 6) | val(c)?;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+        }
+    }
+    Some(out)
+}
+
+/// وقت انتهاء access من حقل exp في JWT إن كان JWT أصلاً.
+fn jwt_exp(access: &str) -> Option<i64> {
+    let payload = access.split('.').nth(1)?;
+    let decoded = base64url_decode(payload)?;
+    let root = Json::parse(std::str::from_utf8(&decoded).ok()?).ok()?;
+    root.get("exp").and_then(Json::as_i64)
+}
+
+/// إشعار «الجلسة جاهزة»: يُطلق عند الاستعادة والدخول الجديد
+/// وربط الجهاز، والتسجيل بعد الجاهزية يُستدعى فوراً حتى لا
+/// يضيع الإطلاق إن سبقت الاستعادةُ ربطَ الواجهات.
+struct SessionReadyBus {
+    inner: Mutex<BusInner>,
+}
+
+struct BusInner {
+    callbacks: Vec<Arc<dyn Fn() + Send + Sync>>,
+    ready: bool,
+}
+
+impl SessionReadyBus {
+    const fn new() -> Self {
+        SessionReadyBus {
+            inner: Mutex::new(BusInner { callbacks: Vec::new(), ready: false }),
+        }
+    }
+
+    fn register(&self, callback: Arc<dyn Fn() + Send + Sync>) {
+        let fire_now = {
+            let mut inner = self.inner.lock().unwrap();
+            inner.callbacks.push(callback.clone());
+            inner.ready
+        };
+        if fire_now {
+            callback();
+        }
+    }
+
+    fn fire(&self) {
+        let callbacks = {
+            let mut inner = self.inner.lock().unwrap();
+            inner.ready = true;
+            inner.callbacks.clone()
+        };
+        for callback in callbacks {
+            callback();
+        }
+    }
+
+    fn reset(&self) {
+        self.inner.lock().unwrap().ready = false;
+    }
+}
+
+static SESSION_READY: SessionReadyBus = SessionReadyBus::new();
+
+/// تسجيل عمل يُطلق عند كل جاهزية جلسة (سحب إضافات الحساب).
+pub fn on_session_ready(callback: impl Fn() + Send + Sync + 'static) {
+    SESSION_READY.register(Arc::new(callback));
+}
+
 /// آخر تشخيص فشل دخول (خادم + رمز HTTP + أول 120 حرفاً من
 /// رسالة الخادم بعد حذف الرموز) — بلا بريد ولا كلمة مرور.
 static LAST_AUTH_DIAG: Mutex<String> = Mutex::new(String::new());
@@ -48,35 +218,107 @@ fn session_path(dir: &PathBuf) -> PathBuf {
     dir.join("session.txt")
 }
 
-/// صيغة الجلسة المحفوظة كما كانت في `session.txt` تماماً:
-/// سطر access ثم سطر refresh (قد يكون فارغاً).
-fn parse_session(text: &str) -> Option<(String, String)> {
+/// صيغة الجلسة المحفوظة: سطر access ثم refresh ثم expires_at
+/// (السطر الثالث جديد؛ غيابه في الجلسات القديمة يُعوَّض بقراءة
+/// exp من JWT نفسه فلا تُعامل المنتهية كصالحة).
+fn parse_session(text: &str) -> Option<Session> {
     let mut lines = text.lines();
     let access = lines.next()?;
     if access.is_empty() {
         return None;
     }
-    Some((
-        access.to_owned(),
-        lines.next().unwrap_or_default().to_owned(),
-    ))
+    let refresh = lines.next().unwrap_or_default().to_owned();
+    let expires_at = lines
+        .next()
+        .and_then(|line| line.trim().parse::<i64>().ok())
+        .or_else(|| jwt_exp(access));
+    Some(Session {
+        access: access.to_owned(),
+        refresh,
+        expires_at,
+    })
 }
 
-fn save_session(dir: &PathBuf, access: &str, refresh: &str) {
-    *SESSION.lock().unwrap() = Some((access.to_owned(), refresh.to_owned()));
-    // مشفراً عبر Keystore، والتحقق بالقراءة الراجعة وحذف
-    // الصريح داخل secrets؛ عند تعذر التشفير يقع احتياطها
-    // الموثّق (session.txt صريح مؤقتاً يُرحَّل لاحقاً) فلا
-    // يضيع تسجيل الدخول، والجلسة في الذاكرة تعمل في الحالين.
+fn serialize_session(session: &Session) -> String {
+    format!(
+        "{}\n{}\n{}",
+        session.access,
+        session.refresh,
+        session.expires_at.map(|e| e.to_string()).unwrap_or_default()
+    )
+}
+
+/// تثبيت جلسة في البوابة وحفظها مشفرة؛ `notify` عند الاستعادة
+/// والدخول الجديد وربط الجهاز فقط، لا عند كل تجديد (حتى لا
+/// يدور السحب على نفسه). الحفظ عبر Keystore واحتياطه الموثّق
+/// في secrets كما كان.
+fn set_session(dir: &PathBuf, session: Session, notify: bool) {
+    {
+        let mut gate = SESSION_GATE.lock().unwrap();
+        *gate = GateState::Ready(session.clone());
+    }
+    SESSION_GATE_CV.notify_all();
     let _ = crate::secrets::save_blob_with_fallback(
         crate::secrets::names::ACCOUNT_SESSION,
-        &format!("{access}\n{refresh}"),
+        &serialize_session(&session),
         &session_path(dir),
     );
+    if notify {
+        SESSION_READY.fire();
+    }
+}
+
+fn clear_session(dir: &PathBuf) {
+    {
+        let mut gate = SESSION_GATE.lock().unwrap();
+        *gate = GateState::NoSession;
+    }
+    SESSION_GATE_CV.notify_all();
+    SESSION_READY.reset();
+    let _ = crate::secrets::delete(crate::secrets::names::ACCOUNT_SESSION);
+    let _ = std::fs::remove_file(session_path(dir));
+}
+
+fn mark_no_session() {
+    let mut gate = SESSION_GATE.lock().unwrap();
+    if matches!(*gate, GateState::Restoring) {
+        *gate = GateState::NoSession;
+        drop(gate);
+        SESSION_GATE_CV.notify_all();
+    }
+}
+
+fn current_session() -> Option<Session> {
+    match &*SESSION_GATE.lock().unwrap() {
+        GateState::Ready(session) => Some(session.clone()),
+        _ => None,
+    }
+}
+
+/// انتظار انتهاء الاستعادة (حتى 15 ثانية كمهلة Keystore) ثم
+/// إرجاع الجلسة إن وُجدت؛ بلا هذا كان السحب يسبق الاستعادة
+/// أو يسبق التجديد فيرجع 401 يُبتلع (سبب 164).
+fn wait_session() -> Option<Session> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    let mut gate = SESSION_GATE.lock().unwrap();
+    loop {
+        match &*gate {
+            GateState::Ready(session) => return Some(session.clone()),
+            GateState::NoSession => return None,
+            GateState::Restoring => {
+                let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+                if remaining.is_zero() {
+                    return None;
+                }
+                let (guard, _) = SESSION_GATE_CV.wait_timeout(gate, remaining).unwrap();
+                gate = guard;
+            }
+        }
+    }
 }
 
 pub fn access_token() -> Option<String> {
-    SESSION.lock().unwrap().as_ref().map(|s| s.0.clone())
+    current_session().map(|s| s.access)
 }
 
 /// ترجمة خطأ الخادم إلى عربية مفهومة؛ النص الخام لا يظهر
@@ -123,7 +365,7 @@ fn worth_fallback(raw: &str) -> bool {
         || lower.contains("http 422"))
 }
 
-fn post_auth(base: &str, path: &str, body: &str) -> Result<(String, String), String> {
+fn post_auth(base: &str, path: &str, body: &str) -> Result<Session, String> {
     let url = format!("{base}{path}");
     let text = core_net::post_json(
         &url,
@@ -141,7 +383,7 @@ fn post_auth(base: &str, path: &str, body: &str) -> Result<(String, String), Str
     parse_session_response(&text)
 }
 
-fn parse_session_response(text: &str) -> Result<(String, String), String> {
+fn parse_session_response(text: &str) -> Result<Session, String> {
     let root = Json::parse(text).map_err(|e| e.to_string())?;
     let access = root
         .get("access_token")
@@ -161,10 +403,17 @@ fn parse_session_response(text: &str) -> Result<(String, String), String> {
         .and_then(Json::as_str)
         .unwrap_or_default()
         .to_owned();
-    Ok((access, refresh))
+    // expires_in من الخادم أولاً، وإلا exp داخل JWT.
+    let expires_at = root
+        .get("expires_in")
+        .and_then(Json::as_i64)
+        .filter(|secs| *secs > 0)
+        .map(|secs| now_secs() + secs)
+        .or_else(|| jwt_exp(&access));
+    Ok(Session { access, refresh, expires_at })
 }
 
-fn auth_request(path: &str, email: &str, password: &str) -> Result<(String, String), String> {
+fn auth_request(path: &str, email: &str, password: &str) -> Result<Session, String> {
     // مسافة زائدة من لوحة المفاتيح حول البريد كانت تُفشل
     // الدخول؛ كلمة المرور لا تُمسّ.
     let email = email.trim();
@@ -182,103 +431,165 @@ fn auth_request(path: &str, email: &str, password: &str) -> Result<(String, Stri
     }
 }
 
-/// تجديد جلسة محفوظة برمز التجديد؛ access ينتهي بعد نحو ساعة
-/// فبدون هذا تموت المزامنة بصمت بعد أول دخول. فشل الشبكة
-/// يُبقي الجلسة كما هي، ورفض الخادم الصريح يمسحها.
-fn refresh_session(dir: &PathBuf) {
-    let Some((_, refresh)) = SESSION.lock().unwrap().clone() else {
-        return;
-    };
-    if refresh.is_empty() {
-        return;
+/// تجديد الجلسة عند الحاجة، مسلسلاً بخيط واحد: من يصل ثانياً
+/// يجد الرمز الجديد جاهزاً فلا يجدّد مرتين (رمز التجديد يُدوَّر
+/// عند كل استعمال فالتجديد المزدوج يقتل الجلسة). `force` بعد
+/// 401 فعلي، و`seen_access` الرمز الذي رُفض: إن تغيّر فغيرنا
+/// جدّد already. فشل الشبكة يُبقي الجلسة، ورفض الخادم الصريح
+/// (400/401) يمسحها ويُرجع خطأ مهيكلاً لا صمتاً.
+fn refresh_if_needed(force: bool, seen_access: Option<&str>) -> Result<Session, SyncError> {
+    let _guard = REFRESH_LOCK.lock().unwrap();
+    let session = wait_session().ok_or(SyncError::NoSession)?;
+    if force {
+        if let Some(seen) = seen_access {
+            if seen != session.access {
+                return Ok(session);
+            }
+        }
+    } else if !needs_refresh(session.expires_at, now_secs()) {
+        return Ok(session);
     }
+    if session.refresh.is_empty() {
+        return Err(SyncError::SessionExpired);
+    }
+    let dir = AUTH_DATA_DIR
+        .lock()
+        .unwrap()
+        .clone()
+        .ok_or(SyncError::NoSession)?;
     let body = format!(
         "{{\"refresh_token\":\"{}\"}}",
-        core_services::json_escape(&refresh)
+        core_services::json_escape(&session.refresh)
     );
     let path = "/auth/v1/token?grant_type=refresh_token";
     let result = match post_auth(BASE, path, &body) {
-        Ok(session) => Ok(session),
+        Ok(new_session) => Ok(new_session),
         Err(raw) if worth_fallback(&raw) => post_auth(FALLBACK_BASE, path, &body),
         Err(raw) => Err(raw),
     };
     match result {
-        Ok((access, new_refresh)) => {
-            let refresh = if new_refresh.is_empty() { refresh } else { new_refresh };
-            save_session(dir, &access, &refresh);
+        Ok(mut new_session) => {
+            if new_session.refresh.is_empty() {
+                new_session.refresh = session.refresh.clone();
+            }
+            set_session(&dir, new_session.clone(), false);
+            Ok(new_session)
         }
         Err(raw) => {
-            let lower = raw.to_ascii_lowercase();
-            if lower.contains("http 400") || lower.contains("http 401") {
-                *SESSION.lock().unwrap() = None;
-                let _ = crate::secrets::delete(crate::secrets::names::ACCOUNT_SESSION);
-                let _ = std::fs::remove_file(session_path(dir));
+            let error = classify_raw(&raw);
+            if matches!(error, SyncError::Http(400) | SyncError::Http(401)) {
+                clear_session(&dir);
+                Err(SyncError::SessionExpired)
+            } else {
+                Err(error)
             }
         }
     }
 }
 
-/// سحب إضافات الحساب مع انتظار قصير لاستعادة الجلسة (كانت
-/// الاستعادة والجلب يتسابقان فتضيع إضافات الحساب أحياناً،
-/// وكان السحب يحجب مانيفستات المحلي تسلسلياً). يُستدعى على
-/// خيط موازٍ فلا يحجب شيئاً؛ بلا حساب يرجع فارغاً بعد المهلة.
-pub fn pull_addon_urls_wait() -> Vec<(bool, String)> {
-    let deadline = std::time::Instant::now() + Duration::from_secs(4);
-    while access_token().is_none() && std::time::Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(100));
+/// رمز صالح الآن: ينتظر الاستعادة، ويجدّد استباقياً قرب
+/// الانتهاء. إن فشل التجديد شبكياً والرمز لم ينتهِ بعد يُستعمل
+/// كما هو؛ المنتهي فعلاً لا يُرسل أبداً.
+fn valid_access_token() -> Result<String, SyncError> {
+    let session = wait_session().ok_or(SyncError::NoSession)?;
+    if !needs_refresh(session.expires_at, now_secs()) {
+        return Ok(session.access);
     }
-    pull_addon_urls()
+    match refresh_if_needed(false, None) {
+        Ok(new_session) => Ok(new_session.access),
+        Err(error) => {
+            if matches!(session.expires_at, Some(exp) if exp > now_secs()) {
+                Ok(session.access)
+            } else {
+                Err(error)
+            }
+        }
+    }
 }
 
-/// سحب إضافات الملف 1 من المزامنة (جدول addons) وإرجاع روابطها.
-pub fn pull_addon_urls() -> Vec<(bool, String)> {
-    let Some(access) = access_token() else {
-        return Vec::new();
-    };
-    let url = format!("{BASE}/rest/v1/addons?profile_id=eq.1&order=sort_order.asc&select=url,enabled");
-    let Ok(text) = core_net::get_text_headers(
-        &url,
-        &[
-            ("apikey", PUBLISHABLE),
-            ("Authorization", &format!("Bearer {access}")),
-        ],
-    ) else {
-        return Vec::new();
-    };
-    let Ok(root) = Json::parse(&text) else {
-        return Vec::new();
-    };
-    root.as_array()
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| {
-                    let url = item.get("url").and_then(Json::as_str)?.to_owned();
-                    let enabled = item
-                        .get("enabled")
-                        .and_then(Json::as_bool)
-                        .unwrap_or(true);
-                    Some((enabled, url))
-                })
-                .collect()
+/// تنفيذ طلب حساب برمز صالح؛ عند 401 تجديد واحد وإعادة واحدة
+/// فقط، ثم خطأ مهيكل. القلب عام ليُختبر بمزيفات بلا شبكة.
+fn execute_with_auth<T, G, R, F>(
+    mut token: G,
+    mut refresh: R,
+    mut op: F,
+) -> Result<T, SyncError>
+where
+    G: FnMut() -> Result<String, SyncError>,
+    R: FnMut(&str) -> Result<String, SyncError>,
+    F: FnMut(&str) -> Result<T, String>,
+{
+    let access = token()?;
+    match op(&access) {
+        Ok(value) => Ok(value),
+        Err(raw) if classify_raw(&raw) == SyncError::Http(401) => {
+            let renewed = refresh(&access)?;
+            op(&renewed).map_err(|raw| classify_raw(&raw))
+        }
+        Err(raw) => Err(classify_raw(&raw)),
+    }
+}
+
+/// طلب حساب (GET/POST مزامنة) عبر البوابة والتجديد والإعادة.
+pub(crate) fn with_auth<T>(op: impl FnMut(&str) -> Result<T, String>) -> Result<T, SyncError> {
+    execute_with_auth(
+        valid_access_token,
+        |seen| refresh_if_needed(true, Some(seen)).map(|s| s.access),
+        op,
+    )
+}
+
+/// سحب إضافات ملف من جدول addons بترتيب sort_order كما في
+/// موج؛ النجاح قائمة (قد تكون فارغة فعلاً) والفشل خطأ مهيكل
+/// يظهر تشخيصه، لا قائمة فارغة صامتة كما كان في 164.
+pub fn pull_addon_urls(profile_id: i64) -> Result<Vec<(bool, String)>, SyncError> {
+    let url = format!(
+        "{BASE}/rest/v1/addons?profile_id=eq.{profile_id}&order=sort_order.asc&select=url,enabled"
+    );
+    let text = with_auth(|access| {
+        core_net::get_text_headers(
+            &url,
+            &[
+                ("apikey", PUBLISHABLE),
+                ("Authorization", &format!("Bearer {access}")),
+            ],
+        )
+        .map_err(|e| e.to_string())
+    })?;
+    let root = Json::parse(&text).map_err(|_| SyncError::Parse)?;
+    let items = root.as_array().ok_or(SyncError::Parse)?;
+    Ok(items
+        .iter()
+        .filter_map(|item| {
+            let url = item.get("url").and_then(Json::as_str)?.to_owned();
+            let enabled = item
+                .get("enabled")
+                .and_then(Json::as_bool)
+                .unwrap_or(true);
+            Some((enabled, url))
         })
-        .unwrap_or_default()
+        .collect())
 }
 
 pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
+    *AUTH_DATA_DIR.lock().unwrap() = Some(data_dir.clone());
     // استعادة جلسة محفوظة: الصريح القديم إن وُجد يُقرأ فوراً
     // على خيط الواجهة كما كان (لا انتظار Keystore)، ثم خيط
     // خلفي يرحّله مشفراً ويحذفه؛ وإن غاب ينتظر الخيط جاهزية
     // طبقة الحفظ (JavaVM تصل غير متزامنة) حتى 15 ثانية كما
-    // رابط البث ثم يقرأ المشفر. لا يُكتب فوق جلسة أحدث سجّلها
-    // المستخدم أثناء الانتظار.
+    // رابط البث ثم يقرأ المشفر. البوابة تبقى «تستعيد» حتى
+    // ينتهي الخيط، فتنتظره طلبات المزامنة بدل سباقه، ولا
+    // يُكتب فوق جلسة أحدث سجّلها المستخدم أثناء الانتظار.
+    let mut restored_plain = false;
     if let Ok(text) = std::fs::read_to_string(session_path(&data_dir)) {
         if let Some(session) = parse_session(&text) {
-            *SESSION.lock().unwrap() = Some(session);
+            let mut gate = SESSION_GATE.lock().unwrap();
+            *gate = GateState::Ready(session);
+            restored_plain = true;
         }
     }
     // جلسة صريحة قديمة موجودة: دخول مباشر بلا انتظار.
-    if access_token().is_some() {
+    if restored_plain {
         ui.global::<Phase1Nav>().set_screen(Phase1Screen::Home);
     }
     let restore_dir = data_dir.clone();
@@ -289,11 +600,20 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
             &session_path(&restore_dir),
             Duration::from_secs(15),
         );
-        if let Some(session) = text.as_deref().and_then(parse_session) {
-            let mut current = SESSION.lock().unwrap();
-            if current.is_none() {
-                *current = Some(session);
+        let restored = text.as_deref().and_then(parse_session);
+        // لا كتابة فوق جلسة أحدث (دخول أثناء الانتظار): إن كانت
+        // البوابة جاهزة أصلاً فهي الأحدث أو نفسها.
+        let already_ready = current_session().is_some();
+        match restored {
+            Some(session) if !already_ready => {
+                // إشعار الجاهزية يطلق سحب إضافات الحساب؛ السحب
+                // نفسه يجدّد استباقياً إن قرب الانتهاء، فلا
+                // تجديد موازٍ يسابقه كما كان في 164.
+                set_session(&restore_dir, session, true);
             }
+            Some(_) => SESSION_READY.fire(),
+            None if !already_ready => mark_no_session(),
+            None => {}
         }
         // أصل شكوى «كلما أغلق التطبيق لزم تسجيل الدخول»: الجلسة
         // كانت تُستعاد في الذاكرة ولا يُنتقل من شاشة الدخول أبداً.
@@ -307,9 +627,6 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                 }
             });
         }
-        // تجديد الجلسة المستعادة حتى لا تموت المزامنة بعد
-        // انتهاء access (نحو ساعة) بصمت.
-        refresh_session(&restore_dir);
     });
 
     let weak = ui.as_weak();
@@ -367,8 +684,10 @@ fn run_auth(
                 let state = ui.global::<AuthState>();
                 state.set_busy(false);
                 match result {
-                    Ok((access, refresh)) => {
-                        save_session(&dir, &access, &refresh);
+                    Ok(session) => {
+                        // دخول جديد داخل الجلسة يطلق سحب الحساب
+                        // فوراً، لا عند الإقلاع التالي فقط.
+                        set_session(&dir, session, true);
                         state.set_error_text("".into());
                         state.set_password("".into());
                         ui.global::<Phase1Nav>().set_screen(Phase1Screen::Home);
@@ -399,17 +718,21 @@ fn run_auth(
 /// RPC على PostgREST بجلسة الحساب؛ الخطأ نصاً كما ورد ليُميَّز
 /// رمز الخادم (مثل PGRST202 وأخطاء المشاهدة الجماعية).
 pub(crate) fn rpc_result(name: &str, body: &str) -> Result<Json, String> {
-    let access = access_token().ok_or_else(|| "لا جلسة حساب".to_owned())?;
+    // كل RPC مزامنة يمر بالبوابة: رمز صالح أو تجديد استباقي،
+    // وعند 401 تجديد واحد وإعادة واحدة (with_auth).
     let url = format!("{BASE}/rest/v1/rpc/{name}");
-    let text = core_net::post_json(
-        &url,
-        body,
-        &[
-            ("apikey", PUBLISHABLE),
-            ("Authorization", &format!("Bearer {access}")),
-        ],
-    )
-    .map_err(|e| e.to_string())?;
+    let text = with_auth(|access| {
+        core_net::post_json(
+            &url,
+            body,
+            &[
+                ("apikey", PUBLISHABLE),
+                ("Authorization", &format!("Bearer {access}")),
+            ],
+        )
+        .map_err(|e| e.to_string())
+    })
+    .map_err(|e| e.diag())?;
     Json::parse(&text).map_err(|e| e.to_string())
 }
 
@@ -588,8 +911,10 @@ fn run_device_link(weak: slint::Weak<MainWindow>, dir: PathBuf) {
                 let state = ui.global::<AuthState>();
                 state.set_busy(false);
                 match outcome {
-                    Ok((access, refresh)) => {
-                        save_session(&dir, &access, &refresh);
+                    Ok(session) => {
+                        // دخول جديد داخل الجلسة يطلق سحب الحساب
+                        // فوراً، لا عند الإقلاع التالي فقط.
+                        set_session(&dir, session, true);
                         state.set_show_device_link(false);
                         state.set_error_text("".into());
                         ui.global::<Phase1Nav>().set_screen(Phase1Screen::Home);
@@ -604,7 +929,7 @@ fn run_device_link(weak: slint::Weak<MainWindow>, dir: PathBuf) {
     });
 }
 
-fn device_link_flow(weak: &slint::Weak<MainWindow>) -> Result<(String, String), String> {
+fn device_link_flow(weak: &slint::Weak<MainWindow>) -> Result<Session, String> {
     let nonce = random_uuid();
     let body = format!(
         "{{\"p_device_nonce\":\"{nonce}\",\"p_redirect_base_url\":\"https://nuvio.tv/link\",\"p_device_name\":\"Mawj Rust\",\"p_device_type\":\"mobile\"}}"
@@ -734,10 +1059,93 @@ mod tests {
     #[test]
     fn session_response_parsing() {
         let ok = parse_session_response(
-            "{\"access_token\":\"a\",\"refresh_token\":\"r\"}",
+            "{\"access_token\":\"a\",\"refresh_token\":\"r\",\"expires_in\":3600}",
         )
         .unwrap();
-        assert_eq!(ok, ("a".to_owned(), "r".to_owned()));
+        assert_eq!(ok.access, "a");
+        assert_eq!(ok.refresh, "r");
+        assert!(ok.expires_at.is_some_and(|exp| exp > now_secs()));
         assert!(parse_session_response("{\"access_token\":\"\"}").is_err());
+    }
+    #[test]
+    fn expired_token_needs_refresh_before_use() {
+        // أصل 164: رمز منتهٍ كان يُرسل فيرجع 401 يُبتلع.
+        assert!(needs_refresh(Some(1_000), 2_000));
+        assert!(needs_refresh(Some(2_030), 2_000)); // قرب الانتهاء
+        assert!(!needs_refresh(Some(9_999), 2_000));
+        assert!(!needs_refresh(None, 2_000)); // مجهول: 401 يعالجه
+    }
+
+    #[test]
+    fn jwt_expiry_read_from_payload() {
+        // حمولة {"exp":2000000000} بـbase64url.
+        assert_eq!(jwt_exp("x.eyJleHAiOjIwMDAwMDAwMDB9.y"), Some(2_000_000_000));
+        assert_eq!(jwt_exp("not-a-jwt"), None);
+    }
+
+    #[test]
+    fn saved_session_roundtrip_keeps_expiry() {
+        let session = Session {
+            access: "a".to_owned(),
+            refresh: "r".to_owned(),
+            expires_at: Some(123),
+        };
+        let parsed = parse_session(&serialize_session(&session)).unwrap();
+        assert_eq!(parsed.expires_at, Some(123));
+        // صيغة قديمة بسطرين ما زالت تُقرأ.
+        assert!(parse_session("a\nr").is_some());
+    }
+
+    #[test]
+    fn unauthorized_refreshes_once_and_retries_once() {
+        let mut refreshes = 0;
+        let result = execute_with_auth(
+            || Ok("old".to_owned()),
+            |seen| {
+                assert_eq!(seen, "old");
+                refreshes += 1;
+                Ok("new".to_owned())
+            },
+            |access| {
+                if access == "old" {
+                    Err("HTTP 401: {\"message\":\"JWT expired\"}".to_owned())
+                } else {
+                    Ok(access.to_owned())
+                }
+            },
+        );
+        assert_eq!(result.unwrap(), "new");
+        assert_eq!(refreshes, 1);
+    }
+
+    #[test]
+    fn second_unauthorized_is_structured_error_not_silence() {
+        let result: Result<(), SyncError> = execute_with_auth(
+            || Ok("old".to_owned()),
+            |_| Ok("new".to_owned()),
+            |_| Err("HTTP 401: expired".to_owned()),
+        );
+        assert_eq!(result.unwrap_err(), SyncError::Http(401));
+    }
+
+    #[test]
+    fn new_login_fires_session_ready_pull() {
+        // تسجيل قبل الجاهزية: يُستدعى عند الإطلاق (دخول جديد).
+        // وتسجيل بعدها: يُستدعى فوراً (استعادة سبقت الربط).
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let bus = SessionReadyBus::new();
+        let count = Arc::new(AtomicUsize::new(0));
+        let counter = count.clone();
+        bus.register(Arc::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }));
+        assert_eq!(count.load(Ordering::SeqCst), 0);
+        bus.fire();
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+        let counter = count.clone();
+        bus.register(Arc::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }));
+        assert_eq!(count.load(Ordering::SeqCst), 2);
     }
 }

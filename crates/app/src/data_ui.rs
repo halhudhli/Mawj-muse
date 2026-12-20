@@ -272,6 +272,73 @@ fn perf_log(dir: &PathBuf, label: &str, started: std::time::Instant) {
 }
 
 
+/// سطر تشخيص بلا أسرار يُلحق بـperf.txt (فشل مزامنة الإضافات
+/// مثلاً) حتى يُقرأ سبب الفشل على التابلت بلا adb.
+fn perf_note(dir: &PathBuf, line: &str) {
+    eprintln!("[perf] {line}");
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("perf.txt")) {
+        let _ = f.write_all(format!("{line}\n").as_bytes());
+    }
+}
+
+/// سحب إضافات الحساب عند كل جاهزية جلسة (استعادة/دخول جديد/
+/// ربط جهاز) لا عند الإقلاع فقط كما كان في 164. الإطلاقات
+/// المتزامنة تندمج في سحب واحد + إعادة واحدة إن وصل إطلاق
+/// أثناء السحب. الفشل يظهر تشخيصاً عربياً في صفحة الإضافات
+/// وفي perf.txt، ولا يُبتلع في قائمة فارغة.
+fn pull_account_addons(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    static PENDING: AtomicBool = AtomicBool::new(false);
+    if RUNNING.swap(true, Ordering::SeqCst) {
+        PENDING.store(true, Ordering::SeqCst);
+        return;
+    }
+    loop {
+        PENDING.store(false, Ordering::SeqCst);
+        match crate::auth_ui::pull_addon_urls(1) {
+            Ok(account) => {
+                perf_note(&dir, &format!("مزامنة إضافات الحساب: وصلت {} إضافة", account.len()));
+                let weak_clear = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak_clear.upgrade() {
+                        ui.global::<AddonsState>().set_sync_text("".into());
+                    }
+                });
+                let mut known: Vec<String> = load_saved(&dir).into_iter().map(|(_, u)| u).collect();
+                known.extend(
+                    shared.lock().unwrap().addons.iter().map(|a| a.endpoint.manifest_url()),
+                );
+                let extra: Vec<(bool, String)> = account
+                    .into_iter()
+                    .filter(|(_, u)| !known.contains(u))
+                    .collect();
+                if !extra.is_empty() {
+                    load_manifests(&dir, &shared, &weak, extra);
+                    request_addon_logos(dir.clone(), shared.clone(), weak.clone());
+                    fetch_home_rows(dir.clone(), shared.clone(), weak.clone());
+                }
+            }
+            Err(crate::auth_ui::SyncError::NoSession) => {}
+            Err(error) => {
+                let diag = error.diag();
+                perf_note(&dir, &diag);
+                let weak_diag = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak_diag.upgrade() {
+                        ui.global::<AddonsState>().set_sync_text(diag.into());
+                    }
+                });
+            }
+        }
+        if !PENDING.load(Ordering::SeqCst) {
+            RUNNING.store(false, Ordering::SeqCst);
+            break;
+        }
+    }
+}
+
 fn store_path(dir: &PathBuf) -> PathBuf {
     dir.join("addons-store.txt")
 }
@@ -3753,6 +3820,20 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
             });
     }
 
+    // سحب إضافات الحساب عند كل جاهزية جلسة؛ التسجيل بعد
+    // الجاهزية يُطلق فوراً فلا يضيع سحب الاستعادة المبكرة.
+    {
+        let dir = data_dir.clone();
+        let shared = shared.clone();
+        let weak = ui.as_weak();
+        crate::auth_ui::on_session_ready(move || {
+            let dir = dir.clone();
+            let shared = shared.clone();
+            let weak = weak.clone();
+            std::thread::spawn(move || pull_account_addons(dir, shared, weak));
+        });
+    }
+
     // إقلاع: استعادة الإضافات المحفوظة. الإصلاح بعد شكوى
     // «قراءة الملفات والاضافات بطيء جدا لدرجة قاتلة»: المانيفستات
     // متوازية (6) وتظهر تدريجياً، وسحب إضافات الحساب بالتوازي
@@ -3775,12 +3856,7 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                     (true, "https://opensubtitlesv3-pro.dexter21767.com/eyJsYW5ncyI6WyJhcmFiaWMiXSwic291cmNlIjoiYWxsIiwiYWlUcmFuc2xhdGVkIjp0cnVlLCJhdXRvQWRqdXN0bWVudCI6ZmFsc2V9/manifest.json".to_owned()),
                 ];
             }
-            // سحب الحساب بالتوازي مع مانيفستات المحلي.
-            let (tx, rx) = std::sync::mpsc::channel::<Vec<(bool, String)>>();
-            std::thread::spawn(move || {
-                let _ = tx.send(crate::auth_ui::pull_addon_urls_wait());
-            });
-            let known: Vec<String> = saved.iter().map(|(_, u)| u.clone()).collect();
+            // سحب الحساب يطلقه إشعار جاهزية الجلسة بالتوازي.
             // أول صف لا ينتظر انضمام كل المانيفستات: جلب مبكر
             // بعد 400ms بما وصل، ثم الجلب الكامل بعد اكتمالها؛
             // منع تكرار الصور قيد الطيران يمنع ازدواج الفكّ.
@@ -3797,17 +3873,6 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
             perf_log(&dir, "مانيفستات الإضافات المحلية", started);
             request_addon_logos(dir.clone(), shared.clone(), weak.clone());
             fetch_home_rows(dir.clone(), shared.clone(), weak.clone());
-            // إضافات الحساب الجديدة فقط، دون إعادة ما حُمّل.
-            if let Ok(account) = rx.recv() {
-                let extra: Vec<(bool, String)> = account.into_iter()
-                    .filter(|(_, u)| !known.contains(u)).collect();
-                if !extra.is_empty() {
-                    load_manifests(&dir, &shared, &weak, extra);
-                    perf_log(&dir, "مانيفستات إضافات الحساب", started);
-                    request_addon_logos(dir.clone(), shared.clone(), weak.clone());
-                    fetch_home_rows(dir, shared, weak);
-                }
-            }
         });
     }
 }
