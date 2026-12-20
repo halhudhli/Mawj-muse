@@ -542,9 +542,9 @@ pub(crate) fn with_auth<T>(op: impl FnMut(&str) -> Result<T, String>) -> Result<
 /// سحب إضافات ملف من جدول addons بترتيب sort_order كما في
 /// موج؛ النجاح قائمة (قد تكون فارغة فعلاً) والفشل خطأ مهيكل
 /// يظهر تشخيصه، لا قائمة فارغة صامتة كما كان في 164.
-pub fn pull_addon_urls(profile_id: i64) -> Result<Vec<(bool, String)>, SyncError> {
+pub fn pull_addon_urls(profile_id: i64) -> Result<Vec<(bool, String, Option<String>)>, SyncError> {
     let url = format!(
-        "{BASE}/rest/v1/addons?profile_id=eq.{profile_id}&order=sort_order.asc&select=url,enabled"
+        "{BASE}/rest/v1/addons?profile_id=eq.{profile_id}&order=sort_order.asc&select=url,enabled,name"
     );
     let text = with_auth(|access| {
         core_net::get_text_headers(
@@ -566,9 +566,80 @@ pub fn pull_addon_urls(profile_id: i64) -> Result<Vec<(bool, String)>, SyncError
                 .get("enabled")
                 .and_then(Json::as_bool)
                 .unwrap_or(true);
-            Some((enabled, url))
+            let name = item
+                .get("name")
+                .and_then(Json::as_str)
+                .filter(|n| !n.is_empty())
+                .map(|n| n.to_owned());
+            Some((enabled, url, name))
         })
         .collect())
+}
+
+/// معرّف عميل ثابت للمزامنة كما في موج
+/// (`nuvio-mobile-` + 32 حرفاً)، يُولَّد مرة ويُحفظ محلياً.
+fn origin_client_id(dir: &PathBuf) -> String {
+    let path = dir.join("sync-client-id.txt");
+    if let Ok(existing) = std::fs::read_to_string(&path) {
+        let existing = existing.trim().to_owned();
+        if existing.starts_with("nuvio-mobile-") && existing.len() == 45 {
+            return existing;
+        }
+    }
+    let mut bytes = [0u8; 32];
+    if let Ok(mut file) = std::fs::File::open("/dev/urandom") {
+        use std::io::Read;
+        let _ = file.read_exact(&mut bytes);
+    }
+    const CHARS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
+    let suffix: String = bytes
+        .iter()
+        .map(|b| CHARS[(*b % 36) as usize] as char)
+        .collect();
+    let id = format!("nuvio-mobile-{suffix}");
+    let _ = std::fs::create_dir_all(dir);
+    let _ = std::fs::write(&path, &id);
+    id
+}
+
+/// دفع قائمة الإضافات الحالية إلى الحساب (sync_push_addons
+/// كما في موج) بترتيبها sort_order. بلا جلسة خطأ NoSession
+/// يبتلعه المستدعي بصمت لأن العمل المحلي مشروع.
+pub fn push_addon_urls(
+    profile_id: i64,
+    items: &[(bool, String, Option<String>)],
+) -> Result<(), SyncError> {
+    let dir = AUTH_DATA_DIR
+        .lock()
+        .unwrap()
+        .clone()
+        .ok_or(SyncError::NoSession)?;
+    let entries: Vec<String> = items
+        .iter()
+        .enumerate()
+        .map(|(index, (enabled, url, name))| {
+            format!(
+                "{{\"url\":\"{}\",\"name\":{},\"enabled\":{},\"sort_order\":{index}}}",
+                esc(url),
+                name.as_ref()
+                    .map(|n| format!("\"{}\"", esc(n)))
+                    .unwrap_or_else(|| "null".to_owned()),
+                enabled
+            )
+        })
+        .collect();
+    let body = format!(
+        "{{\"p_profile_id\":{profile_id},\"p_addons\":[{}],\"p_origin_client_id\":\"{}\"}}",
+        entries.join(","),
+        origin_client_id(&dir)
+    );
+    rpc_result("sync_push_addons", &body).map(|_| ()).map_err(|raw| {
+        if raw.contains("لا جلسة") {
+            SyncError::NoSession
+        } else {
+            classify_raw(&raw)
+        }
+    })
 }
 
 pub fn bind(ui: &MainWindow, data_dir: PathBuf) {

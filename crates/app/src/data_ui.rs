@@ -55,9 +55,119 @@ struct HeroData {
     backdrop_url: Option<String>,
 }
 
+/// الافتراضيتان كما في موج: Cinemeta تُزرع أول تشغيل و
+/// OpenSubtitles العربية مضمّنة دائماً (بطاقة verify-mawj §3).
+const DEFAULT_CINEMETA: &str = "https://v3-cinemeta.strem.io/manifest.json";
+const DEFAULT_OPENSUBTITLES: &str = "https://opensubtitlesv3-pro.dexter21767.com/eyJsYW5ncyI6WyJhcmFiaWMiXSwic291cmNlIjoiYWxsIiwiYWlUcmFuc2xhdGVkIjp0cnVlLCJhdXRvQWRqdXN0bWVudCI6ZmFsc2V9/manifest.json";
+
+/// خانة إضافة بترتيبها في القائمة (sort_order الحساب أو
+/// ترتيب المحلي): المانيفست يملأ خانته عند وصوله فلا يضيع
+/// الترتيب بترتيب الوصول، وفشل المانيفست يُبقي الخانة ظاهرة
+/// بخطئها بدل اختفائها الصامت كما كان.
+#[derive(Clone)]
+struct AddonSlot {
+    enabled: bool,
+    /// رابط المانيفست المطبّع (أو الخام إن تعذّر تطبيعه).
+    url: String,
+    endpoint: Option<AddonEndpoint>,
+    manifest: Option<Manifest>,
+    /// اسم من الحساب يظهر قبل وصول المانيفست.
+    name: Option<String>,
+    error: Option<String>,
+}
+
+impl AddonSlot {
+    fn new(enabled: bool, raw_url: &str, name: Option<String>) -> AddonSlot {
+        match AddonEndpoint::normalize(raw_url) {
+            Ok(endpoint) => AddonSlot {
+                enabled,
+                url: endpoint.manifest_url(),
+                endpoint: Some(endpoint),
+                manifest: None,
+                name,
+                error: None,
+            },
+            Err(_) => AddonSlot {
+                enabled,
+                url: raw_url.to_owned(),
+                endpoint: None,
+                manifest: None,
+                name,
+                error: Some("رابط إضافة غير صالح".to_owned()),
+            },
+        }
+    }
+
+    fn id(&self) -> String {
+        self.manifest
+            .as_ref()
+            .map(|m| m.id.clone())
+            .unwrap_or_else(|| self.url.clone())
+    }
+
+    fn installed(&self) -> Option<InstalledAddon> {
+        Some(InstalledAddon {
+            endpoint: self.endpoint.clone()?,
+            manifest: self.manifest.clone()?,
+            enabled: self.enabled,
+        })
+    }
+}
+
+/// تطبيع قائمة (تفعيل، رابط، اسم) وإزالة تكرارها بالرابط
+/// المطبّع لا بمعرّف المانيفست: نسخة الحساب المهيأة برابطها
+/// لا تُرمى لأن إضافة أخرى تشاركها المعرّف. الترتيب محفوظ.
+fn normalize_addon_list(
+    list: Vec<(bool, String, Option<String>)>,
+) -> Vec<(bool, String, Option<String>)> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut out = Vec::new();
+    for (enabled, url, name) in list {
+        let key = AddonEndpoint::normalize(&url)
+            .map(|e| e.manifest_url())
+            .unwrap_or_else(|_| url.clone());
+        if seen.contains(&key) {
+            continue;
+        }
+        seen.push(key.clone());
+        out.push((enabled, key, name));
+    }
+    out
+}
+
+enum AccountMerge {
+    /// قائمة الحساب تستبدل المحلية بترتيبها + الافتراضيتان.
+    Replace(Vec<(bool, String, Option<String>)>),
+    /// خادم فارغ أول مرة ومحلي موجود: ترحيل المحلي دفعاً.
+    MigrateLocal,
+    /// خادم فارغ بعد مزامنة سابقة: إبقاء المحلي كما هو.
+    KeepLocal,
+}
+
+/// قرار دمج نتيجة سحب ناجحة كما في موج (بطاقة §2-3).
+fn merge_account_list(
+    account: Vec<(bool, String, Option<String>)>,
+    local: &[(bool, String, Option<String>)],
+    synced_before: bool,
+) -> AccountMerge {
+    if account.is_empty() {
+        if !synced_before && !local.is_empty() {
+            return AccountMerge::MigrateLocal;
+        }
+        return AccountMerge::KeepLocal;
+    }
+    let mut merged = normalize_addon_list(account);
+    for default in [DEFAULT_CINEMETA, DEFAULT_OPENSUBTITLES] {
+        if !merged.iter().any(|(_, url, _)| url == default) {
+            merged.push((true, default.to_owned(), None));
+        }
+    }
+    AccountMerge::Replace(merged)
+}
+
 #[derive(Default)]
 struct Store {
-    addons: Vec<InstalledAddon>,
+    addons: Vec<AddonSlot>,
     home_rows: Vec<HomeRowData>,
     hero: Vec<HeroData>,
     /// كاش ذاكرة للصور المفكوكة بمفتاح ImageRequest::key.
@@ -100,6 +210,15 @@ struct Store {
 }
 
 impl Store {
+    /// الإضافات المفعّلة التي وصل مانيفستها، بترتيب القائمة.
+    fn enabled_addons(&self) -> Vec<InstalledAddon> {
+        self.addons
+            .iter()
+            .filter(|a| a.enabled)
+            .filter_map(|a| a.installed())
+            .collect()
+    }
+
     fn image(&self, request: &ImageRequest) -> slint::Image {
         self.images
             .get(&request.key())
@@ -282,11 +401,132 @@ fn perf_note(dir: &PathBuf, line: &str) {
     }
 }
 
+/// علامة «سبق أن زامنا إضافات هذا الملف»: بها يُميَّز خادم
+/// فارغ أول مرة (ترحيل المحلي) عن فارغ بعد مزامنة (إبقاء
+/// المحلي) كما في موج.
+fn addons_synced_before(dir: &PathBuf, profile_id: i64) -> bool {
+    std::fs::read_to_string(dir.join("addons-synced.txt"))
+        .map(|text| text.lines().any(|line| line.trim() == profile_id.to_string()))
+        .unwrap_or(false)
+}
+
+fn mark_addons_synced(dir: &PathBuf, profile_id: i64) {
+    let path = dir.join("addons-synced.txt");
+    let mut lines: Vec<String> = std::fs::read_to_string(&path)
+        .map(|text| text.lines().map(|l| l.trim().to_owned()).collect())
+        .unwrap_or_default();
+    if !lines.iter().any(|l| l == &profile_id.to_string()) {
+        lines.push(profile_id.to_string());
+    }
+    let _ = std::fs::create_dir_all(dir);
+    let _ = std::fs::write(path, lines.join("\n"));
+}
+
+/// قائمة الخانات الحالية بصيغة المزامنة (تفعيل، رابط، اسم).
+fn slot_list(store: &Store) -> Vec<(bool, String, Option<String>)> {
+    store
+        .addons
+        .iter()
+        .map(|a| {
+            (
+                a.enabled,
+                a.url.clone(),
+                a.manifest
+                    .as_ref()
+                    .map(|m| m.name.clone())
+                    .or_else(|| a.name.clone()),
+            )
+        })
+        .collect()
+}
+
+/// تثبيت قائمة خانات جديدة مع إبقاء مانيفستات الروابط نفسها
+/// من القائمة السابقة، وحفظها مشفرة فوراً قبل جلب أي
+/// مانيفست: نتيجة سحب ناجحة لا تضيع بإغلاق التطبيق.
+fn install_slots(
+    dir: &PathBuf,
+    shared: &Shared,
+    weak: &slint::Weak<MainWindow>,
+    list: Vec<(bool, String, Option<String>)>,
+) {
+    let urls: Vec<String> = {
+        let mut store = shared.lock().unwrap();
+        let previous: Vec<AddonSlot> = std::mem::take(&mut store.addons);
+        store.addons = list
+            .into_iter()
+            .map(|(enabled, url, name)| {
+                let mut slot = AddonSlot::new(enabled, &url, name);
+                if let Some(old) = previous.iter().find(|a| a.url == slot.url) {
+                    slot.manifest = old.manifest.clone();
+                    if slot.name.is_none() {
+                        slot.name = old.name.clone();
+                    }
+                }
+                slot
+            })
+            .collect();
+        save(dir, &store);
+        store
+            .addons
+            .iter()
+            .filter(|a| a.manifest.is_none() && a.endpoint.is_some())
+            .map(|a| a.url.clone())
+            .collect()
+    };
+    let weak2 = weak.clone();
+    let shared2 = shared.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ui) = weak2.upgrade() {
+            refresh_addons_ui(&ui, &shared2.lock().unwrap());
+        }
+    });
+    if !urls.is_empty() {
+        load_manifests(dir, shared, weak, urls);
+    }
+    // الرئيسية تُحدَّث حتى لو كل المانيفستات معروفة: الترتيب
+    // أو التفعيل قد تغيّرا في قائمة الحساب.
+    request_addon_logos(dir.clone(), shared.clone(), weak.clone());
+    fetch_home_rows(dir.clone(), shared.clone(), weak.clone());
+}
+
+/// دفع تغييرات يدوية (تثبيت/تفعيل/حذف/ترتيب) إلى الحساب
+/// بـdebounce 500ms كما في موج: تغييرات متتالية سريعة تصبح
+/// دفعاً واحداً بآخر قائمة. بلا جلسة لا دفع ولا تشخيص.
+fn schedule_addon_push(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static GENERATION: AtomicU64 = AtomicU64::new(0);
+    let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        if GENERATION.load(Ordering::SeqCst) != generation {
+            return;
+        }
+        let items = slot_list(&shared.lock().unwrap());
+        match crate::auth_ui::push_addon_urls(1, &items) {
+            Ok(()) => {
+                mark_addons_synced(&dir, 1);
+                perf_note(&dir, &format!("دُفعت إضافات الحساب: {}", items.len()));
+            }
+            Err(crate::auth_ui::SyncError::NoSession) => {}
+            Err(error) => {
+                let diag = error.diag();
+                perf_note(&dir, &diag);
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.global::<AddonsState>().set_sync_text(diag.into());
+                    }
+                });
+            }
+        }
+    });
+}
+
 /// سحب إضافات الحساب عند كل جاهزية جلسة (استعادة/دخول جديد/
 /// ربط جهاز) لا عند الإقلاع فقط كما كان في 164. الإطلاقات
 /// المتزامنة تندمج في سحب واحد + إعادة واحدة إن وصل إطلاق
-/// أثناء السحب. الفشل يظهر تشخيصاً عربياً في صفحة الإضافات
-/// وفي perf.txt، ولا يُبتلع في قائمة فارغة.
+/// أثناء السحب. النجاح يُحفظ مشفراً فوراً ويستبدل القائمة
+/// بترتيب sort_order؛ الفشل يُبقي المحفوظة معروضة ويظهر
+/// تشخيصاً عربياً في صفحة الإضافات وفي perf.txt.
 fn pull_account_addons(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
     use std::sync::atomic::{AtomicBool, Ordering};
     static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -306,18 +546,42 @@ fn pull_account_addons(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindo
                         ui.global::<AddonsState>().set_sync_text("".into());
                     }
                 });
-                let mut known: Vec<String> = load_saved(&dir).into_iter().map(|(_, u)| u).collect();
-                known.extend(
-                    shared.lock().unwrap().addons.iter().map(|a| a.endpoint.manifest_url()),
-                );
-                let extra: Vec<(bool, String)> = account
-                    .into_iter()
-                    .filter(|(_, u)| !known.contains(u))
-                    .collect();
-                if !extra.is_empty() {
-                    load_manifests(&dir, &shared, &weak, extra);
-                    request_addon_logos(dir.clone(), shared.clone(), weak.clone());
-                    fetch_home_rows(dir.clone(), shared.clone(), weak.clone());
+                // المحلي الحالي: الخانات إن بُنيت، وإلا المحفوظ.
+                let local = {
+                    let current = slot_list(&shared.lock().unwrap());
+                    if current.is_empty() {
+                        load_saved(&dir)
+                            .into_iter()
+                            .map(|(enabled, url)| (enabled, url, None))
+                            .collect()
+                    } else {
+                        current
+                    }
+                };
+                match merge_account_list(account, &local, addons_synced_before(&dir, 1)) {
+                    AccountMerge::Replace(list) => {
+                        install_slots(&dir, &shared, &weak, list);
+                        mark_addons_synced(&dir, 1);
+                    }
+                    AccountMerge::MigrateLocal => {
+                        // خادم فارغ أول مرة: المحلي يُرحَّل دفعاً
+                        // ويبقى معروضاً كما هو.
+                        perf_note(&dir, "مزامنة إضافات الحساب: خادم فارغ أول مرة، ترحيل المحلي");
+                        if shared.lock().unwrap().addons.is_empty() {
+                            install_slots(&dir, &shared, &weak, normalize_addon_list(local.clone()));
+                        }
+                        match crate::auth_ui::push_addon_urls(1, &normalize_addon_list(local)) {
+                            Ok(()) => mark_addons_synced(&dir, 1),
+                            Err(error) => perf_note(&dir, &error.diag()),
+                        }
+                    }
+                    AccountMerge::KeepLocal => {
+                        perf_note(&dir, "مزامنة إضافات الحساب: خادم فارغ بعد مزامنة، إبقاء المحلي");
+                        mark_addons_synced(&dir, 1);
+                        if shared.lock().unwrap().addons.is_empty() && !local.is_empty() {
+                            install_slots(&dir, &shared, &weak, normalize_addon_list(local));
+                        }
+                    }
                 }
             }
             Err(crate::auth_ui::SyncError::NoSession) => {}
@@ -348,7 +612,7 @@ fn save(dir: &PathBuf, store: &Store) {
     let mut text = String::new();
     for addon in &store.addons {
         text.push_str(if addon.enabled { "1\t" } else { "0\t" });
-        text.push_str(&addon.endpoint.manifest_url());
+        text.push_str(&addon.url);
         text.push('\n');
     }
     let _ = std::fs::create_dir_all(dir);
@@ -384,26 +648,53 @@ fn addon_items(store: &Store) -> Vec<AddonItem> {
         .addons
         .iter()
         .map(|a| {
+            // خانة بلا مانيفست بعد (جارٍ التحميل أو فشل): ظاهرة
+            // باسمها من الحساب أو مضيفها وبخطئها، لا مختفية.
+            let Some(manifest) = &a.manifest else {
+                let host = a
+                    .endpoint
+                    .as_ref()
+                    .and_then(|e| e.base.split("://").nth(1))
+                    .and_then(|rest| rest.split('/').next())
+                    .unwrap_or_default()
+                    .to_owned();
+                return AddonItem {
+                    id: a.id().into(),
+                    name: a.name.clone().unwrap_or(host).into(),
+                    description: a
+                        .error
+                        .clone()
+                        .unwrap_or_else(|| "جارٍ تحميل Manifest…".to_owned())
+                        .into(),
+                    version: "".into(),
+                    logo: Default::default(),
+                    has_logo: false,
+                    enabled: a.enabled,
+                    configurable: false,
+                    resources_count: 0,
+                    catalogs_count: 0,
+                };
+            };
             // has_logo فقط إن فُكّ اللوجو فعلاً؛ وإلا حرف بديل في
             // الواجهة (لوجو SVG مثلاً لا يفكّه image فيبقى حرفاً).
-            let logo_request = a.manifest.logo.clone().map(ImageRequest::logo);
+            let logo_request = manifest.logo.clone().map(ImageRequest::logo);
             let has_logo = logo_request
                 .as_ref()
                 .is_some_and(|r| store.images.contains_key(&r.key()));
             AddonItem {
-                id: a.manifest.id.clone().into(),
-                name: a.manifest.name.clone().into(),
-                description: a.manifest.description.clone().unwrap_or_default().into(),
-                version: a.manifest.version.clone().into(),
+                id: manifest.id.clone().into(),
+                name: manifest.name.clone().into(),
+                description: manifest.description.clone().unwrap_or_default().into(),
+                version: manifest.version.clone().into(),
                 logo: logo_request
                     .as_ref()
                     .map(|r| store.image(r))
                     .unwrap_or_default(),
                 has_logo,
                 enabled: a.enabled,
-                configurable: a.manifest.behavior_hints.configurable,
-                resources_count: a.manifest.resources.len() as i32,
-                catalogs_count: a.manifest.catalogs.len() as i32,
+                configurable: manifest.behavior_hints.configurable,
+                resources_count: manifest.resources.len() as i32,
+                catalogs_count: manifest.catalogs.len() as i32,
             }
         })
         .collect()
@@ -579,7 +870,7 @@ fn request_addon_logos(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindo
         store
             .addons
             .iter()
-            .filter_map(|a| a.manifest.logo.clone())
+            .filter_map(|a| a.manifest.as_ref().and_then(|m| m.logo.clone()))
             .map(ImageRequest::logo)
             .collect()
     };
@@ -666,7 +957,7 @@ fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) 
     let started = std::time::Instant::now();
     let addons: Vec<InstalledAddon> = {
         let store = shared.lock().unwrap();
-        store.addons.iter().filter(|a| a.enabled).cloned().collect()
+        store.enabled_addons()
     };
     // خطط الكتالوجات بترتيبها ثم جلب متوازٍ محدود؛ كان كل
     // كتالوج ينتظر سابقه فتتأخر الرئيسية بمجموع الأزمنة.
@@ -1270,10 +1561,9 @@ fn open_work(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, id: St
             ..DetailsEnrich::default()
         });
         let addons: Vec<InstalledAddon> = store
-            .addons
-            .iter()
-            .filter(|a| a.enabled && a.manifest.has_resource(&Resource::Meta))
-            .cloned()
+            .enabled_addons()
+            .into_iter()
+            .filter(|a| a.manifest.has_resource(&Resource::Meta))
             .collect();
         (type_, title, addons, known_poster)
     };
@@ -1533,10 +1823,9 @@ fn open_streams(
         store.stream_context = Some((type_.clone(), id.clone(), title.clone()));
         store.stream_urls.clear();
         store
-            .addons
-            .iter()
-            .filter(|a| a.enabled && a.manifest.has_resource(&Resource::Stream))
-            .cloned()
+            .enabled_addons()
+            .into_iter()
+            .filter(|a| a.manifest.has_resource(&Resource::Stream))
             .collect()
     };
     if let Some(ui) = weak.upgrade() {
@@ -1813,7 +2102,7 @@ fn refresh_search_ui(ui: &MainWindow, store: &Store) {
 fn run_search(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, query: String) {
     let addons: Vec<InstalledAddon> = {
         let store = shared.lock().unwrap();
-        store.addons.iter().filter(|a| a.enabled).cloned().collect()
+        store.enabled_addons()
     };
     if let Some(ui) = weak.upgrade() {
         let s = ui.global::<SearchState>();
@@ -2732,11 +3021,10 @@ fn backfill_continue_meta(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWi
                 }
             })
             .collect();
-        let addons = store
-            .addons
-            .iter()
-            .filter(|a| a.enabled && a.manifest.has_resource(&Resource::Meta))
-            .cloned()
+        let addons: Vec<InstalledAddon> = store
+            .enabled_addons()
+            .into_iter()
+            .filter(|a| a.manifest.has_resource(&Resource::Meta))
             .collect();
         (unknown, addons)
     };
@@ -3755,15 +4043,29 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                         state.set_installing(false);
                         match result {
                             Ok(addon) => {
-                                {
+                                let duplicate = {
                                     let mut store = shared2.lock().unwrap();
-                                    store
-                                        .addons
-                                        .retain(|a| a.manifest.id != addon.manifest.id);
-                                    store.addons.push(addon);
-                                    save(&dir2, &store);
-                                    refresh_addons_ui(&ui, &store);
+                                    let url = addon.endpoint.manifest_url();
+                                    if store.addons.iter().any(|a| a.url == url) {
+                                        true
+                                    } else {
+                                        let mut slot = AddonSlot::new(true, &url, None);
+                                        slot.manifest = Some(addon.manifest.clone());
+                                        store.addons.push(slot);
+                                        save(&dir2, &store);
+                                        refresh_addons_ui(&ui, &store);
+                                        false
+                                    }
+                                };
+                                if duplicate {
+                                    state.set_error_text("هذه الإضافة مثبتة بالفعل.".into());
+                                    return;
                                 }
+                                schedule_addon_push(
+                                    dir2.clone(),
+                                    shared2.clone(),
+                                    ui.as_weak(),
+                                );
                                 state.set_error_text("".into());
                                 state.set_install_url("".into());
                                 request_addon_logos(
@@ -3793,16 +4095,19 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
         let weak = ui.as_weak();
         ui.global::<AddonsState>()
             .on_toggle_addon(move |id: SharedString, enabled: bool| {
-                let mut store = shared.lock().unwrap();
-                for addon in store.addons.iter_mut() {
-                    if addon.manifest.id == id.as_str() {
-                        addon.enabled = enabled;
+                {
+                    let mut store = shared.lock().unwrap();
+                    for addon in store.addons.iter_mut() {
+                        if addon.id() == id.as_str() {
+                            addon.enabled = enabled;
+                        }
+                    }
+                    save(&dir, &store);
+                    if let Some(ui) = weak.upgrade() {
+                        refresh_addons_ui(&ui, &store);
                     }
                 }
-                save(&dir, &store);
-                if let Some(ui) = weak.upgrade() {
-                    refresh_addons_ui(&ui, &store);
-                }
+                schedule_addon_push(dir.clone(), shared.clone(), weak.clone());
             });
     }
     {
@@ -3811,12 +4116,40 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
         let weak = ui.as_weak();
         ui.global::<AddonsState>()
             .on_delete_addon(move |id: SharedString| {
-                let mut store = shared.lock().unwrap();
-                store.addons.retain(|a| a.manifest.id != id.as_str());
-                save(&dir, &store);
-                if let Some(ui) = weak.upgrade() {
-                    refresh_addons_ui(&ui, &store);
+                {
+                    let mut store = shared.lock().unwrap();
+                    store.addons.retain(|a| a.id() != id.as_str());
+                    save(&dir, &store);
+                    if let Some(ui) = weak.upgrade() {
+                        refresh_addons_ui(&ui, &store);
+                    }
                 }
+                schedule_addon_push(dir.clone(), shared.clone(), weak.clone());
+            });
+    }
+
+    // ترتيب الإضافات (أزرار أعلى/أسفل في البطاقة): كان
+    // معروضاً بلا ربط؛ الترتيب هنا ترتيب صفوف الرئيسية.
+    {
+        let shared = shared.clone();
+        let dir = data_dir.clone();
+        let weak = ui.as_weak();
+        ui.global::<AddonsState>()
+            .on_move_addon(move |id: SharedString, delta: i32| {
+                {
+                    let mut store = shared.lock().unwrap();
+                    if let Some(pos) = store.addons.iter().position(|a| a.id() == id.as_str()) {
+                        let target = pos as i32 + delta;
+                        if target >= 0 && (target as usize) < store.addons.len() {
+                            store.addons.swap(pos, target as usize);
+                        }
+                    }
+                    save(&dir, &store);
+                    if let Some(ui) = weak.upgrade() {
+                        refresh_addons_ui(&ui, &store);
+                    }
+                }
+                schedule_addon_push(dir.clone(), shared.clone(), weak.clone());
             });
     }
 
@@ -3848,13 +4181,49 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
             if load_home_snapshot(&dir, &shared, &weak) {
                 perf_log(&dir, "عرض لقطة الرئيسية من القرص", started);
             }
-            let mut saved = load_saved(&dir);
+            let saved = load_saved(&dir);
             perf_log(&dir, "قراءة قائمة الإضافات المحفوظة", started);
-            if saved.is_empty() {
-                saved = vec![
-                    (true, "https://v3-cinemeta.strem.io/manifest.json".to_owned()),
-                    (true, "https://opensubtitlesv3-pro.dexter21767.com/eyJsYW5ncyI6WyJhcmFiaWMiXSwic291cmNlIjoiYWxsIiwiYWlUcmFuc2xhdGVkIjp0cnVlLCJhdXRvQWRqdXN0bWVudCI6ZmFsc2V9/manifest.json".to_owned()),
-                ];
+            // زرع الافتراضيتين مرة واحدة فقط: حذف المستخدم لهما
+            // بعدها يبقى محذوفاً (علامة default_catalog_seeded_v1
+            // في موج) ولا تعودان كل إقلاع.
+            let seeded_path = dir.join("default-catalog-seeded.txt");
+            let list: Vec<(bool, String, Option<String>)> = if saved.is_empty()
+                && !seeded_path.exists()
+            {
+                let _ = std::fs::write(&seeded_path, "1");
+                vec![
+                    (true, DEFAULT_CINEMETA.to_owned(), None),
+                    (true, DEFAULT_OPENSUBTITLES.to_owned(), None),
+                ]
+            } else {
+                saved.into_iter().map(|(enabled, url)| (enabled, url, None)).collect()
+            };
+            // الخانات تظهر فوراً بترتيبها قبل أي مانيفست، إلا إن
+            // سبق سحب الحساب وثبّت قائمته فلا نكتب فوقها.
+            let urls: Vec<String> = {
+                let mut store = shared.lock().unwrap();
+                if store.addons.is_empty() {
+                    store.addons = normalize_addon_list(list)
+                        .into_iter()
+                        .map(|(enabled, url, name)| AddonSlot::new(enabled, &url, name))
+                        .collect();
+                    save(&dir, &store);
+                }
+                store
+                    .addons
+                    .iter()
+                    .filter(|a| a.manifest.is_none() && a.endpoint.is_some())
+                    .map(|a| a.url.clone())
+                    .collect()
+            };
+            {
+                let weak2 = weak.clone();
+                let shared2 = shared.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak2.upgrade() {
+                        refresh_addons_ui(&ui, &shared2.lock().unwrap());
+                    }
+                });
             }
             // سحب الحساب يطلقه إشعار جاهزية الجلسة بالتوازي.
             // أول صف لا ينتظر انضمام كل المانيفستات: جلب مبكر
@@ -3869,7 +4238,7 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                     fetch_home_rows(dir_e, shared_e, weak_e);
                 });
             }
-            load_manifests(&dir, &shared, &weak, saved);
+            load_manifests(&dir, &shared, &weak, urls);
             perf_log(&dir, "مانيفستات الإضافات المحلية", started);
             request_addon_logos(dir.clone(), shared.clone(), weak.clone());
             fetch_home_rows(dir.clone(), shared.clone(), weak.clone());
@@ -3877,28 +4246,42 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
     }
 }
 
-/// جلب مانيفستات متوازٍ محدود مع ظهور تدريجي في الواجهة بترتيب
-/// القائمة؛ إضافة بطيئة لا تحجب الباقي.
-fn load_manifests(dir: &PathBuf, shared: &Shared, weak: &slint::Weak<MainWindow>, saved: Vec<(bool, String)>) {
+/// جلب مانيفستات متوازٍ محدود؛ كل نتيجة تملأ خانة رابطها
+/// في موضعها فلا يضيع ترتيب القائمة، والفشل يُكتب خطأً على
+/// الخانة الظاهرة بدل اختفائها. إضافة بطيئة لا تحجب الباقي.
+fn load_manifests(dir: &PathBuf, shared: &Shared, weak: &slint::Weak<MainWindow>, urls: Vec<String>) {
     let dir2 = dir.clone();
-    // تدريجي فعلاً: كل مانيفست يظهر فور وصوله، لا بعد أبطأ إضافة.
     parallel_stream(
-        saved,
-        move |(enabled, url)| {
-            let endpoint = AddonEndpoint::normalize(&url).ok()?;
-            let (body, _) =
-                core_net::get_cached(&dir2, &endpoint.manifest_url(), 24 * 3600).ok()?;
-            let manifest = Manifest::parse(&body).ok()?;
-            Some(InstalledAddon { endpoint, manifest, enabled })
+        urls,
+        move |url| {
+            let result = (|| -> Result<Manifest, String> {
+                let endpoint = AddonEndpoint::normalize(&url)
+                    .map_err(|_| "رابط إضافة غير صالح".to_owned())?;
+                let (body, _) =
+                    core_net::get_cached(&dir2, &endpoint.manifest_url(), 24 * 3600)
+                        .map_err(|_| "تعذر تحميل Manifest".to_owned())?;
+                Manifest::parse(&body).map_err(|_| "تعذر تحميل Manifest".to_owned())
+            })();
+            match result {
+                Ok(manifest) => Ok((url, manifest)),
+                Err(error) => Err((url, error)),
+            }
         },
         |_, loaded| {
-            let Some(addon) = loaded else { return };
+            let (url, manifest, error) = match loaded {
+                Ok((url, manifest)) => (url, Some(manifest), None),
+                Err((url, error)) => (url, None, Some(error)),
+            };
             {
                 let mut store = shared.lock().unwrap();
-                if store.addons.iter().any(|a| a.manifest.id == addon.manifest.id) {
-                    return;
+                if let Some(slot) = store.addons.iter_mut().find(|a| a.url == url) {
+                    if manifest.is_some() {
+                        slot.manifest = manifest;
+                        slot.error = None;
+                    } else {
+                        slot.error = error;
+                    }
                 }
-                store.addons.push(addon);
             }
             let weak2 = weak.clone();
             let shared2 = shared.clone();
@@ -3910,4 +4293,81 @@ fn load_manifests(dir: &PathBuf, shared: &Shared, weak: &slint::Weak<MainWindow>
             });
         },
     );
+}
+
+#[cfg(test)]
+mod addon_merge_tests {
+    use super::*;
+
+    fn item(enabled: bool, url: &str) -> (bool, String, Option<String>) {
+        (enabled, url.to_owned(), None)
+    }
+
+    #[test]
+    fn dedup_by_normalized_url_not_manifest_id() {
+        // نفس الإضافة بصيغتين: stremio:// وhttps بلا manifest.
+        let list = normalize_addon_list(vec![
+            item(true, "stremio://example.com/addon/manifest.json"),
+            item(false, "example.com/addon"),
+            item(true, "https://other.example.com/manifest.json"),
+        ]);
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].1, "https://example.com/addon/manifest.json");
+        assert!(list[0].0); // الأولى (نسخة الحساب) تبقى
+    }
+
+    #[test]
+    fn account_replace_keeps_sort_order_and_adds_defaults() {
+        let account = vec![
+            item(true, "https://b.example.com/manifest.json"),
+            item(false, "https://a.example.com/manifest.json"),
+        ];
+        match merge_account_list(account, &[], false) {
+            AccountMerge::Replace(list) => {
+                assert_eq!(list[0].1, "https://b.example.com/manifest.json");
+                assert_eq!(list[1].1, "https://a.example.com/manifest.json");
+                assert!(!list[1].0);
+                assert!(list.iter().any(|(_, u, _)| u == DEFAULT_CINEMETA));
+                assert!(list.iter().any(|(_, u, _)| u == DEFAULT_OPENSUBTITLES));
+            }
+            _ => panic!("expected Replace"),
+        }
+    }
+
+    #[test]
+    fn empty_server_first_time_migrates_local() {
+        let local = vec![item(true, "https://a.example.com/manifest.json")];
+        assert!(matches!(
+            merge_account_list(vec![], &local, false),
+            AccountMerge::MigrateLocal
+        ));
+    }
+
+    #[test]
+    fn empty_server_after_sync_keeps_local() {
+        let local = vec![item(true, "https://a.example.com/manifest.json")];
+        assert!(matches!(
+            merge_account_list(vec![], &local, true),
+            AccountMerge::KeepLocal
+        ));
+        // وفارغ بلا محلي: لا ترحيل ولا مسح.
+        assert!(matches!(
+            merge_account_list(vec![], &[], false),
+            AccountMerge::KeepLocal
+        ));
+    }
+
+    #[test]
+    fn failed_manifest_slot_stays_visible_with_error() {
+        let mut slot = AddonSlot::new(true, "https://a.example.com/manifest.json", None);
+        slot.error = Some("تعذر تحميل Manifest".to_owned());
+        let mut store = Store::default();
+        store.addons.push(slot);
+        let items = addon_items(&store);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].description.as_str(), "تعذر تحميل Manifest");
+        assert_eq!(items[0].name.as_str(), "a.example.com");
+        // ولا تدخل الرئيسية بلا مانيفست.
+        assert!(store.enabled_addons().is_empty());
+    }
 }

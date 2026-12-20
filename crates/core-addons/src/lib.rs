@@ -568,12 +568,24 @@ pub struct AddonEndpoint {
 }
 
 impl AddonEndpoint {
-    /// تطبيع رابط تثبيت كما يلصقه المستخدم.
-    /// TODO(تأكيد كود): تطبيع AddonTransportUrls الدقيق — خصوصاً
-    /// `stremio://` وتحويل http إلى https. حتى التأكيد: نقبل
-    /// http/https كما هي دون ترقية، ونرفض غيرهما بدل تخمين.
+    /// تطبيع رابط تثبيت كما في موج (بطاقة verify-mawj §3):
+    /// قصّ، حذف fragment، `stremio://` تصبح `https://`، وبلا
+    /// مخطط يُضاف `https://`، وإلحاق `/manifest.json` عند
+    /// غيابه مع إبقاء query. بهذا تتطابق نسختا الحساب والمحلي
+    /// لنفس الإضافة مهما اختلفت صيغة الرابط.
     pub fn normalize(input: &str) -> Result<AddonEndpoint, AddonError> {
         let input = input.trim();
+        let input = input.split('#').next().unwrap_or_default();
+        let owned;
+        let input = if let Some(rest) = input.strip_prefix("stremio://") {
+            owned = format!("https://{rest}");
+            owned.as_str()
+        } else if input.contains("://") {
+            input
+        } else {
+            owned = format!("https://{input}");
+            owned.as_str()
+        };
         let (without_query, query) = match input.split_once('?') {
             Some((head, q)) if !q.is_empty() => (head, Some(q.to_owned())),
             Some((head, _)) => (head, None),
@@ -920,7 +932,19 @@ mod tests {
             "https://example.com/addon/stream/series/tt123:1:2.json"
         );
         assert_eq!(encode_segment("a b"), "a%20b");
-        assert!(AddonEndpoint::normalize("stremio://example.com/manifest.json").is_err());
+        // stremio:// وبلا مخطط وfragment كما في موج.
+        assert_eq!(
+            AddonEndpoint::normalize("stremio://example.com/manifest.json")
+                .unwrap()
+                .manifest_url(),
+            "https://example.com/manifest.json"
+        );
+        assert_eq!(
+            AddonEndpoint::normalize("example.com/addon#frag")
+                .unwrap()
+                .manifest_url(),
+            "https://example.com/addon/manifest.json"
+        );
         assert!(AddonEndpoint::normalize("https://").is_err());
     }
 
