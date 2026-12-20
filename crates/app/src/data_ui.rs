@@ -5,7 +5,7 @@
 //! الإضافات قد تحمل سراً في query: تُحفظ في مجلد التطبيق الخاص
 //! فقط ولا تُسجَّل أبداً.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -62,6 +62,13 @@ struct Store {
     hero: Vec<HeroData>,
     /// كاش ذاكرة للصور المفكوكة بمفتاح ImageRequest::key.
     images: HashMap<String, PixelBuffer>,
+    /// مفاتيح صور قيد الجلب/الفكّ الآن: طلبها من مسار ثانٍ
+    /// (لقطة ثم صف ثم طلب شامل) كان يفكّها مرتين وثلاثاً وكل
+    /// تسليم مكرر يعيد بناء النموذج كاملاً (تجربة 159).
+    images_inflight: HashSet<String>,
+    /// ترتيب إدخال الصور للإخلاء الأقدم أولاً بدل ترتيب
+    /// HashMap الاعتباطي الذي طرد صور متابعة مرئية.
+    image_order: std::collections::VecDeque<String>,
     /// id العمل -> (النوع، العنوان) كما ظهر في الكتالوجات.
     work_types: std::collections::HashMap<String, (String, String)>,
     /// العمل المفتوح حالياً (النوع، id، العنوان).
@@ -121,28 +128,45 @@ impl Store {
     }
 
     fn insert_images(&mut self, batch: HashMap<String, PixelBuffer>) {
-        // سقف ذاكرة بالبايتات (160MB) مع إخلاء جزئي: التفريغ
-        // الكلي السابق عند 384 صورة كان يفرض إعادة فكّ كل شيء.
-        let new_keys: std::collections::HashSet<String> =
-            batch.keys().cloned().collect();
-        self.images.extend(batch);
-        let bytes = |m: &HashMap<String, PixelBuffer>| -> usize {
-            m.values().map(|b| (b.width() * b.height() * 4) as usize).sum()
-        };
-        if bytes(&self.images) > 160 * 1024 * 1024 {
-            let old: Vec<String> = self
-                .images
-                .keys()
-                .filter(|k| !new_keys.contains(*k))
-                .cloned()
-                .collect();
-            for key in old {
-                if bytes(&self.images) <= 128 * 1024 * 1024 {
-                    break;
-                }
-                self.images.remove(&key);
+        // سقف ذاكرة بالبايتات (160MB) وإخلاء أقدم-إدخالاً أولاً
+        // حتى 128MB، مع حماية دفعة الوصول وصور متابعة المشاهدة
+        // وخلفيات Hero المعروفة الرابط: الإخلاء الاعتباطي السابق
+        // طرد صور متابعة طُلبت مبكراً فعادت البطاقات فارغة بلا
+        // إعادة طلب (تجربة 159). حساب البايتات مرة واحدة لا
+        // داخل حلقة الإخلاء على خيط الواجهة.
+        let new_keys: HashSet<String> = batch.keys().cloned().collect();
+        for key in batch.keys() {
+            self.images_inflight.remove(key);
+            if !self.images.contains_key(key) {
+                self.image_order.push_back(key.clone());
             }
         }
+        self.images.extend(batch);
+        let size_of = |b: &PixelBuffer| (b.width() * b.height() * 4) as usize;
+        let mut total: usize = self.images.values().map(size_of).sum();
+        if total <= 160 * 1024 * 1024 {
+            return;
+        }
+        let mut protected: HashSet<String> = new_keys;
+        for url in self.backdrop_urls.values() {
+            protected.insert(ImageRequest::backdrop(url.clone()).key());
+        }
+        for h in &self.hero {
+            if let Some(url) = &h.backdrop_url {
+                protected.insert(ImageRequest::backdrop(url.clone()).key());
+            }
+        }
+        let mut kept: std::collections::VecDeque<String> = Default::default();
+        while let Some(key) = self.image_order.pop_front() {
+            if total <= 128 * 1024 * 1024 || protected.contains(&key) {
+                kept.push_back(key);
+                continue;
+            }
+            if let Some(buf) = self.images.remove(&key) {
+                total -= size_of(&buf);
+            }
+        }
+        self.image_order = kept;
     }
 }
 
@@ -378,6 +402,40 @@ fn refresh_home_ui(ui: &MainWindow, store: &Store) {
 
 /// طلب صور غير موجودة في كاش الذاكرة؛ كل دفعة (كاش قرص ثم شبكة)
 /// تصل مرة واحدة فتُدخل وتعيد بناء النموذج مرة واحدة.
+/// دمج إعادة بناء النموذج: دفعات الصور المتتابعة (كل 12) كانت
+/// تعيد بناء الرئيسية كلها (~240 بطاقة) عشرات المرات عند
+/// الإقلاع. الآن إعادة بناء واحدة مجدولة بعد 40ms كحد أقصى
+/// لكل دالة إعادة بناء، والدفعات اللاحقة تنضم إليها.
+fn schedule_rebuild(
+    shared: Shared,
+    weak: slint::Weak<MainWindow>,
+    rebuild: fn(&MainWindow, &Store),
+) {
+    use std::sync::OnceLock;
+    static PENDING: OnceLock<Mutex<HashSet<usize>>> = OnceLock::new();
+    let pending = PENDING.get_or_init(|| Mutex::new(HashSet::new()));
+    let key = rebuild as usize;
+    {
+        let mut set = pending.lock().unwrap();
+        if !set.insert(key) {
+            return;
+        }
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        {
+            let pending = PENDING.get().unwrap();
+            pending.lock().unwrap().remove(&key);
+        }
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak.upgrade() {
+                let store = shared.lock().unwrap();
+                rebuild(&ui, &store);
+            }
+        });
+    });
+}
+
 fn request_images(
     dir: PathBuf,
     shared: Shared,
@@ -385,29 +443,66 @@ fn request_images(
     requests: Vec<ImageRequest>,
     rebuild: fn(&MainWindow, &Store),
 ) {
+    // ترشيح الموجود وقيد الطيران وتسجيل الجديد ذرّياً تحت القفل
+    // نفسه: مسارات الإقلاع المتداخلة (لقطة/صف/شامل/متابعة)
+    // كانت تطلب الصورة نفسها وتفكّها مراراً.
     let requests: Vec<ImageRequest> = {
-        let store = shared.lock().unwrap();
-        requests
+        let mut store = shared.lock().unwrap();
+        let mut seen: HashSet<String> = HashSet::new();
+        let filtered: Vec<ImageRequest> = requests
             .into_iter()
-            .filter(|r| !store.images.contains_key(&r.key()))
-            .collect()
+            .filter(|r| {
+                let key = r.key();
+                seen.insert(key.clone())
+                    && !store.images.contains_key(&key)
+                    && !store.images_inflight.contains(&key)
+            })
+            .collect();
+        for r in &filtered {
+            store.images_inflight.insert(r.key());
+        }
+        filtered
     };
     if requests.is_empty() {
         return;
     }
+    let pending: Arc<Mutex<HashSet<String>>> =
+        Arc::new(Mutex::new(requests.iter().map(|r| r.key()).collect()));
     load_images(dir, requests, move |batch| {
+        // دفعة فارغة = إشارة اكتمال من load_images: حرّر مفاتيح
+        // الفشل من قيد الطيران حتى يمكن إعادة طلبها لاحقاً.
+        if batch.is_empty() {
+            let rest: Vec<String> =
+                pending.lock().unwrap().drain().collect();
+            if !rest.is_empty() {
+                let shared = shared.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let mut store = shared.lock().unwrap();
+                    for key in rest {
+                        store.images_inflight.remove(&key);
+                    }
+                });
+            }
+            return;
+        }
+        {
+            let mut p = pending.lock().unwrap();
+            for key in batch.keys() {
+                p.remove(key);
+            }
+        }
         let shared = shared.clone();
         let weak = weak.clone();
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = weak.upgrade() {
                 let mut store = shared.lock().unwrap();
                 store.insert_images(batch);
-                rebuild(&ui, &store);
+                drop(store);
+                schedule_rebuild(shared.clone(), weak.clone(), rebuild);
             }
         });
     });
 }
-
 /// لوجوهات الإضافات الحالية (كاش أولاً عبر request_images).
 fn request_addon_logos(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
     let requests: Vec<ImageRequest> = {

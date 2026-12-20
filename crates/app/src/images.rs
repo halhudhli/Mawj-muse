@@ -373,6 +373,7 @@ where
             .collect();
         if pending.is_empty() {
             maybe_evict_disk_cache(&dir, &batch_urls);
+            deliver(HashMap::new());
             return;
         }
         let dir2 = dir.clone();
@@ -401,6 +402,8 @@ where
         if !batch.is_empty() {
             deliver(batch);
         }
+        // إشارة اكتمال: دفعة فارغة تحرّر مفاتيح الفشل عند المستدعي.
+        deliver(HashMap::new());
         // بعد التسليم: إخلاء LRU إن تجاوز الكاش حدّه (مخنوق
         // بدقيقة، وملفات هذه الدفعة محمية في هذه الجولة).
         maybe_evict_disk_cache(&dir, &batch_urls);

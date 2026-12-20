@@ -85,12 +85,13 @@ component WaveLayer inherits Rectangle {
     in property <duration> drift: 24s;
     in property <bool> animated: true;
     property <float> phase: 0;
-    init => { phase = 1; }
-    // الأنيميشن يقف فعلياً عند الإيقاف؛ شرط داخل x وحده كان
-    // يبقي إعادة رسم الشاشة كل إطار إلى الأبد.
+    // عند الإيقاف لا يبدأ الأنيميشن أصلاً: iteration-count: 1
+    // كان يشغّله مرة كاملة 14-24 ثانية بعد كل صفحة (تجربة 159:
+    // ثقل تنقل) رغم ثبات x بصرياً.
+    init => { if (root.animated) { phase = 1; } }
     animate phase {
         duration: root.drift;
-        iteration-count: root.animated ? -1 : 1;
+        iteration-count: -1;
         easing: linear;
     }
     clip: true;

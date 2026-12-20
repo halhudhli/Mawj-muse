@@ -58,19 +58,22 @@ component NavItem inherits Rectangle {
     // الرموز النصية السابقة لم تكن في خط ثمانية فاختفت على الجهاز.
     // حركة الأيقونة المختارة: نبض حجم هادئ؛ أيقونات Gentleface
     // المتحركة (SMIL) تُرسم ساكنة في Slint فتُحرَّك هنا.
+    // نبضة واحدة عند الإنشاء بشفافية فقط وحجم ثابت: النبض
+    // اللانهائي بتغيير عرض SVG كان يمنع خمول الواجهة أبداً
+    // ويعيد التخطيط كل إطار (تجربة 159: ثقل تنقل).
     property <float> pulse: 0;
     init => { pulse = 1; }
     animate pulse {
-        duration: 1400ms;
-        iteration-count: Phase1Nav.nav-id == root.nav-id ? -1 : 1;
+        duration: 900ms;
+        iteration-count: 1;
         easing: ease-in-out;
-        direction: alternate;
     }
     Image {
         source: root.icon;
-        width: 23px * (Phase1Nav.nav-id == root.nav-id
-            ? 1 + 0.14 * root.pulse : 1);
+        width: 23px;
         height: self.width;
+        opacity: Phase1Nav.nav-id == root.nav-id
+            ? 0.72 + 0.28 * root.pulse : 1;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         colorize: Phase1Nav.nav-id == root.nav-id ? Theme.gold-light : Theme.muted;
