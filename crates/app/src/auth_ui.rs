@@ -642,8 +642,93 @@ pub fn push_addon_urls(
     })
 }
 
+/// ملف شخصي من sync_pull_profiles كما في موج: رقمه
+/// profile_index (1..6) وuses_primary_addons تعني أن ملفاً
+/// ثانوياً يستخدم إضافات الملف الرئيسي ولا يدفع لها.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Profile {
+    pub index: i64,
+    pub name: String,
+    pub uses_primary_addons: bool,
+}
+
+static PROFILES: Mutex<Vec<Profile>> = Mutex::new(Vec::new());
+static ACTIVE_PROFILE: Mutex<i64> = Mutex::new(1);
+
+pub fn active_profile_id() -> i64 {
+    *ACTIVE_PROFILE.lock().unwrap()
+}
+
+/// تعيين الملف النشط وحفظه محلياً ليبقى بعد الإغلاق.
+pub fn set_active_profile_id(index: i64) {
+    *ACTIVE_PROFILE.lock().unwrap() = index;
+    if let Some(dir) = AUTH_DATA_DIR.lock().unwrap().clone() {
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join("active-profile.txt"), index.to_string());
+    }
+}
+
+/// resolveEffectiveProfileId بمعنى موج: 1 إن كان الملف
+/// النشط ثانوياً يستخدم إضافات الرئيسي، وإلا رقم النشط.
+fn resolve_effective_profile_id(active: i64, profiles: &[Profile]) -> i64 {
+    if active != 1
+        && profiles
+            .iter()
+            .any(|p| p.index == active && p.uses_primary_addons)
+    {
+        1
+    } else {
+        active
+    }
+}
+
+pub fn effective_addon_profile_id() -> i64 {
+    resolve_effective_profile_id(active_profile_id(), &PROFILES.lock().unwrap())
+}
+
+/// سحب الملفات الشخصية وتحديث الحالة؛ ملف نشط لم يعد في
+/// القائمة يرجع إلى 1. الفشل خطأ مهيكل لا قائمة صامتة.
+pub fn pull_profiles() -> Result<Vec<Profile>, SyncError> {
+    let root = rpc_result("sync_pull_profiles", "{}")
+        .map_err(|raw| classify_raw(&raw))?;
+    let items = root.as_array().ok_or(SyncError::Parse)?;
+    let profiles: Vec<Profile> = items
+        .iter()
+        .filter_map(|item| {
+            let index = item
+                .get("profile_index")
+                .and_then(Json::as_i64)
+                .or_else(|| item.get("id").and_then(Json::as_i64))?;
+            Some(Profile {
+                index,
+                name: item
+                    .get("name")
+                    .and_then(Json::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+                uses_primary_addons: item
+                    .get("uses_primary_addons")
+                    .and_then(Json::as_bool)
+                    .unwrap_or(false),
+            })
+        })
+        .collect();
+    *PROFILES.lock().unwrap() = profiles.clone();
+    if !profiles.is_empty() && !profiles.iter().any(|p| p.index == active_profile_id()) {
+        set_active_profile_id(1);
+    }
+    Ok(profiles)
+}
+
 pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
     *AUTH_DATA_DIR.lock().unwrap() = Some(data_dir.clone());
+    if let Ok(text) = std::fs::read_to_string(data_dir.join("active-profile.txt")) {
+        if let Ok(index) = text.trim().parse::<i64>() {
+            if (1..=6).contains(&index) {
+                *ACTIVE_PROFILE.lock().unwrap() = index;
+            }
+        }
+    }
     // استعادة جلسة محفوظة: الصريح القديم إن وُجد يُقرأ فوراً
     // على خيط الواجهة كما كان (لا انتظار Keystore)، ثم خيط
     // خلفي يرحّله مشفراً ويحذفه؛ وإن غاب ينتظر الخيط جاهزية
@@ -815,12 +900,13 @@ fn esc(s: &str) -> String {
     core_services::json_escape(s)
 }
 
-/// سحب مكتبة الملف 1: (النوع، id، العنوان).
+/// سحب مكتبة الملف النشط: (النوع، id، العنوان).
 pub fn pull_library() -> Vec<(String, String, String)> {
-    let Some(root) = rpc(
-        "sync_pull_library",
-        "{\"p_profile_id\":1,\"p_limit\":500,\"p_offset\":0}",
-    ) else {
+    let body = format!(
+        "{{\"p_profile_id\":{},\"p_limit\":500,\"p_offset\":0}}",
+        active_profile_id()
+    );
+    let Some(root) = rpc("sync_pull_library", &body) else {
         return Vec::new();
     };
     root.as_array()
@@ -860,7 +946,8 @@ pub fn push_library(items: &[(String, String, String)]) {
         })
         .collect();
     let body = format!(
-        "{{\"p_profile_id\":1,\"p_items\":[{}]}}",
+        "{{\"p_profile_id\":{},\"p_items\":[{}]}}",
+        active_profile_id(),
         entries.join(",")
     );
     let _ = rpc("sync_push_library_items", &body);
@@ -868,10 +955,11 @@ pub fn push_library(items: &[(String, String, String)]) {
 
 /// سحب تقدم المشاهدة: (النوع، id، video_id، الموضع ms، المدة ms).
 pub fn pull_progress() -> Vec<(String, String, String, i64, i64)> {
-    let Some(root) = rpc(
-        "sync_pull_watch_progress",
-        "{\"p_profile_id\":1,\"p_limit\":200}",
-    ) else {
+    let body = format!(
+        "{{\"p_profile_id\":{},\"p_limit\":200}}",
+        active_profile_id()
+    );
+    let Some(root) = rpc("sync_pull_watch_progress", &body) else {
         return Vec::new();
     };
     root.as_array()
@@ -902,7 +990,8 @@ pub fn push_progress(type_: &str, id: &str, position_ms: i64, duration_ms: i64) 
         .map(|d| d.as_millis())
         .unwrap_or(0);
     let body = format!(
-        "{{\"p_profile_id\":1,\"p_entries\":[{{\"content_id\":\"{}\",\"content_type\":\"{}\",\"video_id\":\"{}\",\"position\":{position_ms},\"duration\":{duration_ms},\"last_watched\":{now},\"progress_key\":\"{}:{}\"}}]}}",
+        "{{\"p_profile_id\":{},\"p_entries\":[{{\"content_id\":\"{}\",\"content_type\":\"{}\",\"video_id\":\"{}\",\"position\":{position_ms},\"duration\":{duration_ms},\"last_watched\":{now},\"progress_key\":\"{}:{}\"}}]}}",
+        active_profile_id(),
         esc(id),
         esc(type_),
         esc(id),
@@ -1218,5 +1307,18 @@ mod tests {
             counter.fetch_add(1, Ordering::SeqCst);
         }));
         assert_eq!(count.load(Ordering::SeqCst), 2);
+    }
+    #[test]
+    fn effective_profile_uses_primary_when_flagged() {
+        let profiles = vec![
+            Profile { index: 1, name: "رئيسي".to_owned(), uses_primary_addons: false },
+            Profile { index: 2, name: "ثانوي".to_owned(), uses_primary_addons: true },
+            Profile { index: 3, name: "مستقل".to_owned(), uses_primary_addons: false },
+        ];
+        assert_eq!(resolve_effective_profile_id(1, &profiles), 1);
+        assert_eq!(resolve_effective_profile_id(2, &profiles), 1);
+        assert_eq!(resolve_effective_profile_id(3, &profiles), 3);
+        // ملف غير معروف في القائمة يبقى رقمه كما هو.
+        assert_eq!(resolve_effective_profile_id(4, &profiles), 4);
     }
 }

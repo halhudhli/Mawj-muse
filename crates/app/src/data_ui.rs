@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use core_addons::{
     parse_catalog_response, parse_meta_response, parse_stream_response,
-    AddonEndpoint, InstalledAddon, Manifest, Resource,
+    AddonEndpoint, CatalogDef, InstalledAddon, Manifest, ManifestHints, Resource,
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
@@ -486,7 +486,7 @@ fn install_slots(
     // الرئيسية تُحدَّث حتى لو كل المانيفستات معروفة: الترتيب
     // أو التفعيل قد تغيّرا في قائمة الحساب.
     request_addon_logos(dir.clone(), shared.clone(), weak.clone());
-    fetch_home_rows(dir.clone(), shared.clone(), weak.clone());
+    schedule_home_fetch(dir.clone(), shared.clone(), weak.clone());
 }
 
 /// دفع تغييرات يدوية (تثبيت/تفعيل/حذف/ترتيب) إلى الحساب
@@ -501,10 +501,17 @@ fn schedule_addon_push(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindo
         if GENERATION.load(Ordering::SeqCst) != generation {
             return;
         }
+        // ملف ثانوي يستخدم إضافات الرئيسي لا يدفع لها كما في موج.
+        if crate::auth_ui::effective_addon_profile_id()
+            != crate::auth_ui::active_profile_id()
+        {
+            return;
+        }
+        let profile_id = crate::auth_ui::active_profile_id();
         let items = slot_list(&shared.lock().unwrap());
-        match crate::auth_ui::push_addon_urls(1, &items) {
+        match crate::auth_ui::push_addon_urls(profile_id, &items) {
             Ok(()) => {
-                mark_addons_synced(&dir, 1);
+                mark_addons_synced(&dir, profile_id);
                 perf_note(&dir, &format!("دُفعت إضافات الحساب: {}", items.len()));
             }
             Err(crate::auth_ui::SyncError::NoSession) => {}
@@ -537,7 +544,15 @@ fn pull_account_addons(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindo
     }
     loop {
         PENDING.store(false, Ordering::SeqCst);
-        match crate::auth_ui::pull_addon_urls(1) {
+        // الملفات أولاً حتى يُحسم الملف الفعّال للإضافات
+        // (ثانوي يستخدم إضافات الرئيسي) قبل السحب.
+        if let Err(error) = crate::auth_ui::pull_profiles() {
+            if error != crate::auth_ui::SyncError::NoSession {
+                perf_note(&dir, &format!("سحب الملفات الشخصية: {}", error.diag()));
+            }
+        }
+        let profile_id = crate::auth_ui::effective_addon_profile_id();
+        match crate::auth_ui::pull_addon_urls(profile_id) {
             Ok(account) => {
                 perf_note(&dir, &format!("مزامنة إضافات الحساب: وصلت {} إضافة", account.len()));
                 let weak_clear = weak.clone();
@@ -558,10 +573,10 @@ fn pull_account_addons(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindo
                         current
                     }
                 };
-                match merge_account_list(account, &local, addons_synced_before(&dir, 1)) {
+                match merge_account_list(account, &local, addons_synced_before(&dir, profile_id)) {
                     AccountMerge::Replace(list) => {
                         install_slots(&dir, &shared, &weak, list);
-                        mark_addons_synced(&dir, 1);
+                        mark_addons_synced(&dir, profile_id);
                     }
                     AccountMerge::MigrateLocal => {
                         // خادم فارغ أول مرة: المحلي يُرحَّل دفعاً
@@ -570,14 +585,14 @@ fn pull_account_addons(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindo
                         if shared.lock().unwrap().addons.is_empty() {
                             install_slots(&dir, &shared, &weak, normalize_addon_list(local.clone()));
                         }
-                        match crate::auth_ui::push_addon_urls(1, &normalize_addon_list(local)) {
+                        match crate::auth_ui::push_addon_urls(profile_id, &normalize_addon_list(local)) {
                             Ok(()) => mark_addons_synced(&dir, 1),
                             Err(error) => perf_note(&dir, &error.diag()),
                         }
                     }
                     AccountMerge::KeepLocal => {
                         perf_note(&dir, "مزامنة إضافات الحساب: خادم فارغ بعد مزامنة، إبقاء المحلي");
-                        mark_addons_synced(&dir, 1);
+                        mark_addons_synced(&dir, profile_id);
                         if shared.lock().unwrap().addons.is_empty() && !local.is_empty() {
                             install_slots(&dir, &shared, &weak, normalize_addon_list(local));
                         }
@@ -953,26 +968,74 @@ fn load_home_snapshot(dir: &PathBuf, shared: &Shared, weak: &slint::Weak<MainWin
     true
 }
 
+/// خطط كتالوجات الرئيسية كما في موج: كل كتالوج بلا extra
+/// إلزامي من كل إضافة مفعّلة بترتيب الإضافات ثم ترتيب
+/// المانيفست، وتكرار يُزال بمفتاح النوع+اسم الكتالوج. لا
+/// سقف 8 ولا 4 لكل إضافة كما كان يحجب صفوف إضافات لاحقة؛
+/// التوازي المحدود (6) والكاش يحكمان الحمل لا الحذف.
+fn home_catalog_plans(addons: &[InstalledAddon]) -> Vec<(String, String, String, String)> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut plans = Vec::new();
+    for addon in addons {
+        for catalog in addon.manifest.catalogs.iter().filter(|c| !c.is_search_only()) {
+            let title = if catalog.name.is_empty() {
+                addon.manifest.name.clone()
+            } else {
+                catalog.name.clone()
+            };
+            let key = format!("{}:{}", catalog.type_, title);
+            if seen.contains(&key) {
+                continue;
+            }
+            seen.push(key);
+            plans.push((
+                addon.endpoint.catalog_url(&catalog.type_, &catalog.id, &[]),
+                title,
+                format!("{}:{}:{}", addon.manifest.id, catalog.type_, catalog.id),
+                catalog.type_.clone(),
+            ));
+        }
+    }
+    plans
+}
+
+/// جدولة جولة رئيسية واحدة: طلبات متقاربة (مانيفستات محلي،
+/// إضافات حساب، تثبيت) تندمج في جولة واحدة بعد 300ms، وطلب
+/// أثناء جولة جارية يعيد جولة واحدة بعدها لا ثلاثاً متوازية
+/// تتسابق على النموذج كما كان.
+fn schedule_home_fetch(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    static GENERATION: AtomicU64 = AtomicU64::new(0);
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    static PENDING: AtomicBool = AtomicBool::new(false);
+    let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        if GENERATION.load(Ordering::SeqCst) != generation {
+            return;
+        }
+        if RUNNING.swap(true, Ordering::SeqCst) {
+            PENDING.store(true, Ordering::SeqCst);
+            return;
+        }
+        loop {
+            PENDING.store(false, Ordering::SeqCst);
+            fetch_home_rows(dir.clone(), shared.clone(), weak.clone());
+            if !PENDING.load(Ordering::SeqCst) {
+                RUNNING.store(false, Ordering::SeqCst);
+                break;
+            }
+        }
+    });
+}
+
 fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
     let started = std::time::Instant::now();
     let addons: Vec<InstalledAddon> = {
         let store = shared.lock().unwrap();
         store.enabled_addons()
     };
-    // خطط الكتالوجات بترتيبها ثم جلب متوازٍ محدود؛ كان كل
-    // كتالوج ينتظر سابقه فتتأخر الرئيسية بمجموع الأزمنة.
-    let mut plans: Vec<(String, String, String, String)> = Vec::new();
-    for addon in &addons {
-        for catalog in addon.manifest.catalogs.iter().filter(|c| !c.is_search_only()).take(4) {
-            if plans.len() >= 8 { break; }
-            plans.push((
-                addon.endpoint.catalog_url(&catalog.type_, &catalog.id, &[]),
-                if catalog.name.is_empty() { addon.manifest.name.clone() } else { catalog.name.clone() },
-                format!("{}:{}:{}", addon.manifest.id, catalog.type_, catalog.id),
-                catalog.type_.clone(),
-            ));
-        }
-    }
+    let plans = home_catalog_plans(&addons);
     let dir2 = dir.clone();
     // تدريجي: كل صف يظهر ويطلب صوره فور وصوله بترتيب خطته،
     // لا بعد أبطأ كتالوج ولا بعد TMDB.
@@ -3687,9 +3750,7 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                                 let dir3 = dir2.clone();
                                 let shared3 = shared2.clone();
                                 let weak3 = weak2.clone();
-                                std::thread::spawn(move || {
-                                    fetch_home_rows(dir3, shared3, weak3)
-                                });
+                                schedule_home_fetch(dir3, shared3, weak3);
                             }
                         }
                         Err(message) => state.set_status_text(message.into()),
@@ -3892,11 +3953,22 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
     *PROGRESS_DIR.lock().unwrap() = Some(data_dir.clone());
     refresh_continue_ui_store(ui, &data_dir, Some(&shared.lock().unwrap()));
     request_continue_images(data_dir.clone(), shared.clone(), ui.as_weak());
+    // مكتبة وتقدم الحساب عند كل جاهزية جلسة (استعادة/دخول
+    // جديد) لا مرة عند الربط تسابق الاستعادة كما كان.
     {
-        let shared2 = shared.clone();
-        let dir2 = data_dir.clone();
-        let weak2 = ui.as_weak();
-        std::thread::spawn(move || {
+        let shared = shared.clone();
+        let dir = data_dir.clone();
+        let weak = ui.as_weak();
+        crate::auth_ui::on_session_ready(move || {
+            let shared2 = shared.clone();
+            let dir2 = dir.clone();
+            let weak2 = weak.clone();
+            std::thread::spawn(move || {
+            use std::sync::atomic::{AtomicBool, Ordering};
+            static RUNNING: AtomicBool = AtomicBool::new(false);
+            if RUNNING.swap(true, Ordering::SeqCst) {
+                return;
+            }
             // مزامنة: مكتبة وتقدم الحساب يندمجان مع المحلي.
             let remote = crate::auth_ui::pull_library();
             if !remote.is_empty() {
@@ -3993,9 +4065,10 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                     );
                 }
             }
+            RUNNING.store(false, Ordering::SeqCst);
+            });
         });
     }
-
 
     // المشاهدة الجماعية الحقيقية (RPC + Realtime) في party_ui.
 
@@ -4076,9 +4149,7 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                                 let shared3 = shared2.clone();
                                 let dir3 = dir2.clone();
                                 let weak3 = ui.as_weak();
-                                std::thread::spawn(move || {
-                                    fetch_home_rows(dir3, shared3, weak3)
-                                });
+                                schedule_home_fetch(dir3, shared3, weak3);
                             }
                             Err(msg) => state.set_error_text(msg.into()),
                         }
@@ -4225,23 +4296,13 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                     }
                 });
             }
-            // سحب الحساب يطلقه إشعار جاهزية الجلسة بالتوازي.
-            // أول صف لا ينتظر انضمام كل المانيفستات: جلب مبكر
-            // بعد 400ms بما وصل، ثم الجلب الكامل بعد اكتمالها؛
-            // منع تكرار الصور قيد الطيران يمنع ازدواج الفكّ.
-            {
-                let dir_e = dir.clone();
-                let shared_e = shared.clone();
-                let weak_e = weak.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_millis(400));
-                    fetch_home_rows(dir_e, shared_e, weak_e);
-                });
-            }
+            // سحب الحساب يطلقه إشعار جاهزية الجلسة بالتوازي
+            // ويدمج نتيجته فور وصولها؛ جولة الرئيسية مجدولة
+            // واحدة تندمج فيها طلبات المحلي والحساب.
             load_manifests(&dir, &shared, &weak, urls);
             perf_log(&dir, "مانيفستات الإضافات المحلية", started);
             request_addon_logos(dir.clone(), shared.clone(), weak.clone());
-            fetch_home_rows(dir.clone(), shared.clone(), weak.clone());
+            schedule_home_fetch(dir.clone(), shared.clone(), weak.clone());
         });
     }
 }
@@ -4369,5 +4430,44 @@ mod addon_merge_tests {
         assert_eq!(items[0].name.as_str(), "a.example.com");
         // ولا تدخل الرئيسية بلا مانيفست.
         assert!(store.enabled_addons().is_empty());
+    }
+    #[test]
+    fn home_plans_have_no_cap_and_keep_order() {
+        // 3 إضافات × 5 كتالوجات = 15 خطة بترتيبها، لا سقف 8
+        // ولا 4 لكل إضافة يحجبان إضافات لاحقة كما كان.
+        let make = |addon_index: usize| InstalledAddon {
+            endpoint: AddonEndpoint::normalize(&format!(
+                "https://a{addon_index}.example.com/manifest.json"
+            ))
+            .unwrap(),
+            manifest: Manifest {
+                id: format!("addon{addon_index}"),
+                name: format!("إضافة {addon_index}"),
+                version: "1".to_owned(),
+                description: None,
+                logo: None,
+                background: None,
+                resources: Vec::new(),
+                types: Vec::new(),
+                id_prefixes: Vec::new(),
+                catalogs: (0..5)
+                    .map(|i| CatalogDef {
+                        type_: "movie".to_owned(),
+                        id: format!("cat{i}"),
+                        name: format!("كتالوج {addon_index}-{i}"),
+                        extra: Vec::new(),
+                    })
+                    .collect(),
+                behavior_hints: ManifestHints {
+                    configurable: false,
+                    configuration_required: false,
+                },
+            },
+            enabled: true,
+        };
+        let plans = home_catalog_plans(&[make(0), make(1), make(2)]);
+        assert_eq!(plans.len(), 15);
+        assert_eq!(plans[0].2, "addon0:movie:cat0");
+        assert_eq!(plans[14].2, "addon2:movie:cat4");
     }
 }
