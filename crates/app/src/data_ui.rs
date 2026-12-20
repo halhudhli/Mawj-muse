@@ -69,6 +69,8 @@ struct Store {
     /// ترتيب إدخال الصور للإخلاء الأقدم أولاً بدل ترتيب
     /// HashMap الاعتباطي الذي طرد صور متابعة مرئية.
     image_order: std::collections::VecDeque<String>,
+    /// أعمال متابعة جُرّب استكمال meta لها هذه الجلسة.
+    continue_meta_tried: HashSet<String>,
     /// id العمل -> (النوع، العنوان) كما ظهر في الكتالوجات.
     work_types: std::collections::HashMap<String, (String, String)>,
     /// العمل المفتوح حالياً (النوع، id، العنوان).
@@ -1277,6 +1279,7 @@ fn open_work(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, id: St
                 {
                     let mut store = shared.lock().unwrap();
                     store.remember_poster(&id, enrich.poster_url.as_ref());
+                    store.remember_backdrop(&id, enrich.backdrop_url.as_ref());
                     // بوستر البطاقة المعروف يبقى إن غاب عن meta.
                     if enrich.poster_url.is_none() {
                         if let Some(previous) = &store.details_enrich {
@@ -2566,13 +2569,14 @@ fn save_continue_posters(dir: &PathBuf, store: &Store) {
     let text: String = load_progress(dir)
         .iter()
         .filter_map(|(_, id, _, _, _)| {
-            let poster = store.poster_urls.get(id).cloned().unwrap_or_default();
+            let base = base_work_id(id);
+            let poster = store.poster_urls.get(base).cloned().unwrap_or_default();
             let backdrop =
-                store.backdrop_urls.get(id).cloned().unwrap_or_default();
+                store.backdrop_urls.get(base).cloned().unwrap_or_default();
             if poster.is_empty() && backdrop.is_empty() {
                 None
             } else {
-                Some(format!("{id}\t{poster}\t{backdrop}\n"))
+                Some(format!("{base}\t{poster}\t{backdrop}\n"))
             }
         })
         .collect();
@@ -2607,28 +2611,145 @@ fn refresh_home_and_continue(ui: &MainWindow, store: &Store) {
     }
 }
 
+/// id العمل الأساسي: تقدم Trakt/Simkl يلصق `:موسم:حلقة` بالid
+/// فلا يطابق خرائط الصور المفهرسة بالعمل وحده.
+fn base_work_id(id: &str) -> &str {
+    let mut parts = id.rsplitn(3, ':');
+    let (Some(e), Some(s), Some(base)) = (parts.next(), parts.next(), parts.next()) else {
+        return id;
+    };
+    if !base.is_empty()
+        && s.chars().all(|c| c.is_ascii_digit())
+        && e.chars().all(|c| c.is_ascii_digit())
+    {
+        base
+    } else {
+        id
+    }
+}
+
+fn episode_text_of(id: &str) -> String {
+    let mut parts = id.rsplitn(3, ':');
+    let (Some(e), Some(s), Some(_)) = (parts.next(), parts.next(), parts.next()) else {
+        return String::new();
+    };
+    if s.chars().all(|c| c.is_ascii_digit()) && e.chars().all(|c| c.is_ascii_digit()) {
+        format!("S{s} E{e}")
+    } else {
+        String::new()
+    }
+}
+
+/// استكمال meta لأعمال متابعة مجهولة الرابط: إصلاح 157 حفظ
+/// رابطاً رآه التطبيق في صفوف اليوم فقط، فعمل المزامنة من جهاز
+/// آخر بقي فارغاً أبداً (تجربة 159). الآن يُجلب meta من إضافات
+/// Meta المفعّلة بتوازٍ محدود، ويُحفظ الرابط والعنوان وصورة
+/// الحلقة إن وُجدت، ثم تُطلب الصور.
+fn backfill_continue_meta(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
+    let (unknown, addons): (Vec<(String, String)>, Vec<InstalledAddon>) = {
+        let mut store = shared.lock().unwrap();
+        let unknown: Vec<(String, String)> = load_progress(&dir)
+            .iter()
+            .filter(|(_, _, _, pos, dur)| *dur > 0.0 && *pos > 10.0 && *pos < dur * 0.95)
+            .take(20)
+            .filter_map(|(type_, id, _, _, _)| {
+                let base = base_work_id(id).to_owned();
+                if store.poster_urls.contains_key(&base)
+                    || store.backdrop_urls.contains_key(&base)
+                    || store.continue_meta_tried.contains(&base)
+                {
+                    None
+                } else {
+                    store.continue_meta_tried.insert(base.clone());
+                    Some((type_.clone(), base))
+                }
+            })
+            .collect();
+        let addons = store
+            .addons
+            .iter()
+            .filter(|a| a.enabled && a.manifest.has_resource(&Resource::Meta))
+            .cloned()
+            .collect();
+        (unknown, addons)
+    };
+    if unknown.is_empty() || addons.is_empty() {
+        return;
+    }
+    std::thread::spawn(move || {
+        let dir2 = dir.clone();
+        let results = parallel_map(unknown, move |(type_, id)| {
+            let mut found = None;
+            for addon in &addons {
+                let url = addon.endpoint.meta_url(&type_, &id);
+                if let Ok((body, _)) = core_net::get_cached(&dir2, &url, 6 * 3600) {
+                    if let Ok(meta) = parse_meta_response(&body) {
+                        found = Some(meta);
+                        break;
+                    }
+                }
+            }
+            (type_, id, found)
+        });
+        let mut any = false;
+        {
+            let mut store = shared.lock().unwrap();
+            for (type_, id, meta) in &results {
+                if let Some(meta) = meta {
+                    any = true;
+                    store.remember_poster(id, meta.preview.poster.as_ref());
+                    store.remember_backdrop(
+                        id,
+                        meta.preview.background.as_ref().or(meta.preview.poster.as_ref()),
+                    );
+                    if !meta.preview.name.is_empty() {
+                        store.work_types.insert(
+                            id.clone(),
+                            (type_.clone(), meta.preview.name.clone()),
+                        );
+                    }
+                }
+            }
+            if any {
+                save_continue_posters(&dir, &store);
+            }
+        }
+        if any {
+            request_continue_images(dir, shared, weak);
+        }
+    });
+}
+
 /// طلب صور أعمال المتابعة ذات الروابط المعروفة صراحة، وإعادة
 /// بناء بطاقاتها مع كل دفعة تصل.
 fn request_continue_images(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
+    // الخلفية والبوستر معاً: اختيار واحد كان يترك البطاقة فارغة
+    // إن فشل جلب الخلفية رغم وجود البوستر مفكوكاً.
     let requests: Vec<ImageRequest> = {
         let store = shared.lock().unwrap();
-        load_progress(&dir)
-            .iter()
-            .filter_map(|(_, id, _, _, _)| {
-                if let Some(url) = store.backdrop_urls.get(id) {
-                    Some(ImageRequest::backdrop(url.clone()))
-                } else {
-                    store.poster_urls.get(id).cloned().map(ImageRequest::poster)
-                }
-            })
-            .collect()
+        let mut out = Vec::new();
+        for (_, id, _, _, _) in load_progress(&dir).iter().take(20) {
+            let base = base_work_id(id);
+            if let Some(url) = store.backdrop_urls.get(base) {
+                out.push(ImageRequest::backdrop(url.clone()));
+            }
+            if let Some(url) = store.poster_urls.get(base) {
+                out.push(ImageRequest::poster(url.clone()));
+            }
+        }
+        out
     };
-    if requests.is_empty() {
-        return;
+    if !requests.is_empty() {
+        request_images(
+            dir.clone(),
+            shared.clone(),
+            weak.clone(),
+            requests,
+            refresh_home_and_continue,
+        );
     }
-    request_images(dir, shared, weak, requests, refresh_home_and_continue);
+    backfill_continue_meta(dir, shared, weak);
 }
-
 /// بطاقات المتابعة كانت فارغة في فيديو التجربة: الخلفية لم
 /// تُربط أبداً والعنوان يصل فارغاً من مزامنة الحساب. الآن
 /// العنوان من work_types والخلفية من بوستر العمل المعروف.
@@ -2637,23 +2758,28 @@ fn refresh_continue_ui_store(ui: &MainWindow, dir: &PathBuf, store: Option<&Stor
         .filter(|(_, _, _, pos, dur)| *dur > 0.0 && *pos > 10.0 && *pos < dur * 0.95)
         .take(20)
         .map(|(_, id, title, pos, dur)| {
+            let base = base_work_id(&id).to_owned();
             let title = if title.is_empty() {
-                store.and_then(|st| st.work_types.get(&id)).map(|(_, t)| t.clone()).unwrap_or_default()
+                store.and_then(|st| st.work_types.get(&base)).map(|(_, t)| t.clone()).unwrap_or_default()
             } else { title };
+            // بديل عند العرض: غياب صورة الخلفية المفكوكة لا يخفي
+            // بوستراً موجوداً في الذاكرة.
             let backdrop = match store {
                 Some(st) => {
-                    if let Some(url) = st.backdrop_urls.get(&id) {
-                        st.image(&ImageRequest::backdrop(url.clone()))
-                    } else if let Some(url) = st.poster_urls.get(&id) {
-                        st.image(&ImageRequest::poster(url.clone()))
-                    } else {
-                        Default::default()
+                    let bg = st.backdrop_urls.get(&base)
+                        .map(|url| st.image(&ImageRequest::backdrop(url.clone())));
+                    match bg {
+                        Some(img) if img.size().width > 0 => img,
+                        _ => st.poster_urls.get(&base)
+                            .map(|url| st.image(&ImageRequest::poster(url.clone())))
+                            .unwrap_or_default(),
                     }
                 }
                 None => Default::default(),
             };
             ContinueItem {
-                id: id.into(), title: title.into(), episode_text: "".into(),
+                episode_text: episode_text_of(&id).into(),
+                id: id.into(), title: title.into(),
                 badge_text: format!("متبقي {} د", ((dur - pos) / 60.0).ceil() as i64).into(),
                 progress: (pos / dur) as f32, backdrop,
             }
@@ -2776,8 +2902,13 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
             open_work(dir2.clone(), shared2.clone(), weak2.clone(), id.to_string());
         };
         let open2 = open.clone();
+        let open3 = open.clone();
         ui.global::<HomeState>().on_poster_opened(open);
         ui.global::<HomeState>().on_hero_opened(open2);
+        // نقر بطاقة المتابعة كان ميتاً: لا معالج Rust أصلاً.
+        ui.global::<HomeState>().on_continue_opened(move |id: SharedString| {
+            open3(base_work_id(id.as_str()).to_owned().into());
+        });
     }
     {
         let shared2 = shared.clone();
