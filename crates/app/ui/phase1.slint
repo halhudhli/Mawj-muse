@@ -172,9 +172,7 @@ export component Phase1Shell inherits Rectangle {
         x: parent.width - 76px;
         width: 76px;
         height: parent.height;
-        background: Theme.sea-raised.with-alpha(0.96);
-        border-color: Theme.gold.with-alpha(0.14);
-        border-width: 1px;
+        background: @linear-gradient(180deg, #070D14E6 0%, #070D1499 100%);
         VerticalLayout {
             padding-top: 44px; padding-left: 15px; padding-right: 15px; padding-bottom: 16px;
             spacing: 14px;
@@ -186,8 +184,8 @@ export component Phase1Shell inherits Rectangle {
                     alignment: center;
                     Rectangle {
                         width: 34px; height: 34px; border-radius: 17px;
-                        background: Theme.gold.with-alpha(0.20);
-                        border-color: Theme.gold; border-width: 1.5px;
+                        background: @linear-gradient(135deg, #8E8AC9 0%, #3A3767 55%, #1B1A33 100%);
+                        border-color: #FFFFFF40; border-width: 1px;
                         Text {
                             text: "م"; color: Theme.gold-light;
                             font-size: 16px; font-weight: 700;

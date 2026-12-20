@@ -108,12 +108,8 @@ export component MainWindow inherits Window {
     }
 
     if !root.show-player && !root.show-splash: Phase1Shell { width: parent.width; height: parent.height; }
-    if !root.show-player && !root.show-splash: Rectangle {
-        x: 12px; y: 12px; width: 150px; height: 40px; border-radius: 20px;
-        background: Theme.gold.with-alpha(0.16);
-        Text { text: "تجربة المشغّل"; color: Theme.gold; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
-        TouchArea { clicked => { root.show-player = true; } }
-    }
+    // زر «تجربة المشغّل» العائم حُذف: غير موجود في المرجع
+    // وكان أول ما يكسر مطابقة التصميم على كل شاشة (159).
     if root.show-player: PlayerTestPage {
         close => { root.show-player = false; }
     }

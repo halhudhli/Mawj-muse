@@ -468,7 +468,7 @@ export component SettingsPage inherits Rectangle {
     // حالة ارتباط OAuth تُقرأ من الحفظ الآمن عند فتح أي صفحة
     // فرعية (خيط خلفي عند Rust) فلا تبقى قديمة بعد حفظ مفتاح.
     init => { SettingsState.oauth-refresh(); }
-    SeaBackground { width: parent.width; height: parent.height; }
+    SeaBackground { width: parent.width; height: parent.height; wave-start: 0.40; }
     VerticalLayout {
         // المرجع: right ‏100 (24 بعد الشريط) وleft ‏40.
         padding-left: 40px;
@@ -591,7 +591,7 @@ export component SettingsPage inherits Rectangle {
 // صف 58 وخطا 14/11). هنا صف 76 بوصف كامل 16/13.
 export component SwitchesPage inherits Rectangle {
     background: Theme.sea;
-    SeaBackground { width: parent.width; height: parent.height; }
+    SeaBackground { width: parent.width; height: parent.height; wave-start: 0.40; }
     VerticalLayout {
         padding-left: 40px;
         padding-right: 24px;
@@ -741,7 +741,7 @@ component LayerBlock inherits VerticalLayout {
 
 export component SettingsHubPage inherits Rectangle {
     background: Theme.sea;
-    SeaBackground { width: parent.width; height: parent.height; }
+    SeaBackground { width: parent.width; height: parent.height; wave-start: 0.40; }
     Flickable {
         width: parent.width;
         height: parent.height;

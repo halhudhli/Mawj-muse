@@ -25,7 +25,7 @@ export global SearchState {
     in property <string> discover-catalog-label;
     in property <string> discover-genre-label;
     in property <[PosterItem]> discover-items;
-    in property <int> discover-columns: 7; // حسب العرض عند Rust
+    in property <int> discover-columns: 6; // حسب العرض عند Rust
     // النتائج: صف لكل كتالوج («Cinemeta - مسلسلات») تصل تباعاً.
     in property <[CatalogRow]> result-rows;
     in property <bool> loading: false;
@@ -136,7 +136,7 @@ component BarePoster inherits Rectangle {
 }
 
 export component SearchPage inherits Rectangle {
-    SeaBackground { width: parent.width; height: parent.height; }
+    SeaBackground { width: parent.width; height: parent.height; wave-start: 0.70; }
     property <bool> searching: SearchState.query != "";
 
     Flickable {
