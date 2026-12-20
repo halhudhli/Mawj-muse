@@ -14,6 +14,7 @@ mod data_ui;
 mod images;
 mod jni_player;
 mod party_ui;
+mod perf;
 mod person_ui;
 mod screens_ui;
 mod taste_ui;
@@ -146,6 +147,14 @@ fn run(diag: core_store::Diagnostics, data_dir: PathBuf) -> Result<(), slint::Pl
         }
     };
     secrets::init(data_dir.clone());
+    perf::init(data_dir.clone());
+    // أول إطار مرسوم فعلاً لا أول دورة حدث: به يُقاس زمن
+    // الإقلاع الحقيقي على التابلت في perf.txt.
+    let _ = ui.window().set_rendering_notifier(|state, _api| {
+        if matches!(state, slint::RenderingState::AfterRendering) {
+            crate::perf::first("أول إطار");
+        }
+    });
     #[cfg(target_os = "android")]
     {
         boot_stage("attach");
@@ -181,6 +190,7 @@ fn run(diag: core_store::Diagnostics, data_dir: PathBuf) -> Result<(), slint::Pl
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 fn android_main(app: slint::android::AndroidApp) {
+    perf::mark_process_start();
     // طبقة Java كتبت diagnostics.txt قبل تحميل هذه المكتبة.
     let data_dir = app
         .internal_data_path()
@@ -214,6 +224,7 @@ fn android_main(app: slint::android::AndroidApp) {
 
 #[cfg(not(target_os = "android"))]
 pub fn main() -> Result<(), slint::PlatformError> {
+    perf::mark_process_start();
     set_boot_dir(std::env::temp_dir());
     install_panic_hook();
     boot_stage("entry");

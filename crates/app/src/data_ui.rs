@@ -55,6 +55,22 @@ struct HeroData {
     backdrop_url: Option<String>,
 }
 
+/// إثراء عنصر متابعة واحد؛ الحقل الفارغ يعني غير معروف بعد.
+#[derive(Clone, Default)]
+struct ContinueEnrich {
+    title: String,
+    poster: String,
+    backdrop: String,
+    logo: String,
+    episode_thumbnail: String,
+}
+
+impl ContinueEnrich {
+    fn has_card_image(&self) -> bool {
+        !self.episode_thumbnail.is_empty() || !self.backdrop.is_empty()
+    }
+}
+
 /// الافتراضيتان كما في موج: Cinemeta تُزرع أول تشغيل و
 /// OpenSubtitles العربية مضمّنة دائماً (بطاقة verify-mawj §3).
 const DEFAULT_CINEMETA: &str = "https://v3-cinemeta.strem.io/manifest.json";
@@ -179,8 +195,17 @@ struct Store {
     /// ترتيب إدخال الصور للإخلاء الأقدم أولاً بدل ترتيب
     /// HashMap الاعتباطي الذي طرد صور متابعة مرئية.
     image_order: std::collections::VecDeque<String>,
-    /// أعمال متابعة جُرّب استكمال meta لها هذه الجلسة.
-    continue_meta_tried: HashSet<String>,
+    /// أعمال متابعة جُرّب استكمال meta لها هذه الجلسة، بعدد
+    /// إضافات Meta المؤهلة وقت التجربة: وصول مانيفست جديد
+    /// يزيد العدد فيُعاد الطلب، وغياب أي إضافة مؤهلة لا
+    /// يعلّم العمل «مجرَّباً» أبداً (تسميم 164: الاستدعاء عند
+    /// الربط قبل تحميل أي إضافة كان يمنع الجلب طوال الجلسة).
+    continue_meta_tried: HashMap<String, usize>,
+    /// سجل إثراء متابعة المشاهدة الدائم بمفتاح id التقدم
+    /// الكامل (أو الأساسي للقديم): عنوان وبوستر وخلفية وشعار
+    /// وصورة حلقة في سجل واحد كما كاش إثراء موج، لا ملف
+    /// روابط جانبي يُعاد كتابته فيسقط مجهول الرابط.
+    continue_enrich: HashMap<String, ContinueEnrich>,
     /// id العمل -> (النوع، العنوان) كما ظهر في الكتالوجات.
     work_types: std::collections::HashMap<String, (String, String)>,
     /// العمل المفتوح حالياً (النوع، id، العنوان).
@@ -382,23 +407,20 @@ where
 /// سطر قياس أداء يُلحق بـperf.txt في مجلد البيانات ويُطبع؛
 /// به يُقارن زمن قراءة الملفات/الإضافات قبل/بعد وعلى التابلت.
 fn perf_log(dir: &PathBuf, label: &str, started: std::time::Instant) {
-    let line = format!("{label}: {}ms | {}\n", started.elapsed().as_millis(), core_net::perf_snapshot());
-    eprint!("[perf] {line}");
-    use std::io::Write;
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("perf.txt")) {
-        let _ = f.write_all(line.as_bytes());
-    }
+    let _ = dir;
+    crate::perf::note(&format!(
+        "{label}: {}ms | {}",
+        started.elapsed().as_millis(),
+        core_net::perf_snapshot()
+    ));
 }
 
 
 /// سطر تشخيص بلا أسرار يُلحق بـperf.txt (فشل مزامنة الإضافات
 /// مثلاً) حتى يُقرأ سبب الفشل على التابلت بلا adb.
 fn perf_note(dir: &PathBuf, line: &str) {
-    eprintln!("[perf] {line}");
-    use std::io::Write;
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("perf.txt")) {
-        let _ = f.write_all(format!("{line}\n").as_bytes());
-    }
+    let _ = dir;
+    crate::perf::note(line);
 }
 
 /// علامة «سبق أن زامنا إضافات هذا الملف»: بها يُميَّز خادم
@@ -726,6 +748,7 @@ fn refresh_addons_ui(ui: &MainWindow, store: &Store) {
 /// والترتيب كما كانا قبل ربط الصور؛ الصورة من الكاش أو فارغة
 /// (placeholder في الواجهة) حتى تصل دفعتها.
 fn refresh_home_ui(ui: &MainWindow, store: &Store) {
+    let rebuild_started = std::time::Instant::now();
     let home = ui.global::<HomeState>();
     home.set_loading(false);
     let hero: Vec<HeroItem> = store
@@ -773,6 +796,7 @@ fn refresh_home_ui(ui: &MainWindow, store: &Store) {
         })
         .collect();
     home.set_catalog_rows(ModelRc::new(VecModel::from(rows)));
+    crate::perf::rebuild("الرئيسية", rebuild_started);
 }
 
 /// طلب صور غير موجودة في كاش الذاكرة؛ كل دفعة (كاش قرص ثم شبكة)
@@ -844,6 +868,9 @@ fn request_images(
     let pending: Arc<Mutex<HashSet<String>>> =
         Arc::new(Mutex::new(requests.iter().map(|r| r.key()).collect()));
     load_images(dir, requests, move |batch| {
+        if !batch.is_empty() {
+            crate::perf::first("أول صورة");
+        }
         // دفعة فارغة = إشارة اكتمال من load_images: حرّر مفاتيح
         // الفشل من قيد الطيران حتى يمكن إعادة طلبها لاحقاً.
         if batch.is_empty() {
@@ -1059,7 +1086,7 @@ fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) 
         let Some(row) = fetched else { return };
         if !first_row_logged {
             first_row_logged = true;
-            perf_log(&dir, "أول صف رئيسية ظاهر", started);
+            crate::perf::first("أول صف رئيسية ظاهر");
         }
         arrived.push((index, row));
         arrived.sort_by_key(|(i, _)| *i);
@@ -1183,7 +1210,7 @@ fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) 
     // بوسترات أعمال المكتبة قد تكون عُرفت الآن من الصفوف:
     // تُحفظ روابطها للإقلاع وتُطلب صورها (كاش أولاً كالعادة).
     save_library_posters(&dir, &shared.lock().unwrap());
-    save_continue_posters(&dir, &shared.lock().unwrap());
+    save_continue_enrich(&dir, &mut shared.lock().unwrap());
     request_continue_images(dir.clone(), shared.clone(), weak.clone());
     request_library_images(dir, shared, weak);
 }
@@ -2977,48 +3004,172 @@ fn refresh_continue_ui(ui: &MainWindow, dir: &PathBuf) {
     refresh_continue_ui_store(ui, dir, None)
 }
 
-/// روابط صور أعمال المتابعة محفوظة للإقلاع: `id\tposter\tbackdrop`.
-/// التقدم نفسه لا يحفظ رابطاً، فعمل خارج صفوف اليوم كان يبقى
-/// بلا صورة أبداً (سبب فراغ البطاقات في تجربة abonoura).
-fn continue_posters_path(dir: &PathBuf) -> PathBuf {
-    dir.join("continue-posters.txt")
+/// سجل إثراء المتابعة الدائم: سطر لكل عنصر
+/// `id\tالنوع\tالعنوان\tposter\tbackdrop\tlogo\tthumbnail`.
+/// النوع محفوظ لإعادة طلب meta بعد إقلاع بلا تقدم حسابي.
+fn continue_enrich_path(dir: &PathBuf) -> PathBuf {
+    dir.join("continue-enrich.txt")
 }
 
-fn save_continue_posters(dir: &PathBuf, store: &Store) {
-    let text: String = load_progress(dir)
-        .iter()
-        .filter_map(|(_, id, _, _, _)| {
-            let base = base_work_id(id);
-            let poster = store.poster_urls.get(base).cloned().unwrap_or_default();
-            let backdrop =
-                store.backdrop_urls.get(base).cloned().unwrap_or_default();
-            if poster.is_empty() && backdrop.is_empty() {
-                None
-            } else {
-                Some(format!("{base}\t{poster}\t{backdrop}\n"))
-            }
-        })
-        .collect();
-    let _ = std::fs::create_dir_all(dir);
-    let _ = std::fs::write(continue_posters_path(dir), text);
+fn clean_url_field(url: &str) -> &str {
+    if url.is_empty()
+        || url.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        ""
+    } else {
+        url
+    }
 }
 
-fn load_continue_posters(dir: &PathBuf, store: &mut Store) {
-    if let Ok(text) = std::fs::read_to_string(continue_posters_path(dir)) {
+fn serialize_continue_enrich(
+    map: &HashMap<String, ContinueEnrich>,
+    types: &HashMap<String, String>,
+) -> String {
+    let mut keys: Vec<&String> = map.keys().collect();
+    keys.sort();
+    let mut out = String::new();
+    for key in keys {
+        let e = &map[key];
+        if e.title.is_empty()
+            && e.poster.is_empty()
+            && e.backdrop.is_empty()
+            && e.logo.is_empty()
+            && e.episode_thumbnail.is_empty()
+        {
+            continue;
+        }
+        out.push_str(&format!(
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            clean_field(key),
+            clean_field(types.get(key).map(|t| t.as_str()).unwrap_or("")),
+            clean_field(&e.title),
+            clean_url_field(&e.poster),
+            clean_url_field(&e.backdrop),
+            clean_url_field(&e.logo),
+            clean_url_field(&e.episode_thumbnail),
+        ));
+    }
+    out
+}
+
+fn parse_continue_enrich(
+    text: &str,
+) -> (HashMap<String, ContinueEnrich>, HashMap<String, String>) {
+    let mut map = HashMap::new();
+    let mut types = HashMap::new();
+    for line in text.lines() {
+        let f: Vec<&str> = line.split('\t').collect();
+        if f.len() < 7 || f[0].is_empty() {
+            continue;
+        }
+        if !f[1].is_empty() {
+            types.insert(f[0].to_owned(), f[1].to_owned());
+        }
+        map.insert(
+            f[0].to_owned(),
+            ContinueEnrich {
+                title: f[2].to_owned(),
+                poster: clean_url_field(f[3]).to_owned(),
+                backdrop: clean_url_field(f[4]).to_owned(),
+                logo: clean_url_field(f[5]).to_owned(),
+                episode_thumbnail: clean_url_field(f[6]).to_owned(),
+            },
+        );
+    }
+    (map, types)
+}
+
+/// تحميل سجل الإثراء وترحيل ملف الروابط الجانبي القديم
+/// (`continue-posters.txt`) إليه مرة واحدة، وملء خرائط
+/// البوستر/الخلفية منه حتى تعمل بقية المسارات كما كانت.
+fn load_continue_enrich(dir: &PathBuf, store: &mut Store) {
+    if let Ok(text) = std::fs::read_to_string(continue_enrich_path(dir)) {
+        let (map, _types) = parse_continue_enrich(&text);
+        store.continue_enrich = map;
+    }
+    if let Ok(text) = std::fs::read_to_string(dir.join("continue-posters.txt")) {
         for line in text.lines() {
             let mut parts = line.split('\t');
             if let (Some(id), Some(poster), Some(backdrop)) =
                 (parts.next(), parts.next(), parts.next())
             {
-                if !poster.is_empty() {
-                    store.remember_poster(id, Some(&poster.to_owned()));
+                let entry = store.continue_enrich.entry(id.to_owned()).or_default();
+                if entry.poster.is_empty() {
+                    entry.poster = clean_url_field(poster).to_owned();
                 }
-                if !backdrop.is_empty() {
-                    store.remember_backdrop(id, Some(&backdrop.to_owned()));
+                if entry.backdrop.is_empty() {
+                    entry.backdrop = clean_url_field(backdrop).to_owned();
                 }
             }
         }
     }
+    let entries: Vec<(String, ContinueEnrich)> = store
+        .continue_enrich
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    for (id, entry) in entries {
+        let base = base_work_id(&id).to_owned();
+        if !entry.poster.is_empty() {
+            store.remember_poster(&base, Some(&entry.poster));
+        }
+        if !entry.backdrop.is_empty() {
+            store.remember_backdrop(&base, Some(&entry.backdrop));
+        }
+        if !entry.title.is_empty() {
+            store
+                .work_types
+                .entry(base)
+                .or_insert_with(|| (String::new(), entry.title.clone()));
+        }
+    }
+}
+
+/// حفظ سجل الإثراء كاملاً: يدمج ما عُرف من صفوف اليوم
+/// (poster/backdrop/title) في سجلات عناصر التقدم الحالية
+/// ولا يسقط سجلاً قديماً لم يظهر اليوم — إعادة الكتابة
+/// السابقة كانت تحذف مجهول الرابط نهائياً.
+fn save_continue_enrich(dir: &PathBuf, store: &mut Store) {
+    let mut types: HashMap<String, String> = HashMap::new();
+    for (type_, id, title, _, _) in load_progress(dir) {
+        types.insert(id.clone(), type_);
+        let base = base_work_id(&id).to_owned();
+        let poster = store.poster_urls.get(&base).cloned().unwrap_or_default();
+        let backdrop = store.backdrop_urls.get(&base).cloned().unwrap_or_default();
+        let known_title = store
+            .work_types
+            .get(&base)
+            .map(|(_, t)| t.clone())
+            .unwrap_or_default();
+        let entry = store.continue_enrich.entry(id).or_default();
+        if entry.poster.is_empty() {
+            entry.poster = poster;
+        }
+        if entry.backdrop.is_empty() {
+            entry.backdrop = backdrop;
+        }
+        if entry.title.is_empty() {
+            entry.title = if title.is_empty() { known_title } else { title };
+        }
+    }
+    // سجلات قديمة بلا تقدم حالي: تُملأ من الخرائط إن عُرفت.
+    let keys: Vec<String> = store.continue_enrich.keys().cloned().collect();
+    for key in keys {
+        let base = base_work_id(&key).to_owned();
+        let poster = store.poster_urls.get(&base).cloned().unwrap_or_default();
+        let backdrop = store.backdrop_urls.get(&base).cloned().unwrap_or_default();
+        if let Some(entry) = store.continue_enrich.get_mut(&key) {
+            if entry.poster.is_empty() {
+                entry.poster = poster;
+            }
+            if entry.backdrop.is_empty() {
+                entry.backdrop = backdrop;
+            }
+        }
+    }
+    let text = serialize_continue_enrich(&store.continue_enrich, &types);
+    let _ = std::fs::create_dir_all(dir);
+    let _ = std::fs::write(continue_enrich_path(dir), text);
 }
 
 /// إعادة بناء الرئيسية والمتابعة معاً عند وصول دفعات الصور؛
@@ -3059,104 +3210,260 @@ fn episode_text_of(id: &str) -> String {
     }
 }
 
-/// استكمال meta لأعمال متابعة مجهولة الرابط: إصلاح 157 حفظ
-/// رابطاً رآه التطبيق في صفوف اليوم فقط، فعمل المزامنة من جهاز
-/// آخر بقي فارغاً أبداً (تجربة 159). الآن يُجلب meta من إضافات
-/// Meta المفعّلة بتوازٍ محدود، ويُحفظ الرابط والعنوان وصورة
-/// الحلقة إن وُجدت، ثم تُطلب الصور.
-fn backfill_continue_meta(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
-    let (unknown, addons): (Vec<(String, String)>, Vec<InstalledAddon>) = {
-        let mut store = shared.lock().unwrap();
-        let unknown: Vec<(String, String)> = load_progress(&dir)
-            .iter()
-            .filter(|(_, _, _, pos, dur)| *dur > 0.0 && *pos > 10.0 && *pos < dur * 0.95)
-            .take(20)
-            .filter_map(|(type_, id, _, _, _)| {
-                let base = base_work_id(id).to_owned();
-                if store.poster_urls.contains_key(&base)
-                    || store.backdrop_urls.contains_key(&base)
-                    || store.continue_meta_tried.contains(&base)
-                {
-                    None
-                } else {
-                    store.continue_meta_tried.insert(base.clone());
-                    Some((type_.clone(), base))
-                }
-            })
-            .collect();
-        let addons: Vec<InstalledAddon> = store
-            .enabled_addons()
-            .into_iter()
-            .filter(|a| a.manifest.has_resource(&Resource::Meta))
-            .collect();
-        (unknown, addons)
+/// هل تخدم إضافة Meta هذا العمل؟ ترشيح بالنوع وبادئة id من
+/// تعريف المورد نفسه، وإلا من المانيفست؛ الفراغ يعني الكل
+/// كما في بروتوكول Stremio. بلا ترشيح كانت كل إضافة تُسأل
+/// عن كل عمل فترد أخطاء/فراغات تُقبل وتُنهي البحث.
+fn meta_addon_matches(manifest: &Manifest, type_: &str, id: &str) -> bool {
+    let Some(def) = manifest
+        .resources
+        .iter()
+        .find(|r| r.resource == Resource::Meta)
+    else {
+        return false;
     };
-    if unknown.is_empty() || addons.is_empty() {
-        return;
-    }
-    std::thread::spawn(move || {
-        let dir2 = dir.clone();
-        let results = parallel_map(unknown, move |(type_, id)| {
-            let mut found = None;
-            for addon in &addons {
-                let url = addon.endpoint.meta_url(&type_, &id);
-                if let Ok((body, _)) = core_net::get_cached(&dir2, &url, 6 * 3600) {
-                    if let Ok(meta) = parse_meta_response(&body) {
-                        found = Some(meta);
-                        break;
-                    }
-                }
-            }
-            (type_, id, found)
-        });
-        let mut any = false;
-        {
-            let mut store = shared.lock().unwrap();
-            for (type_, id, meta) in &results {
-                if let Some(meta) = meta {
-                    any = true;
-                    store.remember_poster(id, meta.preview.poster.as_ref());
-                    store.remember_backdrop(
-                        id,
-                        meta.preview.background.as_ref().or(meta.preview.poster.as_ref()),
-                    );
-                    if !meta.preview.name.is_empty() {
-                        store.work_types.insert(
-                            id.clone(),
-                            (type_.clone(), meta.preview.name.clone()),
-                        );
-                    }
-                }
-            }
-            if any {
-                save_continue_posters(&dir, &store);
-            }
-        }
-        if any {
-            request_continue_images(dir, shared, weak);
-        }
-    });
+    let types = if def.types.is_empty() { &manifest.types } else { &def.types };
+    let prefixes = if def.id_prefixes.is_empty() {
+        &manifest.id_prefixes
+    } else {
+        &def.id_prefixes
+    };
+    (types.is_empty() || types.iter().any(|t| t == type_))
+        && (prefixes.is_empty() || prefixes.iter().any(|p| id.starts_with(p.as_str())))
 }
 
-/// طلب صور أعمال المتابعة ذات الروابط المعروفة صراحة، وإعادة
-/// بناء بطاقاتها مع كل دفعة تصل.
-fn request_continue_images(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
-    // الخلفية والبوستر معاً: اختيار واحد كان يترك البطاقة فارغة
-    // إن فشل جلب الخلفية رغم وجود البوستر مفكوكاً.
-    let requests: Vec<ImageRequest> = {
-        let store = shared.lock().unwrap();
+/// صورة الحلقة من videos: مطابقة id الكامل، وإلا الموسم/الحلقة
+/// المستخرجان من id التقدم `base:موسم:حلقة`.
+fn episode_thumbnail_of(
+    meta: &core_addons::MetaDetail,
+    full_id: &str,
+) -> Option<String> {
+    if let Some(video) = meta.videos.iter().find(|v| v.id == full_id) {
+        if video.thumbnail.is_some() {
+            return video.thumbnail.clone();
+        }
+    }
+    let mut parts = full_id.rsplitn(3, ':');
+    let (Some(e), Some(s), Some(_)) = (parts.next(), parts.next(), parts.next()) else {
+        return None;
+    };
+    let (Ok(season), Ok(episode)) = (s.parse::<i32>(), e.parse::<i32>()) else {
+        return None;
+    };
+    meta.videos
+        .iter()
+        .find(|v| v.season == Some(season) && v.episode == Some(episode))
+        .and_then(|v| v.thumbnail.clone())
+}
+
+/// meta يستحق القبول لإثراء البطاقة فقط إن حمل صورة بطاقة
+/// (خلفية/صورة حلقة) أو بوستراً؛ أول رد بلا صورة كان يُقبل
+/// ويوقف البحث عند إضافة لا تملك الصورة.
+fn meta_has_image(meta: &core_addons::MetaDetail, full_id: &str) -> bool {
+    meta.preview.background.is_some()
+        || meta.preview.poster.is_some()
+        || episode_thumbnail_of(meta, full_id).is_some()
+}
+
+/// استكمال meta لأعمال متابعة ناقصة الإثراء: يُطلب من كل
+/// إضافة Meta مؤهلة بالنوع/البادئة بالتوازي، ويُقبل أول رد
+/// بصورة بترتيب الإضافات، ويُحفظ في سجل الإثراء الدائم.
+/// لا تعليم «مجرَّب» قبل وجود إضافة مؤهلة، ووصول مانيفستات
+/// جديدة يعيد الطلب (عدد المؤهلات تغيّر).
+fn backfill_continue_meta(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
+    // (النوع، id الكامل، الأساسي، روابط meta المؤهلة بترتيبها)
+    let jobs: Vec<(String, String, String, Vec<String>)> = {
+        let mut store = shared.lock().unwrap();
+        let addons = store.enabled_addons();
         let mut out = Vec::new();
-        for (_, id, _, _, _) in load_progress(&dir).iter().take(20) {
-            let base = base_work_id(id);
-            if let Some(url) = store.backdrop_urls.get(base) {
-                out.push(ImageRequest::backdrop(url.clone()));
+        for (type_, id, title, pos, dur) in load_progress(&dir)
+            .into_iter()
+            .filter(|(_, _, _, pos, dur)| *dur > 0.0 && *pos > 10.0 && *pos < dur * 0.95)
+            .take(20)
+        {
+            let base = base_work_id(&id).to_owned();
+            let entry = store
+                .continue_enrich
+                .get(&id)
+                .or_else(|| store.continue_enrich.get(&base));
+            let has_card = entry.map(|e| e.has_card_image()).unwrap_or(false)
+                || store.backdrop_urls.contains_key(&base);
+            let has_title = !title.is_empty()
+                || entry.map(|e| !e.title.is_empty()).unwrap_or(false)
+                || store
+                    .work_types
+                    .get(&base)
+                    .map(|(_, t)| !t.is_empty())
+                    .unwrap_or(false);
+            if has_card && has_title {
+                continue;
             }
-            if let Some(url) = store.poster_urls.get(base) {
-                out.push(ImageRequest::poster(url.clone()));
+            let urls: Vec<String> = addons
+                .iter()
+                .filter(|a| meta_addon_matches(&a.manifest, &type_, &base))
+                .map(|a| a.endpoint.meta_url(&type_, &base))
+                .collect();
+            if urls.is_empty() {
+                // لا إضافة مؤهلة بعد: لا تعليم، فالمانيفستات
+                // القادمة ستعيد الاستدعاء.
+                continue;
             }
+            if store.continue_meta_tried.get(&base) == Some(&urls.len()) {
+                continue;
+            }
+            store.continue_meta_tried.insert(base.clone(), urls.len());
+            out.push((type_, id, base, urls));
         }
         out
     };
+    if jobs.is_empty() {
+        return;
+    }
+    std::thread::spawn(move || {
+        // كل (عمل، إضافة) مهمة مستقلة بالتوازي المحدود بدل
+        // تجربة الإضافات تسلسلياً لكل عمل.
+        let flat: Vec<(usize, usize, String)> = jobs
+            .iter()
+            .enumerate()
+            .flat_map(|(item, (_, _, _, urls))| {
+                urls.iter()
+                    .enumerate()
+                    .map(move |(addon, url)| (item, addon, url.clone()))
+            })
+            .collect();
+        let dir2 = dir.clone();
+        let results = parallel_map(flat, move |(item, addon, url)| {
+            let meta = core_net::get_cached(&dir2, &url, 6 * 3600)
+                .ok()
+                .and_then(|(body, _)| parse_meta_response(&body).ok());
+            (item, addon, meta)
+        });
+        let mut found_images = 0usize;
+        {
+            let mut store = shared.lock().unwrap();
+            for (item, (type_, id, base, _)) in jobs.iter().enumerate() {
+                let mut candidates: Vec<(usize, &core_addons::MetaDetail)> = results
+                    .iter()
+                    .filter(|(i, _, _)| *i == item)
+                    .filter_map(|(_, addon, meta)| meta.as_ref().map(|m| (*addon, m)))
+                    .collect();
+                candidates.sort_by_key(|(addon, _)| *addon);
+                // أول رد بصورة بترتيب الإضافات؛ وإلا أول رد
+                // بعنوان حتى لا تبقى البطاقة بلا اسم.
+                let chosen = candidates
+                    .iter()
+                    .find(|(_, meta)| meta_has_image(meta, id))
+                    .or_else(|| {
+                        candidates
+                            .iter()
+                            .find(|(_, meta)| !meta.preview.name.is_empty())
+                    })
+                    .map(|(_, meta)| *meta);
+                let Some(meta) = chosen else { continue };
+                if meta_has_image(meta, id) {
+                    found_images += 1;
+                }
+                let thumbnail = episode_thumbnail_of(meta, id);
+                {
+                    let entry = store.continue_enrich.entry(id.clone()).or_default();
+                    if entry.title.is_empty() {
+                        entry.title = meta.preview.name.clone();
+                    }
+                    if let Some(poster) = &meta.preview.poster {
+                        entry.poster = clean_url_field(poster).to_owned();
+                    }
+                    if let Some(backdrop) =
+                        meta.preview.background.as_ref().or(meta.preview.poster.as_ref())
+                    {
+                        entry.backdrop = clean_url_field(backdrop).to_owned();
+                    }
+                    if let Some(logo) = &meta.preview.logo {
+                        entry.logo = clean_url_field(logo).to_owned();
+                    }
+                    if let Some(thumb) = &thumbnail {
+                        entry.episode_thumbnail = clean_url_field(thumb).to_owned();
+                    }
+                }
+                store.remember_poster(base, meta.preview.poster.as_ref());
+                store.remember_backdrop(
+                    base,
+                    meta.preview.background.as_ref().or(meta.preview.poster.as_ref()),
+                );
+                if !meta.preview.name.is_empty() {
+                    store.work_types.insert(
+                        base.clone(),
+                        (type_.clone(), meta.preview.name.clone()),
+                    );
+                }
+            }
+            save_continue_enrich(&dir, &mut store);
+        }
+        crate::perf::note(&format!(
+            "استكمال meta للمتابعة: {} عمل، {} بصورة",
+            jobs.len(),
+            found_images
+        ));
+        request_continue_images(dir, shared, weak);
+    });
+}
+
+/// طلب صور بطاقات المتابعة من سجل الإثراء وخرائط الروابط،
+/// بمقاس البطاقة، مع سطر حالة في perf.txt عند تغيّر الأعداد.
+fn request_continue_images(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
+    let (requests, total, with_url) = {
+        let store = shared.lock().unwrap();
+        let mut out = Vec::new();
+        let mut total = 0usize;
+        let mut with_url = 0usize;
+        for (_, id, _, _pos, _dur) in load_progress(&dir)
+            .into_iter()
+            .filter(|(_, _, _, pos, dur)| *dur > 0.0 && *pos > 10.0 && *pos < dur * 0.95)
+            .take(20)
+        {
+            total += 1;
+            let base = base_work_id(&id);
+            let entry = store
+                .continue_enrich
+                .get(&id)
+                .or_else(|| store.continue_enrich.get(base));
+            let thumb = entry.map(|e| e.episode_thumbnail.clone()).unwrap_or_default();
+            let backdrop = entry
+                .map(|e| e.backdrop.clone())
+                .filter(|u| !u.is_empty())
+                .or_else(|| store.backdrop_urls.get(base).cloned())
+                .unwrap_or_default();
+            let poster = entry
+                .map(|e| e.poster.clone())
+                .filter(|u| !u.is_empty())
+                .or_else(|| store.poster_urls.get(base).cloned())
+                .unwrap_or_default();
+            if !thumb.is_empty() || !backdrop.is_empty() || !poster.is_empty() {
+                with_url += 1;
+            }
+            if !thumb.is_empty() {
+                out.push(ImageRequest::continue_card(thumb));
+            }
+            if !backdrop.is_empty() {
+                out.push(ImageRequest::continue_card(backdrop));
+            }
+            if !poster.is_empty() {
+                out.push(ImageRequest::poster(poster));
+            }
+        }
+        (out, total, with_url)
+    };
+    // سطر الحالة مرة عند كل تغيّر فقط حتى لا يتكرر مع كل دفعة.
+    {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static LAST: AtomicUsize = AtomicUsize::new(usize::MAX);
+        let packed = total * 1000 + with_url;
+        if LAST.swap(packed, Ordering::Relaxed) != packed {
+            crate::perf::note(&format!(
+                "بطاقات متابعة: {total}، برابط صورة {with_url}، بلا رابط {}",
+                total - with_url
+            ));
+        }
+    }
     if !requests.is_empty() {
         request_images(
             dir.clone(),
@@ -3168,33 +3475,56 @@ fn request_continue_images(dir: PathBuf, shared: Shared, weak: slint::Weak<MainW
     }
     backfill_continue_meta(dir, shared, weak);
 }
-/// بطاقات المتابعة كانت فارغة في فيديو التجربة: الخلفية لم
-/// تُربط أبداً والعنوان يصل فارغاً من مزامنة الحساب. الآن
-/// العنوان من work_types والخلفية من بوستر العمل المعروف.
+
+/// بطاقات المتابعة: صورة الحلقة أولاً ثم الخلفية ثم البوستر،
+/// والعنوان من التقدم أو سجل الإثراء أو أسماء الكتالوجات.
 fn refresh_continue_ui_store(ui: &MainWindow, dir: &PathBuf, store: Option<&Store>) {
+    let rebuild_started = std::time::Instant::now();
+    let mut any_imaged = false;
     let items: Vec<ContinueItem> = load_progress(dir).into_iter()
         .filter(|(_, _, _, pos, dur)| *dur > 0.0 && *pos > 10.0 && *pos < dur * 0.95)
         .take(20)
         .map(|(_, id, title, pos, dur)| {
             let base = base_work_id(&id).to_owned();
-            let title = if title.is_empty() {
+            let entry = store.and_then(|st| {
+                st.continue_enrich
+                    .get(&id)
+                    .or_else(|| st.continue_enrich.get(&base))
+            });
+            let title = if !title.is_empty() {
+                title
+            } else if let Some(entry) = entry.filter(|e| !e.title.is_empty()) {
+                entry.title.clone()
+            } else {
                 store.and_then(|st| st.work_types.get(&base)).map(|(_, t)| t.clone()).unwrap_or_default()
-            } else { title };
-            // بديل عند العرض: غياب صورة الخلفية المفكوكة لا يخفي
-            // بوستراً موجوداً في الذاكرة.
+            };
             let backdrop = match store {
                 Some(st) => {
-                    let bg = st.backdrop_urls.get(&base)
-                        .map(|url| st.image(&ImageRequest::backdrop(url.clone())));
-                    match bg {
-                        Some(img) if img.size().width > 0 => img,
-                        _ => st.poster_urls.get(&base)
-                            .map(|url| st.image(&ImageRequest::poster(url.clone())))
-                            .unwrap_or_default(),
-                    }
+                    let thumb = entry
+                        .map(|e| e.episode_thumbnail.clone())
+                        .filter(|u| !u.is_empty())
+                        .map(|url| st.image(&ImageRequest::continue_card(url)));
+                    let bg = entry
+                        .map(|e| e.backdrop.clone())
+                        .filter(|u| !u.is_empty())
+                        .or_else(|| st.backdrop_urls.get(&base).cloned())
+                        .map(|url| st.image(&ImageRequest::continue_card(url)));
+                    let poster = entry
+                        .map(|e| e.poster.clone())
+                        .filter(|u| !u.is_empty())
+                        .or_else(|| st.poster_urls.get(&base).cloned())
+                        .map(|url| st.image(&ImageRequest::poster(url)));
+                    [thumb, bg, poster]
+                        .into_iter()
+                        .flatten()
+                        .find(|img| img.size().width > 0)
+                        .unwrap_or_default()
                 }
                 None => Default::default(),
             };
+            if backdrop.size().width > 0 {
+                any_imaged = true;
+            }
             ContinueItem {
                 episode_text: episode_text_of(&id).into(),
                 id: id.into(), title: title.into(),
@@ -3204,6 +3534,10 @@ fn refresh_continue_ui_store(ui: &MainWindow, dir: &PathBuf, store: Option<&Stor
         }).collect();
     ui.global::<HomeState>()
         .set_continue_items(ModelRc::new(VecModel::from(items)));
+    if any_imaged {
+        crate::perf::first("أول بطاقة متابعة مصوّرة");
+    }
+    crate::perf::rebuild("متابعة المشاهدة", rebuild_started);
 }
 
 /// العمل قيد التشغيل (النوع، id، العنوان) لبناء p_media في
@@ -3931,7 +4265,7 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
         let mut store = shared.lock().unwrap();
         store.library = load_library(&data_dir);
         load_library_posters(&data_dir, &mut store);
-        load_continue_posters(&data_dir, &mut store);
+        load_continue_enrich(&data_dir, &mut store);
         for (type_, id, title) in store.library.clone() {
             store.work_types.insert(id, (type_, title));
         }
@@ -4312,6 +4646,9 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
 /// الخانة الظاهرة بدل اختفائها. إضافة بطيئة لا تحجب الباقي.
 fn load_manifests(dir: &PathBuf, shared: &Shared, weak: &slint::Weak<MainWindow>, urls: Vec<String>) {
     let dir2 = dir.clone();
+    let dir_arrive = dir.clone();
+    let shared_arrive = shared.clone();
+    let weak_arrive = weak.clone();
     parallel_stream(
         urls,
         move |url| {
@@ -4352,6 +4689,14 @@ fn load_manifests(dir: &PathBuf, shared: &Shared, weak: &slint::Weak<MainWindow>
                     refresh_addons_ui(&ui, &store);
                 }
             });
+            // وصول مانيفست قد يجعل إضافة Meta مؤهلة لعمل
+            // متابعة ناقص الإثراء: إعادة الطلب هنا لا عند
+            // الربط فقط (حارس عدد المؤهلات يمنع التكرار).
+            request_continue_images(
+                dir_arrive.clone(),
+                shared_arrive.clone(),
+                weak_arrive.clone(),
+            );
         },
     );
 }
@@ -4469,5 +4814,80 @@ mod addon_merge_tests {
         assert_eq!(plans.len(), 15);
         assert_eq!(plans[0].2, "addon0:movie:cat0");
         assert_eq!(plans[14].2, "addon2:movie:cat4");
+    }
+    fn manifest_with_meta(types: Vec<String>, prefixes: Vec<String>) -> Manifest {
+        Manifest {
+            id: "a".to_owned(),
+            name: "إضافة".to_owned(),
+            version: "1".to_owned(),
+            description: None,
+            logo: None,
+            background: None,
+            resources: vec![core_addons::ResourceDef {
+                resource: Resource::Meta,
+                types,
+                id_prefixes: prefixes,
+            }],
+            types: Vec::new(),
+            id_prefixes: Vec::new(),
+            catalogs: Vec::new(),
+            behavior_hints: ManifestHints {
+                configurable: false,
+                configuration_required: false,
+            },
+        }
+    }
+
+    #[test]
+    fn meta_matching_filters_type_and_prefix() {
+        let m = manifest_with_meta(
+            vec!["series".to_owned()],
+            vec!["tt".to_owned()],
+        );
+        assert!(meta_addon_matches(&m, "series", "tt123"));
+        assert!(!meta_addon_matches(&m, "movie", "tt123"));
+        assert!(!meta_addon_matches(&m, "series", "tmdb:5"));
+        // فراغ النوع/البادئة يعني الكل.
+        let all = manifest_with_meta(Vec::new(), Vec::new());
+        assert!(meta_addon_matches(&all, "movie", "anything"));
+    }
+
+    #[test]
+    fn continue_enrich_roundtrip_keeps_all_fields() {
+        let mut map = HashMap::new();
+        map.insert(
+            "tt123:1:2".to_owned(),
+            ContinueEnrich {
+                title: "عمل".to_owned(),
+                poster: "https://x/p.jpg".to_owned(),
+                backdrop: "https://x/b.jpg".to_owned(),
+                logo: "https://x/l.png".to_owned(),
+                episode_thumbnail: "https://x/t.jpg".to_owned(),
+            },
+        );
+        let types = HashMap::from([("tt123:1:2".to_owned(), "series".to_owned())]);
+        let text = serialize_continue_enrich(&map, &types);
+        let (parsed, parsed_types) = parse_continue_enrich(&text);
+        let entry = &parsed["tt123:1:2"];
+        assert_eq!(entry.title, "عمل");
+        assert_eq!(entry.episode_thumbnail, "https://x/t.jpg");
+        assert!(entry.has_card_image());
+        assert_eq!(parsed_types["tt123:1:2"], "series");
+    }
+
+    #[test]
+    fn episode_thumbnail_matches_season_episode() {
+        let meta = parse_meta_response(
+            r#"{"meta":{"id":"tt123","type":"series","name":"عمل","videos":[
+                {"id":"tt123:1:1","title":"أ","season":1,"episode":1,"thumbnail":"https://x/1.jpg"},
+                {"id":"other","title":"ب","season":1,"episode":2,"thumbnail":"https://x/2.jpg"}
+            ]}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            episode_thumbnail_of(&meta, "tt123:1:2").as_deref(),
+            Some("https://x/2.jpg")
+        );
+        assert!(meta_has_image(&meta, "tt123:1:2"));
     }
 }

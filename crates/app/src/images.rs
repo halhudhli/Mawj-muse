@@ -57,6 +57,12 @@ impl ImageRequest {
         Self { url, max_bytes: 6 * 1024 * 1024, max_w: 1280, max_h: 720 }
     }
 
+    /// بطاقة متابعة مشاهدة 440x250: فكّ على قد البطاقة ×2
+    /// لا خلفية Hero كاملة 1280x720 لبطاقة صغيرة.
+    pub fn continue_card(url: String) -> Self {
+        Self { url, max_bytes: 4 * 1024 * 1024, max_w: 880, max_h: 500 }
+    }
+
     /// لوجو إضافة.
     pub fn logo(url: String) -> Self {
         Self { url, max_bytes: 2 * 1024 * 1024, max_w: 256, max_h: 256 }
