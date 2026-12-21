@@ -120,16 +120,21 @@ export component SeaBackground inherits Rectangle {
     // لانهائياً كانت تفرض إعادة رسم كاملة بمعدل التحديث دائماً
     // وتنافس التمرير؛ السلاسة أولاً بطلب abonoura.
     in property <bool> animated: false;
-    // بداية الموجات كسراً من الارتفاع: 4.1 عند 420/800، 4.2/4.3
-    // عند 480/800، 1.1 أسفل البطاقة الكبيرة. الافتراضي 0.52
-    // يبقي بقية الشاشات كما كانت حرفياً.
-    in property <float> wave-start: 0.80;
+    // بداية الموجات كسراً من الارتفاع بقيم مرجع HTML لكل
+    // شاشة (top/800): دخول 420، ملفات 480، رئيسية بهيرو
+    // 620 وبدونه 300، بحث 560، مكتبة 500، بث 500/400،
+    // إعدادات مدخل 300 وفرعية 340 وإضافات 300، ذوقي 330،
+    // جماعية 420، ريموت 500. الافتراضي 300/800.
+    // تعبئات الطبقات وقممها الذهبية من المرجع نفسه:
+    // #2E5470/#284962/#223E55/#1C3347/#16293A بقمم
+    // 0.18–0.28؛ كانت أغمق بكثير (#122636–#09131D).
+    in property <float> wave-start: 0.375;
     background: Theme.sea;
-    WaveLayer { y: parent.height * root.wave-start; height: parent.height * (1 - root.wave-start); fill: #122636; crest-opacity: 0.07; drift: 24s; animated: root.animated; }
-    WaveLayer { y: parent.height * (root.wave-start + (1 - root.wave-start) * 0.208); height: parent.height * (1 - root.wave-start) * 0.792; fill: #10202F; crest-opacity: 0.10; drift: 21s; animated: root.animated; }
-    WaveLayer { y: parent.height * (root.wave-start + (1 - root.wave-start) * 0.417); height: parent.height * (1 - root.wave-start) * 0.583; fill: #0D1B28; crest-opacity: 0.14; drift: 18s; animated: root.animated; }
-    WaveLayer { y: parent.height * (root.wave-start + (1 - root.wave-start) * 0.625); height: parent.height * (1 - root.wave-start) * 0.375; fill: #0B1722; crest-opacity: 0.18; drift: 15s; animated: root.animated; }
-    WaveLayer { y: parent.height * (root.wave-start + (1 - root.wave-start) * 0.792); height: parent.height * (1 - root.wave-start) * 0.208; fill: #09131D; crest-opacity: 0.22; drift: 14s; animated: root.animated; }
+    WaveLayer { y: parent.height * root.wave-start; height: parent.height * (1 - root.wave-start); fill: #2E5470; crest-opacity: 0.18; drift: 24s; animated: root.animated; }
+    WaveLayer { y: parent.height * (root.wave-start + (1 - root.wave-start) * 0.208); height: parent.height * (1 - root.wave-start) * 0.792; fill: #284962; crest-opacity: 0.205; drift: 21s; animated: root.animated; }
+    WaveLayer { y: parent.height * (root.wave-start + (1 - root.wave-start) * 0.417); height: parent.height * (1 - root.wave-start) * 0.583; fill: #223E55; crest-opacity: 0.23; drift: 18s; animated: root.animated; }
+    WaveLayer { y: parent.height * (root.wave-start + (1 - root.wave-start) * 0.625); height: parent.height * (1 - root.wave-start) * 0.375; fill: #1C3347; crest-opacity: 0.255; drift: 15s; animated: root.animated; }
+    WaveLayer { y: parent.height * (root.wave-start + (1 - root.wave-start) * 0.792); height: parent.height * (1 - root.wave-start) * 0.208; fill: #16293A; crest-opacity: 0.28; drift: 14s; animated: root.animated; }
 }
 
 // ---------- عناصر تحكم ----------

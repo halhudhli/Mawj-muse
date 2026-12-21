@@ -281,7 +281,7 @@ component PersonHeader inherits Text {
 }
 
 export component PersonPage inherits Rectangle {
-    SeaBackground { width: parent.width; height: parent.height; }
+    SeaBackground { width: parent.width; height: parent.height; wave-start: 0.375; }
     // صورة خلفية خافتة بارتفاع 900 تذوب أسفلاً (1.6).
     if PersonState.has-photo: Image {
         width: parent.width;
@@ -646,7 +646,7 @@ export global CompanyState {
 }
 
 export component CompanyPage inherits Rectangle {
-    SeaBackground { width: parent.width; height: parent.height; }
+    SeaBackground { width: parent.width; height: parent.height; wave-start: 0.375; }
     Flickable {
         width: parent.width; height: parent.height;
         content-width: self.width;
