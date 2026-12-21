@@ -647,6 +647,48 @@ fn store_path(dir: &PathBuf) -> PathBuf {
     dir.join("addons-store.txt")
 }
 
+/// كاتب قرص واحد مرتب: كل كتابات الملفات الصغيرة والحفظ
+/// المشفر تمر بقناة واحدة بترتيبها فلا يلمس خيط الواجهة
+/// قرصاً ولا Keystore عند تبديل/حذف/ترتيب إضافة أو حفظ
+/// إعداد، ولا تتسابق كتابتان فتكتب القديمة فوق الجديدة.
+enum DiskWrite {
+    File(PathBuf, String),
+    AddonsBlob(String, PathBuf),
+}
+
+fn enqueue_disk(write: DiskWrite) {
+    use std::sync::OnceLock;
+    static WRITER: OnceLock<std::sync::mpsc::Sender<DiskWrite>> = OnceLock::new();
+    let tx = WRITER.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<DiskWrite>();
+        std::thread::spawn(move || {
+            for write in rx {
+                match write {
+                    DiskWrite::File(path, text) => {
+                        if let Some(parent) = path.parent() {
+                            let _ = std::fs::create_dir_all(parent);
+                        }
+                        let _ = std::fs::write(path, text);
+                    }
+                    DiskWrite::AddonsBlob(text, legacy) => {
+                        crate::secrets::save_blob_with_fallback(
+                            crate::secrets::names::ADDONS_STORE,
+                            &text,
+                            &legacy,
+                        );
+                    }
+                }
+            }
+        });
+        tx
+    });
+    let _ = tx.send(write);
+}
+
+fn enqueue_file(path: PathBuf, text: String) {
+    enqueue_disk(DiskWrite::File(path, text));
+}
+
 /// صيغة الحفظ: سطر لكل إضافة `enabled\tmanifest_url`.
 fn save(dir: &PathBuf, store: &Store) {
     let mut text = String::new();
@@ -655,14 +697,10 @@ fn save(dir: &PathBuf, store: &Store) {
         text.push_str(&addon.url);
         text.push('\n');
     }
-    let _ = std::fs::create_dir_all(dir);
-    // روابط الإضافات قد تحمل مفاتيح: تُحفظ مشفرة بـKeystore،
-    // والملف الصريح احتياط عند تعذره فقط (بطاقة inputs-secrets).
-    crate::secrets::save_blob_with_fallback(
-        crate::secrets::names::ADDONS_STORE,
-        &text,
-        &store_path(dir),
-    );
+    // روابط الإضافات قد تحمل مفاتيح: تُحفظ مشفرة بـKeystore
+    // على كاتب القرص المرتب، والملف الصريح احتياط عند تعذره
+    // فقط (بطاقة inputs-secrets).
+    enqueue_disk(DiskWrite::AddonsBlob(text, store_path(dir)));
 }
 
 /// تُستدعى على خيط خلفي فقط: غياب الصريح ينتظر جاهزية Keystore.
@@ -946,7 +984,7 @@ fn save_home_snapshot(dir: &PathBuf, store: &Store) {
                 it.poster_url.as_deref().unwrap_or(""), it.backdrop_url.as_deref().unwrap_or("")));
         }
     }
-    let _ = std::fs::write(snapshot_path(dir), out);
+    enqueue_file(snapshot_path(dir), out);
 }
 fn load_home_snapshot(dir: &PathBuf, shared: &Shared, weak: &slint::Weak<MainWindow>) -> bool {
     let Ok(text) = std::fs::read_to_string(snapshot_path(dir)) else { return false };
@@ -2065,8 +2103,7 @@ fn library_path(dir: &PathBuf) -> PathBuf { dir.join("library.txt") }
 fn save_library(dir: &PathBuf, store: &Store) {
     let text: String = store.library.iter()
         .map(|(t, id, title)| format!("{t}\t{id}\t{title}\n")).collect();
-    let _ = std::fs::create_dir_all(dir);
-    let _ = std::fs::write(library_path(dir), text);
+    enqueue_file(library_path(dir), text);
 }
 
 fn load_library(dir: &PathBuf) -> Vec<(String, String, String)> {
@@ -2096,8 +2133,7 @@ fn save_library_posters(dir: &PathBuf, store: &Store) {
             store.poster_urls.get(id).map(|url| format!("{id}\t{url}\n"))
         })
         .collect();
-    let _ = std::fs::create_dir_all(dir);
-    let _ = std::fs::write(library_posters_path(dir), text);
+    enqueue_file(library_posters_path(dir), text);
 }
 
 fn load_library_posters(dir: &PathBuf, store: &mut Store) {
@@ -2550,6 +2586,13 @@ fn settings_store(dir: &PathBuf) -> core_settings::SettingsStore {
     store
 }
 
+/// حفظ إعدادات: تحديث كاش الذاكرة فوراً والكتابة على كاتب
+/// القرص المرتب؛ تبديل مفتاح لا يفتح ملفاً على خيط الواجهة.
+fn save_settings(dir: &PathBuf, store: core_settings::SettingsStore) {
+    *SETTINGS_CACHE.lock().unwrap() = Some(store.clone());
+    enqueue_file(dir.join("settings.json"), store.to_json());
+}
+
 fn refresh_settings_ui(ui: &MainWindow, dir: &PathBuf) {
     let store = settings_store(dir);
     let state = ui.global::<SettingsState>();
@@ -2840,8 +2883,7 @@ fn open_number_dialog(ui: &MainWindow, dir: &PathBuf, row: &core_settings::RowDe
         row_id: row.id,
         title: row.title.to_owned(),
     });
-    let store = core_settings::SettingsStore::load_from(&dir.join("settings.json"))
-        .unwrap_or_default();
+    let store = settings_store(dir);
     let current = match store.effective(row.id) {
         Some(core_settings::Value::Int(number)) => Some(number.to_string()),
         _ => None,
@@ -3032,6 +3074,31 @@ static PLAYING_EPISODE: Mutex<Option<String>> = Mutex::new(None);
 
 fn progress_path(dir: &PathBuf) -> PathBuf { dir.join("progress.txt") }
 
+type ProgressEntry = (String, String, String, f64, f64);
+
+/// تقدم المشاهدة بالذاكرة: كان progress.txt يُقرأ ويُحلَّل
+/// عند كل إعادة بناء متابعة (كل 40ms مع دفعات الصور).
+/// يُقرأ مرة، وكل كتابة تحدّث الكاش والقرص معاً.
+static PROGRESS_CACHE: Mutex<Option<Vec<ProgressEntry>>> = Mutex::new(None);
+
+fn progress_entries(dir: &PathBuf) -> Vec<ProgressEntry> {
+    if let Some(entries) = PROGRESS_CACHE.lock().unwrap().clone() {
+        return entries;
+    }
+    let entries = load_progress(dir);
+    *PROGRESS_CACHE.lock().unwrap() = Some(entries.clone());
+    entries
+}
+
+fn write_progress(dir: &PathBuf, entries: &[ProgressEntry]) {
+    *PROGRESS_CACHE.lock().unwrap() = Some(entries.to_vec());
+    let text: String = entries
+        .iter()
+        .map(|(t, i, title, pos, dur)| format!("{t}\t{i}\t{title}\t{pos}\t{dur}\n"))
+        .collect();
+    enqueue_file(progress_path(dir), text);
+}
+
 fn load_progress(dir: &PathBuf) -> Vec<(String, String, String, f64, f64)> {
     std::fs::read_to_string(progress_path(dir)).map(|text| {
         text.lines().filter_map(|line| {
@@ -3174,7 +3241,7 @@ fn load_continue_enrich(dir: &PathBuf, store: &mut Store) {
 /// السابقة كانت تحذف مجهول الرابط نهائياً.
 fn save_continue_enrich(dir: &PathBuf, store: &mut Store) {
     let mut types: HashMap<String, String> = HashMap::new();
-    for (type_, id, title, _, _) in load_progress(dir) {
+    for (type_, id, title, _, _) in progress_entries(dir) {
         types.insert(id.clone(), type_);
         let base = base_work_id(&id).to_owned();
         let poster = store.poster_urls.get(&base).cloned().unwrap_or_default();
@@ -3211,8 +3278,7 @@ fn save_continue_enrich(dir: &PathBuf, store: &mut Store) {
         }
     }
     let text = serialize_continue_enrich(&store.continue_enrich, &types);
-    let _ = std::fs::create_dir_all(dir);
-    let _ = std::fs::write(continue_enrich_path(dir), text);
+    enqueue_file(continue_enrich_path(dir), text);
 }
 
 /// إعادة بناء الرئيسية والمتابعة معاً عند وصول دفعات الصور؛
@@ -3319,7 +3385,7 @@ fn backfill_continue_meta(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWi
         let mut store = shared.lock().unwrap();
         let addons = store.enabled_addons();
         let mut out = Vec::new();
-        for (type_, id, title, pos, dur) in load_progress(&dir)
+        for (type_, id, title, pos, dur) in progress_entries(&dir)
             .into_iter()
             .filter(|(_, _, _, pos, dur)| *dur > 0.0 && *pos > 10.0 && *pos < dur * 0.95)
             .take(20)
@@ -3470,7 +3536,7 @@ fn request_continue_images(dir: PathBuf, shared: Shared, weak: slint::Weak<MainW
         let mut out = Vec::new();
         let mut total = 0usize;
         let mut with_url = 0usize;
-        for (_, id, _, _pos, _dur) in load_progress(&dir)
+        for (_, id, _, _pos, _dur) in progress_entries(&dir)
             .into_iter()
             .filter(|(_, _, _, pos, dur)| *dur > 0.0 && *pos > 10.0 && *pos < dur * 0.95)
             .take(20)
@@ -3536,7 +3602,7 @@ fn request_continue_images(dir: PathBuf, shared: Shared, weak: slint::Weak<MainW
 fn refresh_continue_ui_store(ui: &MainWindow, dir: &PathBuf, store: Option<&Store>) {
     let rebuild_started = std::time::Instant::now();
     let mut any_imaged = false;
-    let items: Vec<ContinueItem> = load_progress(dir).into_iter()
+    let items: Vec<ContinueItem> = progress_entries(dir).into_iter()
         .filter(|(_, _, _, pos, dur)| *dur > 0.0 && *pos > 10.0 && *pos < dur * 0.95)
         .take(20)
         .map(|(_, id, title, pos, dur)| {
@@ -3655,14 +3721,11 @@ pub fn save_progress() {
     if state.duration <= 0.0 || state.position < 10.0 {
         return;
     }
-    let mut entries = load_progress(&dir);
+    let mut entries = progress_entries(&dir);
     entries.retain(|(_, i, _, _, _)| i != &id);
     entries.insert(0, (type_.clone(), id.clone(), title, state.position, state.duration));
     entries.truncate(50);
-    let text: String = entries.iter()
-        .map(|(t, i, title, pos, dur)| format!("{t}\t{i}\t{title}\t{pos}\t{dur}\n"))
-        .collect();
-    let _ = std::fs::write(progress_path(&dir), text);
+    write_progress(&dir, &entries);
     std::thread::spawn(move || {
         crate::auth_ui::push_progress(
             &type_, &id,
@@ -3792,7 +3855,7 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                         .unwrap()
                         .clone()
                         .and_then(|dir| {
-                            load_progress(&dir).into_iter().find(|(_, i, _, _, _)| {
+                            progress_entries(&dir).into_iter().find(|(_, i, _, _, _)| {
                                 Some(i.as_str()) == episode_id || i == work_id
                             })
                         })
@@ -3915,12 +3978,10 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
         let dir2 = data_dir.clone();
         let weak2 = ui.as_weak();
         ui.global::<SettingsState>().on_switch_toggled(move |id: SharedString| {
-            let path = dir2.join("settings.json");
-            let mut store = core_settings::SettingsStore::load_from(&path)
-                .unwrap_or_default();
+            let mut store = settings_store(&dir2);
             if let Some(def) = core_settings::switch_by_id(id.as_str()) {
                 store.toggle_switch(def);
-                let _ = store.save_to(&path);
+                save_settings(&dir2, store);
             }
             if let Some(ui) = weak2.upgrade() {
                 refresh_settings_ui(&ui, &dir2);
@@ -3971,12 +4032,10 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
         let dir2 = data_dir.clone();
         let weak2 = ui.as_weak();
         ui.global::<SettingsState>().on_row_toggled(move |id: SharedString| {
-            let path = dir2.join("settings.json");
-            let mut store = core_settings::SettingsStore::load_from(&path)
-                .unwrap_or_default();
+            let mut store = settings_store(&dir2);
             let next = !store.effective_bool(id.as_str()).unwrap_or(false);
             store.set(id.as_str(), core_settings::Value::Bool(next));
-            let _ = store.save_to(&path);
+            save_settings(&dir2, store);
             if let Some(ui) = weak2.upgrade() {
                 refresh_current_settings_page(&ui, &dir2);
             }
@@ -4018,10 +4077,7 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                     if row.options.is_empty() {
                         state.set_error_text("لم تُربط خيارات هذا الصف بعد.".into());
                     } else {
-                        let path = dir2.join("settings.json");
-                        let mut store =
-                            core_settings::SettingsStore::load_from(&path)
-                                .unwrap_or_default();
+                        let mut store = settings_store(&dir2);
                         let current = match store.effective(row.id) {
                             Some(core_settings::Value::Text(text)) => Some(text),
                             _ => None,
@@ -4039,7 +4095,7 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                                 row.options[next_index].to_owned(),
                             ),
                         );
-                        let _ = store.save_to(&path);
+                        save_settings(&dir2, store);
                         state.set_error_text("".into());
                         refresh_current_settings_page(&ui, &dir2);
                     }
@@ -4112,48 +4168,62 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                         );
                         return;
                     }
-                    match crate::secrets::set(name, value) {
-                        Ok(()) => {
-                            state.set_input_text("".into());
-                            let masked = crate::secrets::masked(name);
-                            state.set_has_value(masked.is_some());
-                            state.set_masked_text(masked.unwrap_or_default().into());
-                            state.set_status_text(
-                                if name == crate::secrets::names::GEMINI_API_KEY {
-                                    "حُفظ المفتاح ✓".into()
-                                } else {
-                                    "حُفظ.".into()
-                                },
-                            );
-                            refresh_current_settings_page(&ui, &dir2);
-                            if name == crate::secrets::names::LIVETV_URL {
-                                refresh_livetv_saved_ui(&ui);
-                                load_livetv(
-                                    dir2.clone(),
-                                    shared2.clone(),
-                                    weak2.clone(),
-                                );
+                    // الحفظ المشفر على خيط خلفي لا خيط الواجهة؛
+                    // النتيجة تعود للواجهة عند اكتماله.
+                    let value = value.to_owned();
+                    let (dir3, shared3, weak3) =
+                        (dir2.clone(), shared2.clone(), weak2.clone());
+                    state.set_status_text("يُحفظ…".into());
+                    std::thread::spawn(move || {
+                        let result = crate::secrets::set(name, &value)
+                            .map(|()| crate::secrets::masked(name));
+                        let _ = slint::invoke_from_event_loop(move || {
+                            let Some(ui) = weak3.upgrade() else { return };
+                            let state = ui.global::<InputDialogState>();
+                            match result {
+                                Ok(masked) => {
+                                    state.set_input_text("".into());
+                                    state.set_has_value(masked.is_some());
+                                    state.set_masked_text(
+                                        masked.unwrap_or_default().into(),
+                                    );
+                                    state.set_status_text(
+                                        if name == crate::secrets::names::GEMINI_API_KEY {
+                                            "حُفظ المفتاح ✓".into()
+                                        } else {
+                                            "حُفظ.".into()
+                                        },
+                                    );
+                                    refresh_current_settings_page(&ui, &dir3);
+                                    if name == crate::secrets::names::LIVETV_URL {
+                                        refresh_livetv_saved_ui(&ui);
+                                        load_livetv(
+                                            dir3.clone(),
+                                            shared3.clone(),
+                                            weak3.clone(),
+                                        );
+                                    }
+                                    if name == crate::secrets::names::TMDB_API_KEY {
+                                        schedule_home_fetch(
+                                            dir3.clone(),
+                                            shared3.clone(),
+                                            weak3.clone(),
+                                        );
+                                    }
+                                }
+                                Err(message) => {
+                                    state.set_status_text(message.into())
+                                }
                             }
-                            if name == crate::secrets::names::TMDB_API_KEY {
-                                // صف الرائج يظهر فور حفظ المفتاح.
-                                let dir3 = dir2.clone();
-                                let shared3 = shared2.clone();
-                                let weak3 = weak2.clone();
-                                schedule_home_fetch(dir3, shared3, weak3);
-                            }
-                        }
-                        Err(message) => state.set_status_text(message.into()),
-                    }
+                        });
+                    });
                 }
                 InputTarget::Number { row_id, .. } => {
                     match input.trim().parse::<i64>() {
                         Ok(number) => {
-                            let path = dir2.join("settings.json");
-                            let mut store =
-                                core_settings::SettingsStore::load_from(&path)
-                                    .unwrap_or_default();
+                            let mut store = settings_store(&dir2);
                             store.set(row_id, core_settings::Value::Int(number));
-                            let _ = store.save_to(&path);
+                            save_settings(&dir2, store);
                             state.set_has_value(true);
                             state.set_masked_text(number.to_string().into());
                             state.set_status_text("حُفظ.".into());
@@ -4176,38 +4246,48 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
             let state = ui.global::<InputDialogState>();
             match target {
                 InputTarget::Secret { name, .. } => {
-                    match crate::secrets::delete(name) {
-                        Ok(()) => {
-                            state.set_input_text("".into());
-                            state.set_has_value(false);
-                            state.set_masked_text("".into());
-                            state.set_status_text(
-                                if name == crate::secrets::names::GEMINI_API_KEY {
-                                    "حُذف المفتاح".into()
-                                } else {
-                                    "حُذف.".into()
-                                },
-                            );
-                            refresh_current_settings_page(&ui, &dir2);
-                            if name == crate::secrets::names::LIVETV_URL {
-                                let _ = std::fs::remove_file(
-                                    dir2.join("livetv-url.txt"),
-                                );
-                                clear_livetv_ui(&ui, &shared2);
-                                ui.global::<LiveTvState>().set_state_text(
-                                    "لا توجد قائمة بث محفوظة بعد.".into(),
-                                );
+                    let (dir3, shared3, weak3) =
+                        (dir2.clone(), shared2.clone(), weak2.clone());
+                    state.set_status_text("يُحذف…".into());
+                    std::thread::spawn(move || {
+                        let result = crate::secrets::delete(name);
+                        let _ = slint::invoke_from_event_loop(move || {
+                            let Some(ui) = weak3.upgrade() else { return };
+                            let state = ui.global::<InputDialogState>();
+                            match result {
+                                Ok(()) => {
+                                    state.set_input_text("".into());
+                                    state.set_has_value(false);
+                                    state.set_masked_text("".into());
+                                    state.set_status_text(
+                                        if name == crate::secrets::names::GEMINI_API_KEY {
+                                            "حُذف المفتاح".into()
+                                        } else {
+                                            "حُذف.".into()
+                                        },
+                                    );
+                                    refresh_current_settings_page(&ui, &dir3);
+                                    if name == crate::secrets::names::LIVETV_URL {
+                                        let _ = std::fs::remove_file(
+                                            dir3.join("livetv-url.txt"),
+                                        );
+                                        clear_livetv_ui(&ui, &shared3);
+                                        ui.global::<LiveTvState>().set_state_text(
+                                            "لا توجد قائمة بث محفوظة بعد.".into(),
+                                        );
+                                    }
+                                }
+                                Err(message) => {
+                                    state.set_status_text(message.into())
+                                }
                             }
-                        }
-                        Err(message) => state.set_status_text(message.into()),
-                    }
+                        });
+                    });
                 }
                 InputTarget::Number { row_id, .. } => {
-                    let path = dir2.join("settings.json");
-                    let mut store = core_settings::SettingsStore::load_from(&path)
-                        .unwrap_or_default();
+                    let mut store = settings_store(&dir2);
                     store.clear(row_id);
-                    let _ = store.save_to(&path);
+                    save_settings(&dir2, store);
                     state.set_input_text("".into());
                     state.set_has_value(false);
                     state.set_masked_text("".into());
@@ -4277,14 +4357,26 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                 );
                 return;
             }
-            match crate::secrets::set(crate::secrets::names::LIVETV_URL, value) {
-                Ok(()) => {
-                    state.set_url_input("".into());
-                    refresh_livetv_saved_ui(&ui);
-                    load_livetv(dir2.clone(), shared2.clone(), weak2.clone());
-                }
-                Err(message) => state.set_state_text(message.into()),
-            }
+            let value = value.to_owned();
+            let (dir3, shared3, weak3) =
+                (dir2.clone(), shared2.clone(), weak2.clone());
+            std::thread::spawn(move || {
+                let result =
+                    crate::secrets::set(crate::secrets::names::LIVETV_URL, &value);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = weak3.upgrade() else { return };
+                    match result {
+                        Ok(()) => {
+                            ui.global::<LiveTvState>().set_url_input("".into());
+                            refresh_livetv_saved_ui(&ui);
+                            load_livetv(dir3.clone(), shared3.clone(), weak3.clone());
+                        }
+                        Err(message) => ui
+                            .global::<LiveTvState>()
+                            .set_state_text(message.into()),
+                    }
+                });
+            });
         });
     }
     {
@@ -4300,18 +4392,28 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
         let dir2 = data_dir.clone();
         let weak2 = ui.as_weak();
         ui.global::<LiveTvState>().on_url_delete(move || {
-            let Some(ui) = weak2.upgrade() else { return };
-            match crate::secrets::delete(crate::secrets::names::LIVETV_URL) {
-                Ok(()) => {
-                    let _ = std::fs::remove_file(dir2.join("livetv-url.txt"));
-                    clear_livetv_ui(&ui, &shared2);
-                    ui.global::<LiveTvState>()
-                        .set_state_text("حُذف رابط قائمة البث.".into());
+            let (dir3, shared3, weak3) =
+                (dir2.clone(), shared2.clone(), weak2.clone());
+            std::thread::spawn(move || {
+                let result =
+                    crate::secrets::delete(crate::secrets::names::LIVETV_URL);
+                if result.is_ok() {
+                    let _ = std::fs::remove_file(dir3.join("livetv-url.txt"));
                 }
-                Err(message) => {
-                    ui.global::<LiveTvState>().set_state_text(message.into());
-                }
-            }
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = weak3.upgrade() else { return };
+                    match result {
+                        Ok(()) => {
+                            clear_livetv_ui(&ui, &shared3);
+                            ui.global::<LiveTvState>()
+                                .set_state_text("حُذف رابط قائمة البث.".into());
+                        }
+                        Err(message) => ui
+                            .global::<LiveTvState>()
+                            .set_state_text(message.into()),
+                    }
+                });
+            });
         });
     }
 
@@ -4327,6 +4429,16 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
         let weak_bg = ui.as_weak();
         std::thread::spawn(move || {
             let _ = settings_store(&dir_bg);
+            // تسخين كاش الأسرار خلفياً: فك تشفير مفاتيح صفوف
+            // الإعدادات مرة واحدة هنا لا عند فتح كل صفحة.
+            for page in core_settings::PAGES {
+                for row in page.rows {
+                    if row.kind == core_settings::SettingKind::TextInput {
+                        let _ = crate::secrets::get(row.id);
+                    }
+                }
+            }
+            let _ = crate::secrets::get(crate::secrets::names::LIVETV_URL);
             {
                 let mut store = shared_bg.lock().unwrap();
                 store.library = load_library(&dir_bg);
@@ -4402,18 +4514,14 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
             }
             let remote_progress = crate::auth_ui::pull_progress();
             if !remote_progress.is_empty() {
-                let mut entries = load_progress(&dir2);
+                let mut entries = progress_entries(&dir2);
                 for (type_, id, _video, pos, dur) in remote_progress {
                     if dur > 0 && !entries.iter().any(|(_, i, _, _, _)| i == &id) {
                         entries.push((type_, id, String::new(),
                             pos as f64 / 1000.0, dur as f64 / 1000.0));
                     }
                 }
-                let text: String = entries.iter()
-                    .map(|(t, i, title, pos, dur)| {
-                        format!("{t}\t{i}\t{title}\t{pos}\t{dur}\n")
-                    }).collect();
-                let _ = std::fs::write(progress_path(&dir2), text);
+                write_progress(&dir2, &entries);
                 let weak3 = weak2.clone();
                 let dir3 = dir2.clone();
                 let shared3 = shared2.clone();
@@ -4432,7 +4540,7 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
             // يستبدله)؛ بلا مفاتيح لا طلبات.
             let remote_playback = crate::services_ui::pull_playback_progress(&dir2);
             if !remote_playback.is_empty() {
-                let mut entries = load_progress(&dir2);
+                let mut entries = progress_entries(&dir2);
                 let mut changed = false;
                 for (type_, id, title, pos, dur) in remote_playback {
                     if !entries.iter().any(|(_, i, _, _, _)| i == &id) {
@@ -4447,13 +4555,7 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                 }
                 if changed {
                     entries.truncate(50);
-                    let text: String = entries
-                        .iter()
-                        .map(|(t, i, title, pos, dur)| {
-                            format!("{t}\t{i}\t{title}\t{pos}\t{dur}\n")
-                        })
-                        .collect();
-                    let _ = std::fs::write(progress_path(&dir2), text);
+                    write_progress(&dir2, &entries);
                     let weak3 = weak2.clone();
                     let dir3 = dir2.clone();
                     let shared3 = shared2.clone();

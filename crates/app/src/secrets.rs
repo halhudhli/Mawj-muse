@@ -106,16 +106,46 @@ pub fn available() -> bool {
     }
 }
 
+/// كاش ذاكرة للأسرار المفكوكة: كل get كان يفك تشفير
+/// Keystore من جديد (صفوف إعدادات مقنّعة عند كل فتح صفحة).
+/// الغياب لا يُكاش قبل جاهزية الطبقة حتى لا يتسمم الكاش
+/// بقراءة مبكرة قبل وصول JavaVM.
+static CACHE: Mutex<Option<std::collections::HashMap<String, Option<String>>>> =
+    Mutex::new(None);
+
+fn cache_get(name: &str) -> Option<Option<String>> {
+    CACHE
+        .lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|map| map.get(name).cloned())
+}
+
+fn cache_put(name: &str, value: Option<String>) {
+    CACHE
+        .lock()
+        .unwrap()
+        .get_or_insert_with(std::collections::HashMap::new)
+        .insert(name.to_owned(), value);
+}
+
 /// قراءة سر بالاسم؛ الغائب أو المتعذر فكّه `None`.
 pub fn get(name: &str) -> Option<String> {
     if !valid_name(name) {
         return None;
     }
-    if cfg!(target_os = "android") {
+    if let Some(cached) = cache_get(name) {
+        return cached;
+    }
+    let value = if cfg!(target_os = "android") {
         call_java_get(name)
     } else {
         file_get(name)
+    };
+    if value.is_some() || available() {
+        cache_put(name, value.clone());
     }
+    value
 }
 
 /// قراءة تنتظر جاهزية طبقة أندرويد حتى مهلة؛ لخيوط خلفية
@@ -156,6 +186,7 @@ pub fn set(name: &str, value: &str) -> Result<(), String> {
         file_set(name, &clean)
     };
     if ok {
+        cache_put(name, Some(clean));
         Ok(())
     } else {
         Err("تعذّر الحفظ الآمن على هذا الجهاز.".to_owned())
@@ -173,6 +204,7 @@ pub fn delete(name: &str) -> Result<(), String> {
         file_delete(name)
     };
     if ok {
+        cache_put(name, None);
         Ok(())
     } else {
         Err("تعذّر حذف القيمة المحفوظة.".to_owned())

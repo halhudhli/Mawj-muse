@@ -37,6 +37,12 @@ public final class SecureStore {
     private static final int GCM_TAG_BITS = 128;
 
     private static Context appContext;
+    // كاش قيم مفكوكة ومفتاح وتفضيلات: كل get كان يعيد فتح
+    // Keystore وفك التشفير؛ الوصول كله synchronized أصلاً.
+    private static final java.util.HashMap<String, String> CACHE =
+            new java.util.HashMap<>();
+    private static SharedPreferences cachedPrefs;
+    private static SecretKey cachedKey;
 
     private SecureStore() {
     }
@@ -61,6 +67,9 @@ public final class SecureStore {
         if (!validName(name) || appContext == null) {
             return null;
         }
+        if (CACHE.containsKey(name)) {
+            return CACHE.get(name);
+        }
         try {
             String stored = prefs().getString(name, null);
             if (stored == null) {
@@ -76,7 +85,9 @@ public final class SecureStore {
             cipher.init(Cipher.DECRYPT_MODE, existingKey(),
                     new GCMParameterSpec(GCM_TAG_BITS, iv));
             cipher.updateAAD(name.getBytes(StandardCharsets.UTF_8));
-            return new String(cipher.doFinal(cipherText), StandardCharsets.UTF_8);
+            String value = new String(cipher.doFinal(cipherText), StandardCharsets.UTF_8);
+            CACHE.put(name, value);
+            return value;
         } catch (Exception e) {
             // الاسم واسم الاستثناء فقط؛ لا قيمة ولا طول.
             Log.w(TAG, "get failed for " + name + ": " + e.getClass().getSimpleName());
@@ -96,7 +107,11 @@ public final class SecureStore {
             byte[] cipherText = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
             String stored = Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP)
                     + "." + Base64.encodeToString(cipherText, Base64.NO_WRAP);
-            return prefs().edit().putString(name, stored).commit();
+            boolean ok = prefs().edit().putString(name, stored).commit();
+            if (ok) {
+                CACHE.put(name, value);
+            }
+            return ok;
         } catch (Exception e) {
             Log.w(TAG, "set failed for " + name + ": " + e.getClass().getSimpleName());
             return false;
@@ -108,7 +123,11 @@ public final class SecureStore {
         if (!validName(name) || appContext == null) {
             return false;
         }
-        return prefs().edit().remove(name).commit();
+        boolean ok = prefs().edit().remove(name).commit();
+        if (ok) {
+            CACHE.remove(name);
+        }
+        return ok;
     }
 
     private static boolean validName(String name) {
@@ -127,15 +146,22 @@ public final class SecureStore {
     }
 
     private static SharedPreferences prefs() {
-        return appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (cachedPrefs == null) {
+            cachedPrefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        }
+        return cachedPrefs;
     }
 
     private static SecretKey existingKey() throws Exception {
+        if (cachedKey != null) {
+            return cachedKey;
+        }
         KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
         keyStore.load(null);
         KeyStore.Entry entry = keyStore.getEntry(KEY_ALIAS, null);
         if (entry instanceof KeyStore.SecretKeyEntry) {
-            return ((KeyStore.SecretKeyEntry) entry).getSecretKey();
+            cachedKey = ((KeyStore.SecretKeyEntry) entry).getSecretKey();
+            return cachedKey;
         }
         throw new IllegalStateException("secure store key missing");
     }
@@ -156,7 +182,8 @@ public final class SecureStore {
                     .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                     .setKeySize(256)
                     .build());
-            return generator.generateKey();
+            cachedKey = generator.generateKey();
+            return cachedKey;
         }
     }
 }
