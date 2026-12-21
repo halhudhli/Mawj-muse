@@ -37,6 +37,11 @@ export struct SettingRowItem {
     // 5 إدخال نصي، 6 معلومة، 7 رقم
     kind: int,
     value-text: string,  // القيمة الحالية/المثال كما يعرضها Rust
+    icon: string,        // اسم أيقونة مرجع أو "" بلا أيقونة
+    options: [string],   // شرائح اختيار تحت الوصف (kind=2)
+    option-index: int,   // الشريحة المختارة أو -1
+    first-in-section: bool,  // زوايا بطاقة القسم العلوية
+    last-in-section: bool,   // زوايا سفلية وبلا فاصل بعده
     on: bool,
     // false = الحالة غير مؤكدة بعد (افتراضي TODO في Rust)؛
     // يُعرض المفتاح باهتاً ولا يُدّعى تشغيل ولا إيقاف.
@@ -101,6 +106,7 @@ export global SettingsState {
     callback tool-selected(string);
     callback row-toggled(string);
     callback row-selected(string);   // اختيار/تنقّل/إجراء/إدخال/رقم
+    callback row-option-selected(string, int); // شريحة اختيار
     callback switch-toggled(string);
 }
 
@@ -312,12 +318,32 @@ component SectionTitle inherits Rectangle {
 // التحكّم يساراً بفجوة 20 عن النص.
 component SettingRow inherits Rectangle {
     in property <SettingRowItem> item;
-    height: root.item.description == "" ? 52px : 76px;
+    // شرائح الاختيار تحت الوصف تزيد الارتفاع كما المرجع.
+    height: (root.item.description == "" ? 52px : 76px)
+        + (root.item.options.length > 0 ? 46px : 0px);
     opacity: root.item.enabled ? 1 : 0.5;
 
+    if root.item.icon != "": Rectangle {
+        x: parent.width - 22px - 36px;
+        y: 14px;
+        width: 36px;
+        height: 36px;
+        border-radius: 11px;
+        background: #17222D;
+        border-color: Theme.muted.with-alpha(0.14);
+        border-width: 1px;
+        RefIcon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            name: root.item.icon;
+            tint: Theme.gold-light;
+            size: 20px;
+        }
+    }
     VerticalLayout {
         x: 150px;
-        width: parent.width - 172px;
+        width: parent.width - 172px
+            - (root.item.icon != "" ? 52px : 0px);
         height: parent.height;
         alignment: center;
         spacing: 2px;
@@ -336,6 +362,34 @@ component SettingRow inherits Rectangle {
             wrap: word-wrap;
             overflow: elide;
         }
+        if root.item.options.length > 0: HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            for option[j] in root.item.options: Rectangle {
+                width: option-text.preferred-width + 32px;
+                height: 34px;
+                border-radius: 17px;
+                background: j == root.item.option-index
+                    ? Theme.gold : #0D1620.with-alpha(0.55);
+                border-color: j == root.item.option-index
+                    ? Theme.gold : Theme.muted.with-alpha(0.28);
+                border-width: 1px;
+                option-text := Text {
+                    text: option;
+                    color: j == root.item.option-index
+                        ? #070D14 : Theme.ink;
+                    font-size: 14px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                TouchArea {
+                    enabled: root.item.enabled;
+                    clicked => {
+                        SettingsState.row-option-selected(root.item.id, j);
+                    }
+                }
+            }
+        }
     }
 
     if root.item.kind == 1: RefToggle {
@@ -350,7 +404,7 @@ component SettingRow inherits Rectangle {
     // قيمة/إجراء: كبسولة حدّ gold2؛ تنقّل بلا قيمة: سهم فقط؛
     // معلومة: قيمة muted بلا كبسولة.
     if root.item.kind != 1 && root.item.value-text != ""
-        && root.item.kind != 6: Rectangle {
+        && root.item.kind != 6 && root.item.options.length == 0: Rectangle {
         x: 22px;
         y: (parent.height - self.height) / 2;
         width: min(value-text.preferred-width + 32px, 128px);
@@ -389,36 +443,50 @@ component SettingRow inherits Rectangle {
         source: @image-url("icons/chevron-left.svg");
         colorize: Theme.muted;
     }
-    if root.item.kind != 1 && root.item.kind != 6: TouchArea {
+    if root.item.kind != 1 && root.item.kind != 6
+        && root.item.options.length == 0: TouchArea {
         enabled: root.item.enabled;
         clicked => { SettingsState.row-selected(root.item.id); }
     }
 }
 
-// قائمة صفوف صفحة. TODO(تجميع): في المرجع صفوف القسم داخل
-// بطاقة واحدة بفواصل line؛ النموذج مسطّح فكل صف بطاقة
-// radius 20 بفجوة 8 حتى يُجمَّع عند Rust.
+// قائمة صفوف صفحة: صفوف القسم بطاقة واحدة بفواصل رفيعة
+// كما المرجع؛ Rust يعلّم أول/آخر صف في القسم للزوايا.
 // ListView افتراضية: الصفوف المرئية فقط تُبنى مهما طالت القائمة.
 component RowsList inherits ListView {
         for item[i] in SettingsState.rows: Rectangle {
-            height: (item.kind == 0
-                ? 30px
-                : (item.description == "" ? 52px : 76px)) + 8px;
+            height: item.kind == 0
+                ? 42px
+                : (item.description == "" ? 52px : 76px)
+                    + (item.options.length > 0 ? 46px : 0px)
+                    + (item.last-in-section ? 14px : 0px);
             if item.kind == 0: SectionTitle {
+                y: 12px;
                 width: parent.width;
                 title: item.title;
             }
             if item.kind != 0: Rectangle {
                 width: parent.width;
-                height: parent.height - 8px;
+                height: parent.height
+                    - (item.last-in-section ? 14px : 0px);
                 background: Theme.sea-raised.with-alpha(0.94);
                 border-color: Theme.muted.with-alpha(0.14);
                 border-width: 1px;
-                border-radius: 20px;
+                border-top-left-radius: item.first-in-section ? 20px : 0px;
+                border-top-right-radius: item.first-in-section ? 20px : 0px;
+                border-bottom-left-radius: item.last-in-section ? 20px : 0px;
+                border-bottom-right-radius: item.last-in-section ? 20px : 0px;
                 SettingRow {
                     width: parent.width;
                     height: parent.height;
                     item: item;
+                }
+                if !item.last-in-section: Rectangle {
+                    x: 22px;
+                    y: parent.height - 1px;
+                    width: parent.width - 44px;
+                    height: 1px;
+                    background: Theme.muted.with-alpha(0.14);
                 }
             }
         }
@@ -612,14 +680,27 @@ export component SwitchesPage inherits Rectangle {
         ListView {
             vertical-stretch: 1;
                 for item[i] in SettingsState.switches: Rectangle {
-                    height: 84px;
+                    height: 76px;
+                    // بطاقة واحدة لكل المفاتيح بفواصل، لا بطاقة لكل صف.
                     Rectangle {
                         width: parent.width;
-                        height: 76px;
+                        height: parent.height;
                         background: Theme.sea-raised.with-alpha(0.94);
                         border-color: Theme.muted.with-alpha(0.14);
                         border-width: 1px;
-                        border-radius: 20px;
+                        border-top-left-radius: i == 0 ? 20px : 0px;
+                        border-top-right-radius: i == 0 ? 20px : 0px;
+                        border-bottom-left-radius:
+                            i == SettingsState.switches.length - 1 ? 20px : 0px;
+                        border-bottom-right-radius:
+                            i == SettingsState.switches.length - 1 ? 20px : 0px;
+                    }
+                    if i < SettingsState.switches.length - 1: Rectangle {
+                        x: 22px;
+                        y: parent.height - 1px;
+                        width: parent.width - 44px;
+                        height: 1px;
+                        background: Theme.muted.with-alpha(0.14);
                     }
                     VerticalLayout {
                         x: 88px;

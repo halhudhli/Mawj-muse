@@ -2882,6 +2882,36 @@ fn page_id_from_name(name: &str) -> Option<core_settings::PageId> {
     })
 }
 
+/// أيقونة صف إعداد من معرّفه؛ "" إن لا أيقونة مناسبة
+/// (المفاتيح بلا أيقونة كما المرجع).
+fn setting_row_icon(id: &str) -> &'static str {
+    let has = |keys: &[&str]| keys.iter().any(|k| id.contains(k));
+    if has(&["font"]) { "pencil" }
+    else if has(&["splash", "theme", "poster_colors", "dynamic_bg"]) { "palette" }
+    else if has(&["notif", "alert"]) { "bell" }
+    else if has(&["download"]) { "download" }
+    else if has(&["account", "profile", "user"]) { "user" }
+    else if has(&["update"]) { "refresh" }
+    else if has(&["about", "license"]) { "info" }
+    else if has(&["language", "locale"]) { "globe" }
+    else if has(&["subtitle", "caption"]) { "subtitles" }
+    else if has(&["audio", "sound", "volume"]) { "audio-lines" }
+    else if has(&["lock", "biometric", "pin", "security"]) { "lock" }
+    else if has(&["backup", "export", "import"]) { "copy" }
+    else if has(&["addon", "plugin"]) { "puzzle" }
+    else if has(&["livetv", "live_tv", "xtream", "m3u"]) { "tv" }
+    else if has(&["trakt", "simkl", "sync", "tracking"]) { "sync" }
+    else if has(&["search"]) { "search" }
+    else if has(&["library", "list"]) { "book" }
+    else if has(&["poster", "grid", "layout"]) { "grid" }
+    else if has(&["stream", "source", "debrid", "torrent"]) { "clapper" }
+    else if has(&["play", "player", "playback", "speed"]) { "play" }
+    else if has(&["home", "hero", "catalog"]) { "home" }
+    else if has(&["calendar", "tide", "schedule"]) { "chart" }
+    else if has(&["api_key", "token", "key"]) { "link" }
+    else { "" }
+}
+
 /// بناء صفوف صفحة إعدادات: أقسام (kind=0) ثم صفوفها. قيم
 /// الإدخال النصي تُعرض مقنّعة من الحفظ الآمن أو «غير مضبوط»؛
 /// القيمة نفسها لا تصل الواجهة.
@@ -2902,6 +2932,11 @@ fn build_setting_rows(
                 description: "".into(),
                 kind: 0,
                 value_text: "".into(),
+                icon: "".into(),
+                options: ModelRc::default(),
+                option_index: -1,
+                first_in_section: false,
+                last_in_section: false,
                 on: false,
                 known: true,
                 enabled: true,
@@ -2946,16 +2981,39 @@ fn build_setting_rows(
                 (7, value, false, true)
             }
         };
+        let options: Vec<SharedString> =
+            row.options.iter().map(|o| SharedString::from(*o)).collect();
+        let option_index = row
+            .options
+            .iter()
+            .position(|option| *option == value_text)
+            .map(|index| index as i32)
+            .unwrap_or(-1);
         rows.push(SettingRowItem {
             id: row.id.into(),
             title: row.title.into(),
             description: row.description.into(),
             kind,
             value_text: value_text.into(),
+            icon: setting_row_icon(row.id).into(),
+            options: ModelRc::new(VecModel::from(options)),
+            option_index,
+            first_in_section: false,
+            last_in_section: false,
             on,
             known,
             enabled: true,
         });
+    }
+    // أول/آخر صف في كل قسم لزوايا بطاقة القسم وفواصلها.
+    for index in 0..rows.len() {
+        if rows[index].kind == 0 {
+            continue;
+        }
+        rows[index].first_in_section =
+            index == 0 || rows[index - 1].kind == 0;
+        rows[index].last_in_section = index + 1 == rows.len()
+            || rows[index + 1].kind == 0;
     }
     rows
 }
@@ -4300,6 +4358,29 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
                 state.set_error_text("".into());
             }
         });
+    }
+    {
+        let dir2 = data_dir.clone();
+        let weak2 = ui.as_weak();
+        ui.global::<SettingsState>().on_row_option_selected(
+            move |id: SharedString, index: i32| {
+                let Some(row) = core_settings::row_def(id.as_str()) else {
+                    return;
+                };
+                let Some(option) = row.options.get(index as usize) else {
+                    return;
+                };
+                let mut store = settings_store(&dir2);
+                store.set(
+                    row.id,
+                    core_settings::Value::Text((*option).to_owned()),
+                );
+                save_settings(&dir2, store);
+                if let Some(ui) = weak2.upgrade() {
+                    refresh_current_settings_page(&ui, &dir2);
+                }
+            },
+        );
     }
     {
         let dir2 = data_dir.clone();
