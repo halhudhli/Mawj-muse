@@ -128,12 +128,12 @@ export component PartyPage inherits Rectangle {
                     background: #16222E.with-alpha(0.9);
                     border-color: Theme.muted.with-alpha(0.14);
                     border-width: 1px;
-                    Text {
-                        text: "›";
-                        color: Theme.ink;
-                        font-size: 26px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
+                    Image {
+                        width: 22px; height: 22px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        source: @image-url("icons/chevron-right.svg");
+                        colorize: Theme.ink;
                     }
                 }
             }

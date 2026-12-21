@@ -10,6 +10,7 @@ import { Theme } from "theme.slint";
 import { StringsSettings } from "strings-settings.slint";
 import { SeaBackground, SeaTextField } from "common.slint";
 import { ListView } from "std-widgets.slint";
+import { RefIcon } from "icons.slint";
 
 // ---------- نماذج البيانات (يملؤها Rust من core-settings) ----------
 export struct HubEntryItem {
@@ -17,6 +18,7 @@ export struct HubEntryItem {
     subtitle: string,    // «الإحصائيات والأوسمة وخريطة المشاهدة»
     target: string,      // معرّف الصفحة عند Rust
     layer: int,          // 0 السطح، 1 العمق، 2 القاع
+    icon: string,        // اسم أيقونة مرجع SVG لكل مدخل
 }
 
 export struct ModeItem {
@@ -226,12 +228,12 @@ component PageHeader inherits Rectangle {
         background: #16222E.with-alpha(0.9);
         border-color: Theme.muted.with-alpha(0.14);
         border-width: 1px;
-        Text {
-            text: "›";   // رجوع في RTL نحو اليمين
-            color: Theme.ink;
-            font-size: 26px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        Image {
+            width: 22px; height: 22px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: @image-url("icons/chevron-right.svg");
+            colorize: Theme.ink;
         }
         TouchArea { clicked => { SettingsState.back(); } }
     }
@@ -367,17 +369,24 @@ component SettingRow inherits Rectangle {
             overflow: elide;
         }
     }
-    if root.item.kind != 1
-        && (root.item.value-text == "" || root.item.kind == 6): Text {
+    if root.item.kind == 6: Text {
         x: 22px;
         width: 118px;
         height: parent.height;
-        text: root.item.kind == 6 ? root.item.value-text : "‹";
+        text: root.item.value-text;
         color: Theme.muted;
-        font-size: root.item.kind == 6 ? 14px : 22px;
+        font-size: 14px;
         horizontal-alignment: left;
         vertical-alignment: center;
         overflow: elide;
+    }
+    if root.item.kind != 1 && root.item.kind != 6
+        && root.item.value-text == "": Image {
+        x: 22px;
+        y: (parent.height - self.height) / 2;
+        width: 20px; height: 20px;
+        source: @image-url("icons/chevron-left.svg");
+        colorize: Theme.muted;
     }
     if root.item.kind != 1 && root.item.kind != 6: TouchArea {
         enabled: root.item.enabled;
@@ -660,12 +669,12 @@ component HubRow inherits Rectangle {
         background: #17222D;
         border-color: Theme.muted.with-alpha(0.14);
         border-width: 1px;
-        Text {
-            text: "‹";
-            color: Theme.gold-light;
-            font-size: 22px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        RefIcon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            name: root.item.icon;
+            tint: Theme.gold-light;
+            size: 22px;
         }
     }
     VerticalLayout {

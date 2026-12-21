@@ -2785,6 +2785,7 @@ fn refresh_settings_ui(ui: &MainWindow, dir: &PathBuf) {
         core_settings::hub_entries(layer).into_iter().map(|e| HubEntryItem {
             title: e.title.into(), subtitle: e.subtitle.into(),
             target: format!("{:?}", e.target).into(), layer: n,
+            icon: e.icon.into(),
         }).collect()
     };
     state.set_hub_surface(ModelRc::new(VecModel::from(

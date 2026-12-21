@@ -5,6 +5,7 @@
 // وشريحة 44 وأزرار radius 14) لا تطابقها فتُبنى محلياً.
 import { Theme } from "theme.slint";
 import { SeaBackground, SeaTextField } from "common.slint";
+import { RefIcon } from "icons.slint";
 
 // رأس: مربع رجوع 46 radius 12 يميناً وعنوان 32 (34 مذكرات).
 component BackTitle inherits HorizontalLayout {
@@ -26,12 +27,12 @@ component BackTitle inherits HorizontalLayout {
         background: #16222E.with-alpha(0.9);
         border-color: Theme.muted.with-alpha(0.14);
         border-width: 1px;
-        Text {
-            text: "›";
-            color: Theme.ink;
-            font-size: 26px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        Image {
+            width: 22px; height: 22px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: @image-url("icons/chevron-right.svg");
+            colorize: Theme.ink;
         }
         TouchArea { clicked => { root.back(); } }
     }
@@ -531,11 +532,13 @@ component TasteBanner inherits Rectangle {
         padding-left: 22px;
         padding-right: 22px;
         spacing: 16px;
-        Text {
-            text: "‹";
-            color: Theme.muted;
-            font-size: 24px;
-            vertical-alignment: center;
+        VerticalLayout {
+            alignment: center;
+            Image {
+                width: 20px; height: 20px;
+                source: @image-url("icons/chevron-left.svg");
+                colorize: Theme.muted;
+            }
         }
         VerticalLayout {
             horizontal-stretch: 1;
@@ -556,10 +559,13 @@ component TasteBanner inherits Rectangle {
                 overflow: elide;
             }
         }
-        Text {
-            text: root.icon;
-            font-size: 30px;
-            vertical-alignment: center;
+        VerticalLayout {
+            alignment: center;
+            RefIcon {
+                name: root.icon;
+                tint: Theme.gold;
+                size: 30px;
+            }
         }
     }
     TouchArea { clicked => { root.clicked(); } }
@@ -764,8 +770,8 @@ export component TastePage inherits Rectangle {
                 }
             }
             TasteBanner {
-                icon: "✨";
-                title: "السنة في موج 🎬";
+                icon: "sparkles";
+                title: "السنة في موج";
                 subtitle: "ملخص السنة على شكل ستوريز، وكل صفحة قابلة للمشاركة";
                 clicked => { TasteState.open-year(); }
             }
@@ -786,11 +792,12 @@ export component TastePage inherits Rectangle {
                         border-radius: 35px;
                         border-color: #1E2A36;
                         border-width: 6px;
-                        Text {
-                            text: "🎯";
-                            font-size: 22px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
+                        Image {
+                            width: 26px; height: 26px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            source: @image-url("icons/gauge.svg");
+                            colorize: Theme.gold;
                         }
                     }
                     VerticalLayout {
@@ -798,7 +805,7 @@ export component TastePage inherits Rectangle {
                         alignment: center;
                         spacing: 2px;
                         Text {
-                            text: "تحدي الشهر 🎯";
+                            text: "تحدي الشهر";
                             color: Theme.ink;
                             font-size: 18px;
                             font-weight: 700;
@@ -864,10 +871,13 @@ export component TastePage inherits Rectangle {
                                 VerticalLayout {
                                     padding-top: 12px;
                                     spacing: 4px;
-                                    Text {
-                                        text: b.unlocked ? b.icon : "🔒";
-                                        font-size: 28px;
-                                        horizontal-alignment: center;
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        RefIcon {
+                                            name: b.unlocked ? b.icon : "lock";
+                                            tint: b.unlocked ? Theme.gold : Theme.faint;
+                                            size: 28px;
+                                        }
                                     }
                                     Text {
                                         text: b.title;
@@ -1135,13 +1145,25 @@ export component JournalPage inherits Rectangle {
                             horizontal-alignment: right;
                             overflow: elide;
                         }
-                        if item.note != "": Text {
-                            text: "📝 " + item.note;
-                            color: #D8CFB8;
-                            font-size: 13px;
-                            horizontal-alignment: right;
-                            wrap: word-wrap;
-                            overflow: elide;
+                        if item.note != "": HorizontalLayout {
+                            alignment: end;
+                            spacing: 6px;
+                            Text {
+                                text: item.note;
+                                color: #D8CFB8;
+                                font-size: 13px;
+                                horizontal-alignment: right;
+                                wrap: word-wrap;
+                                overflow: elide;
+                            }
+                            VerticalLayout {
+                                alignment: start;
+                                Image {
+                                    width: 14px; height: 14px;
+                                    source: @image-url("icons/pencil.svg");
+                                    colorize: #D8CFB8;
+                                }
+                            }
                         }
                     }
                     Rectangle {

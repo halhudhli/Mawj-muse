@@ -174,25 +174,28 @@ component ChannelCard inherits Rectangle {
                 height: 40px;
                 border-radius: 20px;
                 background: Theme.gold;
-                Text {
-                    text: "▶";
-                    color: Theme.on-gold;
-                    font-size: 16px;
-                    font-weight: 700;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                Image {
+                    width: 18px; height: 18px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    source: @image-url("icons/play.svg");
+                    colorize: Theme.on-gold;
                 }
                 TouchArea {
                     clicked => { LiveTvState.channel-opened(root.channel.id); }
                 }
             }
-            Text {
+            Rectangle {
                 width: 36px;
-                text: root.channel.favorite ? "★" : "☆";
-                color: root.channel.favorite ? Theme.gold : Theme.muted;
-                font-size: 22px;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+                Image {
+                    width: 22px; height: 22px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    source: root.channel.favorite
+                        ? @image-url("icons/star-filled.svg")
+                        : @image-url("icons/star.svg");
+                    colorize: root.channel.favorite ? Theme.gold : Theme.muted;
+                }
                 TouchArea {
                     clicked => { LiveTvState.channel-favorite(root.channel.id); }
                 }
@@ -267,12 +270,12 @@ export component LiveTvPage inherits Rectangle {
                         background: Theme.sea-raised;
                         border-color: Theme.muted.with-alpha(0.14);
                         border-width: 1px;
-                        Text {
-                            text: "▶";
-                            color: Theme.gold;
-                            font-size: 32px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
+                        Image {
+                            width: 36px; height: 36px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            source: @image-url("icons/tv.svg");
+                            colorize: Theme.gold;
                         }
                     }
                 }
@@ -397,11 +400,13 @@ export component LiveTvPage inherits Rectangle {
                                 font-size: 15px;
                                 vertical-alignment: center;
                             }
-                            Text {
-                                text: "▶";
-                                color: Theme.gold;
-                                font-size: 14px;
-                                vertical-alignment: center;
+                            VerticalLayout {
+                                alignment: center;
+                                Image {
+                                    width: 14px; height: 14px;
+                                    source: @image-url("icons/play.svg");
+                                    colorize: Theme.gold;
+                                }
                             }
                         }
                         TouchArea {

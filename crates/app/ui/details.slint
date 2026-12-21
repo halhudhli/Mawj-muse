@@ -935,13 +935,24 @@ export component DetailsPage inherits Rectangle {
         height: 52px;
         border-radius: 14px;
         background: @linear-gradient(90deg, #e9cf92 0%, #c9a560 100%);
-        Text {
-            text: StringsPhase23.details-companion;
-            color: Theme.on-gold;
-            font-size: 15px;
-            font-weight: 400;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            spacing: 7px;
+            Text {
+                text: StringsPhase23.details-companion;
+                color: Theme.on-gold;
+                font-size: 15px;
+                font-weight: 400;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                Image {
+                    width: 17px; height: 17px;
+                    source: @image-url("icons/sparkles.svg");
+                    colorize: Theme.on-gold;
+                }
+            }
         }
         TouchArea { clicked => { DetailsState.companion(); } }
     }

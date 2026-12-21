@@ -301,14 +301,28 @@ export component SectionHeader inherits Rectangle {
         }
         TouchArea { clicked => { root.action-clicked(); } }
     }
-    if root.action-label != "" && !root.action-circle: Text {
+    if root.action-label != "" && !root.action-circle: Rectangle {
         x: 0;
         width: 140px;
-        text: root.action-label;
-        color: Theme.gold;
-        font-size: 14px;
-        horizontal-alignment: left;
-        vertical-alignment: center;
+        height: parent.height;
+        HorizontalLayout {
+            alignment: start;
+            spacing: 3px;
+            VerticalLayout {
+                alignment: center;
+                Image {
+                    width: 15px; height: 15px;
+                    source: @image-url("icons/chevron-left.svg");
+                    colorize: Theme.gold;
+                }
+            }
+            Text {
+                text: root.action-label;
+                color: Theme.gold;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+        }
         TouchArea { clicked => { root.action-clicked(); } }
     }
     Text {

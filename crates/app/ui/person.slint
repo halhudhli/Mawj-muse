@@ -88,12 +88,24 @@ export component CompanionSheet inherits Rectangle {
                         VerticalLayout {
                             spacing: 0px;
                             alignment: center;
-                            Text {
-                                text: "✨ رفيق موج";
-                                color: Theme.ink;
-                                font-size: 19px;
-                                font-weight: 700;
-                                horizontal-alignment: right;
+                            HorizontalLayout {
+                                alignment: end;
+                                spacing: 7px;
+                                Text {
+                                    text: "رفيق موج";
+                                    color: Theme.ink;
+                                    font-size: 19px;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Image {
+                                        width: 19px; height: 19px;
+                                        source: @image-url("icons/sparkles.svg");
+                                        colorize: Theme.gold-light;
+                                    }
+                                }
                             }
                             Text {
                                 text: CompanionState.work-title;
@@ -117,11 +129,12 @@ export component CompanionSheet inherits Rectangle {
                                     height: 32px;
                                     border-radius: 16px;
                                     background: #1d1530;
-                                    Text {
-                                        text: "✨";
-                                        font-size: 15px;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
+                                    Image {
+                                        width: 16px; height: 16px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        source: @image-url("icons/sparkles.svg");
+                                        colorize: #FFDD66;
                                     }
                                 }
                             }
@@ -428,15 +441,25 @@ export component PersonPage inherits Rectangle {
                             width: 64px;
                             height: 24px;
                             border-radius: 7px;
-                            background: #9fe870;
-                            Text {
-                                text: "★ " + item.rating-text;
-                                color: #0b1a08;
-                                font-family: "Barlow";
-                                font-size: 12px;
-                                font-weight: 700;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
+                            background: #9fe870;                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 3px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Image {
+                                        width: 11px; height: 11px;
+                                        source: @image-url("icons/star-filled.svg");
+                                        colorize: #0b1a08;
+                                    }
+                                }
+                                Text {
+                                    text: item.rating-text;
+                                    color: #0b1a08;
+                                    font-family: "Barlow";
+                                    font-size: 12px;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                }
                             }
                         }
                         Text {
@@ -582,12 +605,12 @@ export component PersonPage inherits Rectangle {
         y: 37px;
         width: 44px;
         height: 44px;
-        Text {
-            text: "→";
-            color: Theme.ink;
-            font-size: 26px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        Image {
+            width: 26px; height: 26px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: @image-url("icons/arrow-right.svg");
+            colorize: Theme.ink;
         }
         TouchArea { clicked => { PersonState.back(); } }
     }
@@ -817,12 +840,24 @@ export component CompanyPage inherits Rectangle {
             // وحواف مثقبة 8، بطاقات حقبة 140×94 زوايا 6 فجوة 8.
             if CompanyState.eras.length > 0: VerticalLayout {
                 spacing: 0px;
-                Text {
-                    text: "🎞️ عصور " + CompanyState.name;
-                    color: Theme.ink;
-                    font-size: 20px;
-                    font-weight: 700;
-                    horizontal-alignment: right;
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    Text {
+                        text: "عصور " + CompanyState.name;
+                        color: Theme.ink;
+                        font-size: 20px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Image {
+                            width: 20px; height: 20px;
+                            source: @image-url("icons/clapper.svg");
+                            colorize: Theme.gold;
+                        }
+                    }
                 }
                 Text {
                     text: "شريط الحقب — يُضغط على الحقبة لتصفية الأعمال";
@@ -949,15 +984,25 @@ export component CompanyPage inherits Rectangle {
                                 width: 58px;
                                 height: 24px;
                                 border-radius: 7px;
-                                background: Theme.sea.with-alpha(0.75);
-                                Text {
-                                    text: "★ " + item.rating-text;
-                                    color: #ffffff;
-                                    font-family: "Barlow";
-                                    font-size: 12px;
-                                    font-weight: 700;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
+                                background: Theme.sea.with-alpha(0.75);                                HorizontalLayout {
+                                    alignment: center;
+                                    spacing: 3px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Image {
+                                            width: 11px; height: 11px;
+                                            source: @image-url("icons/star-filled.svg");
+                                            colorize: #ffffff;
+                                        }
+                                    }
+                                    Text {
+                                        text: item.rating-text;
+                                        color: #ffffff;
+                                        font-family: "Barlow";
+                                        font-size: 12px;
+                                        font-weight: 700;
+                                        vertical-alignment: center;
+                                    }
                                 }
                             }
                         }
@@ -977,12 +1022,12 @@ export component CompanyPage inherits Rectangle {
         background: #16222e.with-alpha(0.9);
         border-color: Theme.muted.with-alpha(0.14);
         border-width: 1px;
-        Text {
-            text: "→";
-            color: Theme.ink;
-            font-size: 22px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        Image {
+            width: 22px; height: 22px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: @image-url("icons/arrow-right.svg");
+            colorize: Theme.ink;
         }
         TouchArea { clicked => { CompanyState.back(); } }
     }

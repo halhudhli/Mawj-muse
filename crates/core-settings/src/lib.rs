@@ -197,25 +197,27 @@ pub struct HubEntry {
     pub title: &'static str,
     pub subtitle: &'static str,
     pub target: PageId,
+    /// اسم أيقونة مرجع SVG (RefIcon في الواجهة).
+    pub icon: &'static str,
 }
 
 /// عناصر السطح/العمق/القاع حرفياً من 3.1، أربعة لكل طبقة.
 pub const HUB: [HubEntry; 12] = [
-    HubEntry { layer: Layer::Surface, title: "ذوقي", subtitle: "الإحصائيات والأوسمة وخريطة المشاهدة", target: PageId::Taste },
-    HubEntry { layer: Layer::Surface, title: "المظهر", subtitle: "الثيمات والخطوط والشريط وإضافات موج", target: PageId::Appearance },
-    HubEntry { layer: Layer::Surface, title: "الإشعارات", subtitle: "تنبيهات الحلقات", target: PageId::Notifications },
+    HubEntry { layer: Layer::Surface, title: "ذوقي", subtitle: "الإحصائيات والأوسمة وخريطة المشاهدة", target: PageId::Taste, icon: "chart" },
+    HubEntry { layer: Layer::Surface, title: "المظهر", subtitle: "الثيمات والخطوط والشريط وإضافات موج", target: PageId::Appearance, icon: "palette" },
+    HubEntry { layer: Layer::Surface, title: "الإشعارات", subtitle: "تنبيهات الحلقات", target: PageId::Notifications, icon: "bell" },
     // TODO(تحقق): العنصر الرابع في السطح بالمرجع «حجم البوسترات»
     // (صغير/متوسط/كبير/كبير جداً) اختيارٌ لا صفحة؛ يُعرض من
     // POSTER_SIZES لا من هنا. هذا العنصر يقابله تقريباً.
-    HubEntry { layer: Layer::Surface, title: "حجم البوسترات", subtitle: "", target: PageId::PosterStyle },
-    HubEntry { layer: Layer::Depth, title: "المحتوى", subtitle: "الإضافات والكتالوج", target: PageId::ContentDiscovery },
-    HubEntry { layer: Layer::Depth, title: "التشغيل", subtitle: "المشغل والترجمة", target: PageId::Playback },
-    HubEntry { layer: Layer::Depth, title: "التكاملات", subtitle: "الخدمات المرتبطة", target: PageId::Integrations },
-    HubEntry { layer: Layer::Depth, title: "التتبع", subtitle: "Trakt", target: PageId::Tracking },
-    HubEntry { layer: Layer::Bottom, title: "الحساب", subtitle: "نوفيو والمزامنة", target: PageId::Account },
-    HubEntry { layer: Layer::Bottom, title: "متقدم", subtitle: "النسخ الاحتياطي وكل الخيارات", target: PageId::Advanced },
-    HubEntry { layer: Layer::Bottom, title: "التحديثات", subtitle: "آخر إصدار من موج", target: PageId::Updates },
-    HubEntry { layer: Layer::Bottom, title: "حول", subtitle: "التراخيص والشكر", target: PageId::About },
+    HubEntry { layer: Layer::Surface, title: "حجم البوسترات", subtitle: "", target: PageId::PosterStyle, icon: "grid" },
+    HubEntry { layer: Layer::Depth, title: "المحتوى", subtitle: "الإضافات والكتالوج", target: PageId::ContentDiscovery, icon: "puzzle" },
+    HubEntry { layer: Layer::Depth, title: "التشغيل", subtitle: "المشغل والترجمة", target: PageId::Playback, icon: "play" },
+    HubEntry { layer: Layer::Depth, title: "التكاملات", subtitle: "الخدمات المرتبطة", target: PageId::Integrations, icon: "link" },
+    HubEntry { layer: Layer::Depth, title: "التتبع", subtitle: "Trakt", target: PageId::Tracking, icon: "sync" },
+    HubEntry { layer: Layer::Bottom, title: "الحساب", subtitle: "نوفيو والمزامنة", target: PageId::Account, icon: "user" },
+    HubEntry { layer: Layer::Bottom, title: "متقدم", subtitle: "النسخ الاحتياطي وكل الخيارات", target: PageId::Advanced, icon: "sliders" },
+    HubEntry { layer: Layer::Bottom, title: "التحديثات", subtitle: "آخر إصدار من موج", target: PageId::Updates, icon: "refresh" },
+    HubEntry { layer: Layer::Bottom, title: "حول", subtitle: "التراخيص والشكر", target: PageId::About, icon: "info" },
 ];
 
 pub fn hub_entries(layer: Layer) -> Vec<&'static HubEntry> {

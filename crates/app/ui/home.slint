@@ -457,11 +457,13 @@ export component HomePage inherits Rectangle {
                                 horizontal-alignment: right;
                             }
                         }
-                        Text {
-                            text: "✦";
-                            color: Theme.gold;
-                            font-size: 26px;
-                            vertical-alignment: center;
+                        VerticalLayout {
+                            alignment: center;
+                            Image {
+                                width: 26px; height: 26px;
+                                source: @image-url("icons/sparkles.svg");
+                                colorize: Theme.gold;
+                            }
                         }
                     }
                 }

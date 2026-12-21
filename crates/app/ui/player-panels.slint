@@ -78,9 +78,12 @@ component PanelShell inherits Rectangle {
             if !root.bare: Rectangle {
                 width: 44px; height: 44px; border-radius: 22px;
                 background: Theme.sea-card;
-                Text {
-                    text: "✕"; color: Theme.ink; font-size: 19px;
-                    horizontal-alignment: center; vertical-alignment: center;
+                Image {
+                    width: 19px; height: 19px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    source: @image-url("icons/x.svg");
+                    colorize: Theme.ink;
                 }
                 TouchArea { clicked => { PlayerPanelsState.close-panel(); } }
             }
@@ -96,9 +99,12 @@ component PanelShell inherits Rectangle {
         background: #000000.with-alpha(0.35);
         border-color: #ffffff.with-alpha(0.28);
         border-width: 1px;
-        Text {
-            text: "✕"; color: Theme.ink; font-size: 17px;
-            horizontal-alignment: center; vertical-alignment: center;
+        Image {
+            width: 17px; height: 17px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: @image-url("icons/x.svg");
+            colorize: Theme.ink;
         }
         TouchArea { clicked => { PlayerPanelsState.close-panel(); } }
     }
@@ -118,9 +124,13 @@ component TrackRow inherits Rectangle {
         padding-left: 18px;
         padding-right: 18px;
         spacing: 12px;
-        if root.item.selected: Text {
-            text: "✓"; color: Theme.on-gold; font-size: 20px;
-            vertical-alignment: center;
+        if root.item.selected: VerticalLayout {
+            alignment: center;
+            Image {
+                width: 20px; height: 20px;
+                source: @image-url("icons/check.svg");
+                colorize: Theme.on-gold;
+            }
         }
         VerticalLayout {
             horizontal-stretch: 1; spacing: 2px; alignment: center;
@@ -399,9 +409,12 @@ export component PlayerPanels inherits Rectangle {
             background: #000000.with-alpha(0.35);
             border-color: #ffffff.with-alpha(0.28);
             border-width: 1px;
-            Text {
-                text: "✕"; color: Theme.ink; font-size: 16px;
-                horizontal-alignment: center; vertical-alignment: center;
+            Image {
+                width: 16px; height: 16px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: @image-url("icons/x.svg");
+                colorize: Theme.ink;
             }
             TouchArea { clicked => { PlayerPanelsState.close-panel(); } }
         }

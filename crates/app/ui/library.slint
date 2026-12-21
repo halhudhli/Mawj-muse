@@ -339,12 +339,12 @@ export component LibraryPage inherits Rectangle {
                         background: Theme.sea-raised;
                         border-color: Theme.muted.with-alpha(0.14);
                         border-width: 1px;
-                        Text {
-                            text: "▤";
-                            color: Theme.gold;
-                            font-size: 36px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
+                        Image {
+                            width: 36px; height: 36px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            source: @image-url("icons/book.svg");
+                            colorize: Theme.gold;
                         }
                     }
                 }
@@ -430,12 +430,12 @@ export component LibraryPage inherits Rectangle {
                         background: Theme.sea-card.with-alpha(0.9);
                         border-color: Theme.muted.with-alpha(0.14);
                         border-width: 1px;
-                        Text {
-                            text: "✕";
-                            color: Theme.ink;
-                            font-size: 18px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
+                        Image {
+                            width: 18px; height: 18px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            source: @image-url("icons/x.svg");
+                            colorize: Theme.ink;
                         }
                         TouchArea {
                             clicked => { LibraryState.calendar-toggled(); }

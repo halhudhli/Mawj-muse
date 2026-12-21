@@ -75,11 +75,23 @@ component ProfileTile inherits Rectangle {
             overflow: elide;
         }
         // .sub 13 faint مع أيقونة قفل 14 — بلا شارة.
-        if root.item.locked: Text {
-            text: "🔒 " + StringsPhase1.profile-locked;
-            color: Theme.faint;
-            font-size: 13px;
-            horizontal-alignment: center;
+        if root.item.locked: HorizontalLayout {
+            alignment: center;
+            spacing: 5px;
+            Text {
+                text: StringsPhase1.profile-locked;
+                color: Theme.faint;
+                font-size: 13px;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                Image {
+                    width: 14px; height: 14px;
+                    source: @image-url("icons/lock.svg");
+                    colorize: Theme.faint;
+                }
+            }
         }
     }
     TouchArea { clicked => { root.clicked(root.item.id); } }
@@ -184,12 +196,23 @@ export component ProfilesPage inherits Rectangle {
                 background: Theme.chip-bg;
                 border-color: Theme.line-strong;
                 border-width: 1px;
-                manage-label := Text {
-                    text: "✎ " + StringsPhase1.profiles-manage;
-                    color: Theme.ink;
-                    font-size: 14px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 7px;
+                    manage-label := Text {
+                        text: StringsPhase1.profiles-manage;
+                        color: Theme.ink;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Image {
+                            width: 16px; height: 16px;
+                            source: @image-url("icons/pencil.svg");
+                            colorize: Theme.ink;
+                        }
+                    }
                 }
                 TouchArea { clicked => { ProfilesState.manage-profiles(); } }
             }
