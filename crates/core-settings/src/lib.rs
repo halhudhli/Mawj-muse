@@ -477,8 +477,13 @@ mod tests {
         for (i, s) in SWITCHES.iter().enumerate() {
             assert_eq!(s.index as usize, i + 1);
             assert!(!s.description.is_empty());
-            // الافتراضي غير مؤكد لأي مفتاح بعد — لا يُخترع.
-            assert_eq!(s.default_on, None);
+            // الافتراضي غير مؤكد إلا luxo-051 «أيقونات
+            // متحركة»: مرجع 3.17 يظهره مفعّلاً (toggle on).
+            if s.id == "luxo-051" {
+                assert_eq!(s.default_on, Some(true));
+            } else {
+                assert_eq!(s.default_on, None);
+            }
         }
     }
 
@@ -554,12 +559,13 @@ mod tests {
     #[test]
     fn toggle_switch_and_known_count() {
         let mut store = SettingsStore::new();
-        assert_eq!(store.known_switches(), 0);
+        // luxo-051 وحده افتراضيه معروف من المرجع.
+        assert_eq!(store.known_switches(), 1);
         assert_eq!(store.effective_switch(&SWITCHES[0]), None);
         assert!(store.toggle_switch(&SWITCHES[0]));
         assert_eq!(store.effective_switch(&SWITCHES[0]), Some(true));
         assert!(!store.toggle_switch(&SWITCHES[0]));
-        assert_eq!(store.known_switches(), 1);
+        assert_eq!(store.known_switches(), 2);
     }
 
     #[test]

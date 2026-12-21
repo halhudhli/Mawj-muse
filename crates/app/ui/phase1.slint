@@ -36,47 +36,70 @@ export enum Phase1Screen { auth, profiles, pin, home, addons, details, streams, 
 
 export global Phase1Nav {
     in-out property <Phase1Screen> screen: Phase1Screen.auth;
-    in property <string> nav-id: "home";  // home/movies/series/anime/lists/addons
+    in property <string> nav-id: "home";  // home/movies/series/anime/lists/search/library/livetv/settings
+    // مفتاح «أيقونات متحركة» (luxo-051) يضبطه Rust من
+    // الإعدادات المحفوظة؛ افتراضي المرجع مفعّل (toggle on).
+    in property <bool> animated-icons: true;
+    // «إظهار البث المباشر في التنقل» (livetv.show_in_nav):
+    // الشريط في المرجع 7 أيقونات بلا بث، فيظهر خلف مفتاحه.
+    in property <bool> show-livetv: false;
     callback nav-selected(string);
 }
 
-// أيقونة شريط نحيف كما في مرجع 1.1: رمز فقط، المختار بخلفية
-// ذهبية شفافة وخط ذهبي على الحافة.
+// أيقونة شريط نحيف كما في مرجع 1.1: عنصر 46×46 زاوية 14،
+// المختار بخلفية ذهبية .16 وخط 3×22 على حافة الشريط نفسها
+// (right:-15 في المرجع: العنصر عند x=15 داخل شريط 76 فالخط
+// عند 73..76)، لا داخل العنصر.
 component NavItem inherits Rectangle {
     in property <image> icon;
     in property <string> nav-id;
+    property <bool> selected: Phase1Nav.nav-id == root.nav-id;
     height: 46px;
     border-radius: 14px;
-    background: Phase1Nav.nav-id == root.nav-id
+    background: root.selected
         ? Theme.gold.with-alpha(0.16) : transparent;
-    if Phase1Nav.nav-id == root.nav-id: Rectangle {
-        x: parent.width - 3px; width: 3px; height: 22px;
+    if root.selected: Rectangle {
+        x: parent.width + 12px; width: 3px; height: 22px;
         y: (parent.height - self.height) / 2;
         background: Theme.gold; border-radius: 2px;
     }
-    // أيقونة موج المتحركة الأصلية (Gentleface) في وضع السكون؛
-    // الرموز النصية السابقة لم تكن في خط ثمانية فاختفت على الجهاز.
-    // حركة الأيقونة المختارة: نبض حجم هادئ؛ أيقونات Gentleface
-    // المتحركة (SMIL) تُرسم ساكنة في Slint فتُحرَّك هنا.
-    // نبضة واحدة عند الإنشاء بشفافية فقط وحجم ثابت: النبض
-    // اللانهائي بتغيير عرض SVG كان يمنع خمول الواجهة أبداً
-    // ويعيد التخطيط كل إطار (تجربة 159: ثقل تنقل).
-    property <float> pulse: 0;
-    init => { pulse = 1; }
-    animate pulse {
-        duration: 900ms;
-        iteration-count: 1;
-        easing: ease-in-out;
+    // أيقونات Gentleface المتحركة (SMIL) تُرسم ساكنة في
+    // Slint، فتُحرَّك هنا مرة واحدة عند الاختيار خلف مفتاح
+    // «أيقونات متحركة»: دخول بحجم وشفافية ودوران خفيف ثم
+    // سكون تام (لا نبض لانهائي يمنع الخمول — تجربة 159).
+    property <float> pop: 1;
+    property <bool> restart: false;
+    animate pop {
+        duration: 450ms;
+        easing: cubic-bezier(0.05, 0.7, 0.1, 1);
+    }
+    changed selected => {
+        if (root.selected && Phase1Nav.animated-icons) {
+            root.pop = 0;
+            root.restart = true;
+        }
+    }
+    init => {
+        if (root.selected && Phase1Nav.animated-icons) {
+            root.pop = 0;
+            root.restart = true;
+        }
+    }
+    Timer {
+        interval: 16ms;
+        running: root.restart;
+        triggered => { root.pop = 1; root.restart = false; }
     }
     Image {
         source: root.icon;
-        width: 22px;
+        width: 22px * (0.72 + 0.28 * root.pop);
         height: self.width;
-        opacity: Phase1Nav.nav-id == root.nav-id
-            ? 0.72 + 0.28 * root.pulse : 1;
+        opacity: root.selected ? 0.55 + 0.45 * root.pop : 1;
+        transform-rotation: root.selected ? (1 - root.pop) * -8deg : 0deg;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        colorize: Phase1Nav.nav-id == root.nav-id ? Theme.gold-light : Theme.muted;
+        colorize: root.selected ? Theme.gold-light : Theme.muted;
     }
     TouchArea { clicked => { Phase1Nav.nav-selected(root.nav-id); } }
 }
@@ -177,26 +200,24 @@ export component Phase1Shell inherits Rectangle {
         x: parent.width - 76px;
         width: 76px;
         height: parent.height;
-        background: @linear-gradient(180deg, #070D14E6 0%, #070D1499 100%);
+        // المرجع: linear-gradient(to left, بحري .92, بحري .6)
+        // أفقياً من حافة الشريط اليمنى إلى اليسرى.
+        background: @linear-gradient(90deg, #070D1499 0%, #070D14EB 100%);
         VerticalLayout {
             padding-top: 44px; padding-left: 15px; padding-right: 15px; padding-bottom: 16px;
             spacing: 14px;
             alignment: start;
-            // صورة الحساب: تفتح الإعدادات كما في موج.
+            // صورة الحساب: تفتح الإعدادات كما في موج. المرجع:
+            // 34 دائرية بحد 1.5 أبيض .25 وmargin-bottom 18
+            // فوق فجوة 14، بلا حرف فوقها.
             Rectangle {
-                height: 34px;
+                height: 52px;
                 HorizontalLayout {
                     alignment: center;
                     Rectangle {
                         width: 34px; height: 34px; border-radius: 17px;
                         background: @linear-gradient(135deg, #8E8AC9 0%, #3A3767 55%, #1B1A33 100%);
-                        border-color: #FFFFFF40; border-width: 1px;
-                        Text {
-                            text: "م"; color: Theme.gold-light;
-                            font-size: 16px; font-weight: 700;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
+                        border-color: #FFFFFF40; border-width: 1.5px;
                     }
                 }
                 TouchArea { clicked => { Phase1Nav.nav-selected("settings"); } }
@@ -208,11 +229,12 @@ export component Phase1Shell inherits Rectangle {
             NavItem { icon: @image-url("motion/bookmarks-cycle.svg"); nav-id: "lists"; }
             NavItem { icon: @image-url("motion/search-scan.svg"); nav-id: "search"; }
             NavItem { icon: @image-url("motion/book-open-turn.svg"); nav-id: "library"; }
+            // البث خلف مفتاح «إظهار البث المباشر في التنقل»
+            // كما في موج؛ الجماعية من شريحة «سهرة جماعية» في
+            // أدوات موج (3.1) لا من الشريط، والإضافات داخل
+            // إعدادات العمق/المحتوى.
+            if Phase1Nav.show-livetv: NavItem { icon: @image-url("motion/radio-tower-broadcast.svg"); nav-id: "livetv"; }
             Rectangle { vertical-stretch: 1; }
-            // الإضافات داخل إعدادات العمق/المحتوى كما في موج،
-            // لا في الشريط. البث والجماعية مؤقتان حتى ربطهما.
-            NavItem { icon: @image-url("motion/radio-tower-broadcast.svg"); nav-id: "livetv"; }
-            NavItem { icon: @image-url("motion/champagne-glasses-clink.svg"); nav-id: "party"; }
         }
     }
     // حوار إدخال المفاتيح والروابط فوق كل الشاشات.

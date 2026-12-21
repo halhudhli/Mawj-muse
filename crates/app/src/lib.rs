@@ -150,9 +150,28 @@ fn run(diag: core_store::Diagnostics, data_dir: PathBuf) -> Result<(), slint::Pl
     perf::init(data_dir.clone());
     // أول إطار مرسوم فعلاً لا أول دورة حدث: به يُقاس زمن
     // الإقلاع الحقيقي على التابلت في perf.txt.
-    let _ = ui.window().set_rendering_notifier(|state, _api| {
+    // مقاس النافذة الفيزيائي وعامل القياس عند أول إطار:
+    // به يُعرف المقاس المنطقي الذي تُرسم به الواجهة فعلاً
+    // (محاكي 1280×800 بكثافة 240 كان يعطي منطقياً أصغر إن
+    // تبع Slint الكثافة، فلا تقارن اللقطات بمرجع 1280×800).
+    let window_weak = ui.as_weak();
+    let _ = ui.window().set_rendering_notifier(move |state, _api| {
         if matches!(state, slint::RenderingState::AfterRendering) {
             crate::perf::first("أول إطار");
+            static LOGGED: std::sync::Once = std::sync::Once::new();
+            LOGGED.call_once(|| {
+                if let Some(ui) = window_weak.upgrade() {
+                    let size = ui.window().size();
+                    let scale = ui.window().scale_factor();
+                    crate::perf::note(&format!(
+                        "مقاس النافذة: فيزيائي {}×{} عامل قياس {scale:.3} منطقي {:.0}×{:.0}",
+                        size.width,
+                        size.height,
+                        size.width as f32 / scale,
+                        size.height as f32 / scale,
+                    ));
+                }
+            });
         }
     });
     #[cfg(target_os = "android")]

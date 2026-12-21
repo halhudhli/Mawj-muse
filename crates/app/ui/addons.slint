@@ -6,6 +6,7 @@ import { Theme } from "theme.slint";
 import { StringsPhase1 } from "strings-phase1.slint";
 import { AddonItem, SeaBackground, GoldButton, GhostButton, SeaTextField, ToggleSwitch } from "common.slint";
 import { ListView } from "std-widgets.slint";
+import { RefIcon } from "icons.slint";
 
 export global AddonsState {
     in property <[AddonItem]> addons;
@@ -50,20 +51,23 @@ component Badge inherits Rectangle {
     }
 }
 
+// زر دائري 44 بأيقونة المرجع وألوانها (3.9: حذف/إعداد/
+// تحديث/نقل دوائر لا أزرار نصية). label للوصف لا للعرض.
 component SmallButton inherits Rectangle {
     in property <string> label;
+    in property <string> icon;
     in property <color> label-color: Theme.ink;
     callback clicked;
-    width: label-text.preferred-width + 32px;
+    width: 44px;
     height: 44px;
     border-radius: 22px;
     background: Theme.sea-card;
-    label-text := Text {
-        text: root.label;
-        color: root.label-color;
-        font-size: 14px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    RefIcon {
+        name: root.icon;
+        size: 20px;
+        tint: root.label-color;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
     }
     TouchArea { clicked => { root.clicked(); } }
 }
@@ -120,12 +124,12 @@ component AddonCard inherits Rectangle {
                     source: root.item.logo;
                     image-fit: contain;
                 }
-                if !root.item.has-logo: Text {
-                    text: "✦";
-                    color: Theme.gold;
-                    font-size: 30px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                if !root.item.has-logo: Image {
+                    width: 32px; height: 32px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    source: @image-url("motion/puzzle-plug.svg");
+                    colorize: Theme.gold;
                 }
             }
         }
@@ -136,26 +140,31 @@ component AddonCard inherits Rectangle {
             // direction:ltr في المرجع: حذف، إعداد، تحديث، نقل.
             SmallButton {
                 label: StringsPhase1.addon-delete;
+                icon: "trash";
                 label-color: #FF6B81;
                 clicked => { AddonsState.delete-addon(root.item.id); }
             }
             if root.item.configurable: SmallButton {
                 label: StringsPhase1.addon-configure;
+                icon: "sliders";
                 label-color: #E7A7C5;
                 clicked => { AddonsState.configure-addon(root.item.id); }
             }
             SmallButton {
                 label: StringsPhase1.addon-update;
+                icon: "refresh";
                 label-color: #E7C37A;
                 clicked => { AddonsState.update-addon(root.item.id); }
             }
             if !root.is-last: SmallButton {
                 label: StringsPhase1.addon-move-down;
+                icon: "chevron-down";
                 label-color: Theme.muted;
                 clicked => { AddonsState.move-addon(root.item.id, 1); }
             }
             if !root.is-first: SmallButton {
                 label: StringsPhase1.addon-move-up;
+                icon: "chevron-up";
                 label-color: Theme.muted;
                 clicked => { AddonsState.move-addon(root.item.id, -1); }
             }
@@ -235,12 +244,12 @@ export component AddonsPage inherits Rectangle {
                 background: Theme.sea-card.with-alpha(0.9);
                 border-color: Theme.muted.with-alpha(0.14);
                 border-width: 1px;
-                Text {
-                    text: "›";
-                    color: Theme.ink;
-                    font-size: 20px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                Image {
+                    width: 20px; height: 20px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    source: @image-url("icons/chevron-right.svg");
+                    colorize: Theme.ink;
                 }
                 TouchArea { clicked => { AddonsState.back(); } }
             }

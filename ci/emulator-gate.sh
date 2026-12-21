@@ -98,10 +98,14 @@ echo no | "$AVDMANAGER" create avd -n mawj-gate --force \
   -d pixel_6 > /tmp/avdmanager.log 2>&1 || true
 cat /tmp/avdmanager.log
 # مقاس تابلت أفقي 1280×800 كما في مرجع التصميم، للقطة المقارنة.
+# الكثافة 160 (لا 240): إن تبع Slint كثافة الشاشة فعامل القياس
+# = الكثافة/160، فبكثافة 240 يصير المنطقي 853×533 ولا تقارن
+# اللقطة بمرجع 1280×800؛ بكثافة 160 المنطقي 1280×800 في الحالين.
+# المقاس الفعلي يُسجَّل في perf.txt عند أول إطار ويُطبع أدناه.
 AVD_CFG="$ANDROID_AVD_HOME/mawj-gate.avd/config.ini"
 if [ -f "$AVD_CFG" ]; then
   sed -i '/^hw.lcd.width=/d;/^hw.lcd.height=/d;/^hw.lcd.density=/d;/^hw.initialOrientation=/d' "$AVD_CFG"
-  printf 'hw.lcd.width=1280\nhw.lcd.height=800\nhw.lcd.density=240\nhw.initialOrientation=landscape\n' >> "$AVD_CFG"
+  printf 'hw.lcd.width=1280\nhw.lcd.height=800\nhw.lcd.density=160\nhw.initialOrientation=landscape\n' >> "$AVD_CFG"
 fi
 if [ ! -f "$ANDROID_AVD_HOME/mawj-gate.ini" ]; then
   echo "::error::avdmanager لم ينشئ mawj-gate.ini"
@@ -196,6 +200,9 @@ echo "$STAGE" > dist-test/emulator-boot-stage.txt
 "$ADB" shell "cat /data/data/${PKG}/files/panic.txt" \
   > dist-test/emulator-panic.txt 2>/dev/null || true
 "$ADB" exec-out screencap -p > dist-test/emulator-first-screen.png || true
+"$ADB" shell "cat /data/data/${PKG}/files/perf.txt" \
+  > dist-test/emulator-perf.txt 2>/dev/null || true
+grep "مقاس النافذة" dist-test/emulator-perf.txt || echo "perf: لا سطر مقاس نافذة بعد"
 "$ADB" logcat -d > dist-test/emulator-logcat.txt || true
 "$ADB" shell dumpsys activity activities 2>/dev/null \
   | grep -E "topResumedActivity|ResumedActivity" | head -5 \

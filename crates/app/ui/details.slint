@@ -9,6 +9,7 @@ import { StringsPhase23 } from "strings-phase23.slint";
 import {
     PosterItem, Chip, RtlRow, PosterCard
 } from "common.slint";
+import { RefIcon } from "icons.slint";
 
 // نقطة في «خط الحلقات»: height-ratio 0..1 يحسبه Rust من التقييم
 // (تطبيع/مقياس [تحقق])، والأقوى is-best بنقطة ذهبية كبيرة.
@@ -146,83 +147,53 @@ component RefHeader inherits Text {
     overflow: elide;
 }
 
-// زر دائري 54 (.cbtn) مع اسمه تحته بخط 12؛ المرجع أيقونة فقط
-// والنص يبقى كما هو فلا يُحذف. المكتبة بيضاء (#f2f2f2).
-component CircleAction inherits VerticalLayout {
+// زر دائري 54 (.cbtn) بأيقونة المرجع فقط بلا اسم تحته
+// (الاسم كان يرفع الصف عن موضعه: 778 مقابل 658). المكتبة
+// بيضاء (#f2f2f2). label يبقى للوصف لا للعرض.
+component CircleAction inherits Rectangle {
     in property <string> label;
-    in property <string> glyph;
+    in property <string> icon;
     in property <bool> selected: false;
     in property <bool> white: false;
     callback clicked;
-    width: 84px;
-    // الاسم يفيض أسفل الدائرة حتى لا يرفع صف الأزرار عن
-    // موضعه في المرجع (bottom 62).
-    height: 56px;
-    spacing: 4px;
-    HorizontalLayout {
-        alignment: center;
-        Rectangle {
-            width: 54px;
-            height: 54px;
-            border-radius: 27px;
-            background: root.white ? #f2f2f2 : #1e2a38.with-alpha(0.85);
-            border-color: Theme.gold.with-alpha(root.selected ? 0.9 : 0);
-            border-width: root.selected ? 2px : 0px;
-            Text {
-                text: root.glyph;
-                color: root.white ? #111111 : Theme.ink;
-                font-size: 22px;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-            TouchArea { clicked => { root.clicked(); } }
-        }
+    width: 54px;
+    height: 54px;
+    border-radius: 27px;
+    background: root.white ? #f2f2f2 : #1e2a38.with-alpha(0.85);
+    border-color: Theme.gold.with-alpha(root.selected ? 0.9 : 0);
+    border-width: root.selected ? 2px : 0px;
+    RefIcon {
+        name: root.icon;
+        size: 24px;
+        tint: root.white ? #111111 : (root.selected ? Theme.gold-light : Theme.ink);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
     }
-    Text {
-        text: root.label;
-        color: root.selected ? Theme.gold-light : Theme.muted;
-        font-size: 12px;
-        horizontal-alignment: center;
-        overflow: elide;
-    }
+    TouchArea { clicked => { root.clicked(); } }
 }
 
-// زر عائم مربع 46×46 زوايا 12 (.sq) مع اسمه تحته.
-component FloatingAction inherits VerticalLayout {
+// زر عائم مربع 46×46 زوايا 12 (.sq) بأيقونة فقط.
+component FloatingAction inherits Rectangle {
     in property <string> label;
-    in property <string> glyph;
+    in property <string> icon;
     in property <bool> selected: false;
     callback clicked;
-    width: 64px;
-    spacing: 3px;
-    HorizontalLayout {
-        alignment: center;
-        Rectangle {
-            width: 46px;
-            height: 46px;
-            border-radius: 12px;
-            background: #16222e.with-alpha(0.9);
-            border-color: root.selected
-                ? Theme.gold.with-alpha(0.8)
-                : Theme.muted.with-alpha(0.14);
-            border-width: 1px;
-            Text {
-                text: root.glyph;
-                color: root.selected ? Theme.gold-light : Theme.ink;
-                font-size: 22px;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-            TouchArea { clicked => { root.clicked(); } }
-        }
+    width: 46px;
+    height: 46px;
+    border-radius: 12px;
+    background: #16222e.with-alpha(0.9);
+    border-color: root.selected
+        ? Theme.gold.with-alpha(0.8)
+        : Theme.muted.with-alpha(0.14);
+    border-width: 1px;
+    RefIcon {
+        name: root.icon;
+        size: 22px;
+        tint: root.selected ? Theme.gold-light : Theme.ink;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
     }
-    Text {
-        text: root.label;
-        color: root.selected ? Theme.gold-light : Theme.muted;
-        font-size: 11px;
-        horizontal-alignment: center;
-        overflow: elide;
-    }
+    TouchArea { clicked => { root.clicked(); } }
 }
 
 component CompanyCard inherits Rectangle {
@@ -377,25 +348,25 @@ export component DetailsPage inherits Rectangle {
                     // RTL: زر التشغيل أقصى اليمين؛ يُعكس الترتيب.
                     CircleAction {
                         label: StringsPhase23.details-library;
-                        glyph: "▤";
+                        icon: "bookmark";
                         white: true;
                         selected: DetailsState.in-library;
                         clicked => { DetailsState.toggle-library(); }
                     }
                     CircleAction {
                         label: StringsPhase23.details-watched;
-                        glyph: "◉";
+                        icon: "check";
                         selected: DetailsState.watched;
                         clicked => { DetailsState.toggle-watched(); }
                     }
                     CircleAction {
                         label: StringsPhase23.details-trailer;
-                        glyph: "⛶";
+                        icon: "clapper";
                         clicked => { DetailsState.trailer(); }
                     }
                     CircleAction {
                         label: StringsPhase23.details-download;
-                        glyph: "↓";
+                        icon: "download";
                         clicked => { DetailsState.download(); }
                     }
                     Rectangle {
@@ -403,14 +374,25 @@ export component DetailsPage inherits Rectangle {
                         height: 56px;
                         border-radius: 28px;
                         background: @linear-gradient(90deg, #e9cf92 0%, #c9a560 100%);
-                        Text {
-                            text: "▶  " + DetailsState.play-label;
-                            color: Theme.on-gold;
-                            font-size: 17px;
-                            font-weight: 700;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                            overflow: elide;
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 10px;
+                            VerticalLayout {
+                                alignment: center;
+                                Image {
+                                    width: 20px; height: 20px;
+                                    source: @image-url("icons/play.svg");
+                                    colorize: Theme.on-gold;
+                                }
+                            }
+                            Text {
+                                text: DetailsState.play-label;
+                                color: Theme.on-gold;
+                                font-size: 17px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
                         }
                         TouchArea { clicked => { DetailsState.play(); } }
                     }
@@ -597,15 +579,12 @@ export component DetailsPage inherits Rectangle {
                                     font-weight: 700;
                                     horizontal-alignment: left;
                                 }
-                                if ep.watched: Text {
+                                if ep.watched: Image {
                                     x: 14px;
                                     y: parent.height - 34px;
-                                    width: 32px;
-                                    text: "✓";
-                                    color: Theme.gold;
-                                    font-size: 20px;
-                                    font-weight: 800;
-                                    horizontal-alignment: center;
+                                    width: 22px; height: 22px;
+                                    source: @image-url("icons/check.svg");
+                                    colorize: Theme.gold;
                                 }
                             }
                             HorizontalLayout {
@@ -913,12 +892,12 @@ export component DetailsPage inherits Rectangle {
         y: 37px;
         width: 44px;
         height: 44px;
-        Text {
-            text: "→";
-            color: Theme.ink;
-            font-size: 26px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        Image {
+            width: 26px; height: 26px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: @image-url("icons/arrow-right.svg");
+            colorize: Theme.ink;
         }
         TouchArea { clicked => { DetailsState.back(); } }
     }
@@ -926,24 +905,24 @@ export component DetailsPage inherits Rectangle {
     // أزرار عائمة يميناً (1.3/1.4: right 16/bottom 30، مربعات
     // 46 بفجوة 12؛ الاسم تحت كل مربع فيمتد العمود أعلى).
     VerticalLayout {
-        x: parent.width - 16px - 64px;
+        x: parent.width - 16px - 46px;
         y: parent.height - 30px - self.height;
-        width: 64px;
+        width: 46px;
         spacing: 12px;
         FloatingAction {
             label: StringsPhase23.details-add-list;
-            glyph: "☰";
+            icon: "list-plus";
             clicked => { DetailsState.add-to-list(); }
         }
         FloatingAction {
             label: StringsPhase23.details-favorite;
-            glyph: "☆";
+            icon: "star";
             selected: DetailsState.favorite;
             clicked => { DetailsState.toggle-favorite(); }
         }
         FloatingAction {
             label: StringsPhase23.details-share;
-            glyph: "⤴";
+            icon: "share";
             clicked => { DetailsState.share(); }
         }
     }

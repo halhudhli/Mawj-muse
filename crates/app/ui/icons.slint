@@ -1,0 +1,68 @@
+// أيقونات مرجع موج (HTML الـ55): SVG شبكة 24 بحد 1.8 كما
+// في المرجع حرفياً، في ui/icons/. الشريط وحده أيقونات
+// Gentleface المتحركة في ui/motion/ بطلب abonoura.
+// RefIcon للمواضع الديناميكية (مداخل/صفوف الإعدادات) حيث
+// يأتي اسم الأيقونة من Rust؛ المواضع الثابتة تستعمل
+// @image-url مباشرة.
+export component RefIcon inherits Rectangle {
+    in property <string> name;
+    in property <color> tint;
+    in property <length> size: 22px;
+    width: root.size;
+    height: root.size;
+    if root.name == "arrow-left": Image { width: parent.width; height: parent.height; source: @image-url("icons/arrow-left.svg"); colorize: root.tint; }
+    if root.name == "arrow-right": Image { width: parent.width; height: parent.height; source: @image-url("icons/arrow-right.svg"); colorize: root.tint; }
+    if root.name == "audio-lines": Image { width: parent.width; height: parent.height; source: @image-url("icons/audio-lines.svg"); colorize: root.tint; }
+    if root.name == "bell": Image { width: parent.width; height: parent.height; source: @image-url("icons/bell.svg"); colorize: root.tint; }
+    if root.name == "book": Image { width: parent.width; height: parent.height; source: @image-url("icons/book.svg"); colorize: root.tint; }
+    if root.name == "bookmark": Image { width: parent.width; height: parent.height; source: @image-url("icons/bookmark.svg"); colorize: root.tint; }
+    if root.name == "brightness": Image { width: parent.width; height: parent.height; source: @image-url("icons/brightness.svg"); colorize: root.tint; }
+    if root.name == "cast": Image { width: parent.width; height: parent.height; source: @image-url("icons/cast.svg"); colorize: root.tint; }
+    if root.name == "chart": Image { width: parent.width; height: parent.height; source: @image-url("icons/chart.svg"); colorize: root.tint; }
+    if root.name == "check": Image { width: parent.width; height: parent.height; source: @image-url("icons/check.svg"); colorize: root.tint; }
+    if root.name == "chevron-down": Image { width: parent.width; height: parent.height; source: @image-url("icons/chevron-down.svg"); colorize: root.tint; }
+    if root.name == "chevron-left": Image { width: parent.width; height: parent.height; source: @image-url("icons/chevron-left.svg"); colorize: root.tint; }
+    if root.name == "chevron-right": Image { width: parent.width; height: parent.height; source: @image-url("icons/chevron-right.svg"); colorize: root.tint; }
+    if root.name == "chevron-up": Image { width: parent.width; height: parent.height; source: @image-url("icons/chevron-up.svg"); colorize: root.tint; }
+    if root.name == "clapper": Image { width: parent.width; height: parent.height; source: @image-url("icons/clapper.svg"); colorize: root.tint; }
+    if root.name == "copy": Image { width: parent.width; height: parent.height; source: @image-url("icons/copy.svg"); colorize: root.tint; }
+    if root.name == "download": Image { width: parent.width; height: parent.height; source: @image-url("icons/download.svg"); colorize: root.tint; }
+    if root.name == "eye-off": Image { width: parent.width; height: parent.height; source: @image-url("icons/eye-off.svg"); colorize: root.tint; }
+    if root.name == "filter": Image { width: parent.width; height: parent.height; source: @image-url("icons/filter.svg"); colorize: root.tint; }
+    if root.name == "folder": Image { width: parent.width; height: parent.height; source: @image-url("icons/folder.svg"); colorize: root.tint; }
+    if root.name == "fullscreen": Image { width: parent.width; height: parent.height; source: @image-url("icons/fullscreen.svg"); colorize: root.tint; }
+    if root.name == "gauge": Image { width: parent.width; height: parent.height; source: @image-url("icons/gauge.svg"); colorize: root.tint; }
+    if root.name == "globe": Image { width: parent.width; height: parent.height; source: @image-url("icons/globe.svg"); colorize: root.tint; }
+    if root.name == "grid": Image { width: parent.width; height: parent.height; source: @image-url("icons/grid.svg"); colorize: root.tint; }
+    if root.name == "home": Image { width: parent.width; height: parent.height; source: @image-url("icons/home.svg"); colorize: root.tint; }
+    if root.name == "info": Image { width: parent.width; height: parent.height; source: @image-url("icons/info.svg"); colorize: root.tint; }
+    if root.name == "link": Image { width: parent.width; height: parent.height; source: @image-url("icons/link.svg"); colorize: root.tint; }
+    if root.name == "list-plus": Image { width: parent.width; height: parent.height; source: @image-url("icons/list-plus.svg"); colorize: root.tint; }
+    if root.name == "lock": Image { width: parent.width; height: parent.height; source: @image-url("icons/lock.svg"); colorize: root.tint; }
+    if root.name == "message": Image { width: parent.width; height: parent.height; source: @image-url("icons/message.svg"); colorize: root.tint; }
+    if root.name == "minus": Image { width: parent.width; height: parent.height; source: @image-url("icons/minus.svg"); colorize: root.tint; }
+    if root.name == "monitor": Image { width: parent.width; height: parent.height; source: @image-url("icons/monitor.svg"); colorize: root.tint; }
+    if root.name == "palette": Image { width: parent.width; height: parent.height; source: @image-url("icons/palette.svg"); colorize: root.tint; }
+    if root.name == "pause": Image { width: parent.width; height: parent.height; source: @image-url("icons/pause.svg"); colorize: root.tint; }
+    if root.name == "pencil": Image { width: parent.width; height: parent.height; source: @image-url("icons/pencil.svg"); colorize: root.tint; }
+    if root.name == "pip": Image { width: parent.width; height: parent.height; source: @image-url("icons/pip.svg"); colorize: root.tint; }
+    if root.name == "play": Image { width: parent.width; height: parent.height; source: @image-url("icons/play.svg"); colorize: root.tint; }
+    if root.name == "plus": Image { width: parent.width; height: parent.height; source: @image-url("icons/plus.svg"); colorize: root.tint; }
+    if root.name == "puzzle": Image { width: parent.width; height: parent.height; source: @image-url("icons/puzzle.svg"); colorize: root.tint; }
+    if root.name == "qr": Image { width: parent.width; height: parent.height; source: @image-url("icons/qr.svg"); colorize: root.tint; }
+    if root.name == "refresh": Image { width: parent.width; height: parent.height; source: @image-url("icons/refresh.svg"); colorize: root.tint; }
+    if root.name == "search": Image { width: parent.width; height: parent.height; source: @image-url("icons/search.svg"); colorize: root.tint; }
+    if root.name == "share": Image { width: parent.width; height: parent.height; source: @image-url("icons/share.svg"); colorize: root.tint; }
+    if root.name == "shield": Image { width: parent.width; height: parent.height; source: @image-url("icons/shield.svg"); colorize: root.tint; }
+    if root.name == "sliders": Image { width: parent.width; height: parent.height; source: @image-url("icons/sliders.svg"); colorize: root.tint; }
+    if root.name == "sparkles": Image { width: parent.width; height: parent.height; source: @image-url("icons/sparkles.svg"); colorize: root.tint; }
+    if root.name == "star": Image { width: parent.width; height: parent.height; source: @image-url("icons/star.svg"); colorize: root.tint; }
+    if root.name == "star-filled": Image { width: parent.width; height: parent.height; source: @image-url("icons/star-filled.svg"); colorize: root.tint; }
+    if root.name == "subtitles": Image { width: parent.width; height: parent.height; source: @image-url("icons/subtitles.svg"); colorize: root.tint; }
+    if root.name == "sync": Image { width: parent.width; height: parent.height; source: @image-url("icons/sync.svg"); colorize: root.tint; }
+    if root.name == "trash": Image { width: parent.width; height: parent.height; source: @image-url("icons/trash.svg"); colorize: root.tint; }
+    if root.name == "tv": Image { width: parent.width; height: parent.height; source: @image-url("icons/tv.svg"); colorize: root.tint; }
+    if root.name == "user": Image { width: parent.width; height: parent.height; source: @image-url("icons/user.svg"); colorize: root.tint; }
+    if root.name == "users": Image { width: parent.width; height: parent.height; source: @image-url("icons/users.svg"); colorize: root.tint; }
+    if root.name == "x": Image { width: parent.width; height: parent.height; source: @image-url("icons/x.svg"); colorize: root.tint; }
+}

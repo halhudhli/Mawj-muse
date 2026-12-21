@@ -2813,6 +2813,20 @@ fn refresh_settings_ui(ui: &MainWindow, dir: &PathBuf) {
                 on: on.unwrap_or(false), known: on.is_some(),
             }
         }).collect::<Vec<_>>())));
+    refresh_nav_flags(ui, &store);
+}
+
+/// علَما الشريط من الإعدادات المحفوظة: «أيقونات متحركة»
+/// (luxo-051، افتراضي المرجع مفعّل) و«إظهار البث المباشر
+/// في التنقل» (livetv.show_in_nav، الشريط في المرجع بلا بث).
+fn refresh_nav_flags(ui: &MainWindow, store: &core_settings::SettingsStore) {
+    let nav = ui.global::<Phase1Nav>();
+    if let Some(def) = core_settings::switch_by_id("luxo-051") {
+        nav.set_animated_icons(store.effective_switch(def).unwrap_or(true));
+    }
+    nav.set_show_livetv(
+        store.effective_bool("livetv.show_in_nav").unwrap_or(false),
+    );
 }
 
 
@@ -4207,6 +4221,22 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
             }
         });
     }
+    // شرائح «أدوات موج» (3.1): الجماعية والتحكم بالشاشة
+    // مدخلاهما هنا كما في موج، لا في الشريط الجانبي.
+    {
+        let weak2 = ui.as_weak();
+        ui.global::<SettingsState>().on_tool_selected(move |label: SharedString| {
+            if let Some(ui) = weak2.upgrade() {
+                let nav = ui.global::<Phase1Nav>();
+                if label.contains("سهرة جماعية") {
+                    nav.set_nav_id("party".into());
+                    nav.set_screen(Phase1Screen::Party);
+                } else if label.contains("التحكم بالشاشة") {
+                    nav.set_screen(Phase1Screen::Remote);
+                }
+            }
+        });
+    }
     // صفحات الإعدادات الفرعية وصفوفها: تنقّل وتبديل واختيار
     // وإدخال نصي (مفاتيح وروابط حساسة عبر حوار آمن).
     {
@@ -4254,8 +4284,9 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
             let mut store = settings_store(&dir2);
             let next = !store.effective_bool(id.as_str()).unwrap_or(false);
             store.set(id.as_str(), core_settings::Value::Bool(next));
-            save_settings(&dir2, store);
+            save_settings(&dir2, store.clone());
             if let Some(ui) = weak2.upgrade() {
+                refresh_nav_flags(&ui, &store);
                 refresh_current_settings_page(&ui, &dir2);
             }
         });
