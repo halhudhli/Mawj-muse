@@ -48,6 +48,10 @@ fn agent_with(connect_secs: u64, read_secs: u64) -> ureq::Agent {
                 .timeout_connect(Duration::from_secs(key.0))
                 .timeout_read(Duration::from_secs(key.1))
                 .timeout_write(Duration::from_secs(key.1))
+                // مهلة كلية للطلب كله: بلا هذا كان خادم يرسل
+                // بايتاً كل 14 ثانية يبقي الطلب حياً أبداً
+                // (مهلة القراءة لكل قراءة لا للمجموع).
+                .timeout(Duration::from_secs(key.0 + key.1))
                 .max_idle_connections(24)
                 .max_idle_connections_per_host(8)
                 .user_agent(USER_AGENT)
@@ -224,7 +228,23 @@ pub fn cache_write(dir: &Path, url: &str, body: &str) {
 
 /// كاش أولاً: يعيد (الجسم، من_الكاش). عند غياب/قدم الكاش يجلب
 /// ويكتب؛ وعند فشل الجلب يعيد كاشاً قديماً إن وُجد بدل فراغ.
+/// إشعار اكتمال تحديث SWR بجسم مختلف عن المعروض؛ يُستدعى
+/// من خيط التحديث الخلفي فعلى المستدعي القفز لخيط الواجهة.
+pub type RefreshCallback = std::sync::Arc<dyn Fn() + Send + Sync>;
+
 pub fn get_cached(dir: &Path, url: &str, max_age_secs: u64) -> Result<(String, bool), NetError> {
+    get_cached_notify(dir, url, max_age_secs, None)
+}
+
+/// كاش أولاً مع إعلام الواجهة عند وصول تحديث خلفي مختلف:
+/// كان SWR يحدّث القرص صامتاً فلا ترى الواجهة الجديد إلا
+/// عند الإقلاع التالي.
+pub fn get_cached_notify(
+    dir: &Path,
+    url: &str,
+    max_age_secs: u64,
+    on_refresh: Option<RefreshCallback>,
+) -> Result<(String, bool), NetError> {
     if let Some(body) = cache_read(dir, url, max_age_secs) {
         PERF_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
         return Ok((body, true));
@@ -235,7 +255,7 @@ pub fn get_cached(dir: &Path, url: &str, max_age_secs: u64) -> Result<(String, b
     // مباشرة مهما قدم الكاش، والتحديث يصل للمرة التالية.
     if let Some(body) = cache_read(dir, url, u64::MAX) {
         PERF_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
-        refresh_in_background(dir.to_path_buf(), url.to_owned());
+        refresh_in_background(dir.to_path_buf(), url.to_owned(), body.clone(), on_refresh);
         return Ok((body, true));
     }
     match get_text(url) {
@@ -247,23 +267,53 @@ pub fn get_cached(dir: &Path, url: &str, max_age_secs: u64) -> Result<(String, b
     }
 }
 
-fn refresh_in_background(dir: PathBuf, url: String) {
-    use std::collections::HashSet;
+fn refresh_in_background(
+    dir: PathBuf,
+    url: String,
+    stale_body: String,
+    on_refresh: Option<RefreshCallback>,
+) {
+    use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
-    static IN_FLIGHT: OnceLock<Mutex<HashSet<u64>>> = OnceLock::new();
+    static IN_FLIGHT: OnceLock<Mutex<HashMap<u64, Vec<RefreshCallback>>>> =
+        OnceLock::new();
     let key = fnv1a(&url);
     {
-        let mut set = IN_FLIGHT.get_or_init(|| Mutex::new(HashSet::new())).lock().unwrap();
-        if !set.insert(key) {
+        let mut map = IN_FLIGHT
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .unwrap();
+        if let Some(callbacks) = map.get_mut(&key) {
+            // تحديث جارٍ: الإشعار ينضم إليه ولا طلب ثانٍ.
+            if let Some(callback) = on_refresh {
+                callbacks.push(callback);
+            }
             return;
         }
+        map.insert(key, on_refresh.into_iter().collect());
     }
     std::thread::spawn(move || {
-        if let Ok(body) = get_text(&url) {
-            cache_write(&dir, &url, &body);
-        }
-        if let Some(set) = IN_FLIGHT.get() {
-            set.lock().unwrap().remove(&key);
+        let changed = match get_text(&url) {
+            Ok(body) if body != stale_body => {
+                cache_write(&dir, &url, &body);
+                true
+            }
+            Ok(body) => {
+                // نفس الجسم: تجديد الختم فقط بلا إشعار حتى
+                // لا تدور الواجهة في إعادة جلب بلا جديد.
+                cache_write(&dir, &url, &body);
+                false
+            }
+            Err(_) => false,
+        };
+        let callbacks = IN_FLIGHT
+            .get()
+            .and_then(|map| map.lock().unwrap().remove(&key))
+            .unwrap_or_default();
+        if changed {
+            for callback in callbacks {
+                callback();
+            }
         }
     });
 }

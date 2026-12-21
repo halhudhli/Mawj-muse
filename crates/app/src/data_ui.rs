@@ -503,12 +503,15 @@ fn install_slots(
         }
     });
     if !urls.is_empty() {
+        // كل وصول مانيفست يجدول جولة رئيسية مدموجة بنفسه؛
+        // أبطأ إضافة لا تحجب صفوف ما وصل قبلها.
         load_manifests(dir, shared, weak, urls);
+    } else {
+        // كل المانيفستات معروفة: الرئيسية تُحدَّث لأن الترتيب
+        // أو التفعيل قد تغيّرا في قائمة الحساب.
+        schedule_home_fetch(dir.clone(), shared.clone(), weak.clone());
     }
-    // الرئيسية تُحدَّث حتى لو كل المانيفستات معروفة: الترتيب
-    // أو التفعيل قد تغيّرا في قائمة الحساب.
     request_addon_logos(dir.clone(), shared.clone(), weak.clone());
-    schedule_home_fetch(dir.clone(), shared.clone(), weak.clone());
 }
 
 /// دفع تغييرات يدوية (تثبيت/تفعيل/حذف/ترتيب) إلى الحساب
@@ -1030,15 +1033,20 @@ fn home_catalog_plans(addons: &[InstalledAddon]) -> Vec<(String, String, String,
 /// إضافات حساب، تثبيت) تندمج في جولة واحدة بعد 300ms، وطلب
 /// أثناء جولة جارية يعيد جولة واحدة بعدها لا ثلاثاً متوازية
 /// تتسابق على النموذج كما كان.
+/// جيل جولة الرئيسية الحالي؛ جولة أقدم لا تطبّق صفوفها فوق
+/// طلب أحدث (مانيفست وصل أثناء الجلب مثلاً) بل تنسحب
+/// للجولة المعلّقة التي ستجلب بالحالة الأحدث.
+static HOME_GENERATION: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+
 fn schedule_home_fetch(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
-    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-    static GENERATION: AtomicU64 = AtomicU64::new(0);
+    use std::sync::atomic::{AtomicBool, Ordering};
     static RUNNING: AtomicBool = AtomicBool::new(false);
     static PENDING: AtomicBool = AtomicBool::new(false);
-    let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    let generation = HOME_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(300));
-        if GENERATION.load(Ordering::SeqCst) != generation {
+        if HOME_GENERATION.load(Ordering::SeqCst) != generation {
             return;
         }
         if RUNNING.swap(true, Ordering::SeqCst) {
@@ -1047,7 +1055,8 @@ fn schedule_home_fetch(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindo
         }
         loop {
             PENDING.store(false, Ordering::SeqCst);
-            fetch_home_rows(dir.clone(), shared.clone(), weak.clone());
+            let current = HOME_GENERATION.load(Ordering::SeqCst);
+            fetch_home_rows(dir.clone(), shared.clone(), weak.clone(), current);
             if !PENDING.load(Ordering::SeqCst) {
                 RUNNING.store(false, Ordering::SeqCst);
                 break;
@@ -1056,7 +1065,7 @@ fn schedule_home_fetch(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindo
     });
 }
 
-fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) {
+fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, generation: u64) {
     let started = std::time::Instant::now();
     let addons: Vec<InstalledAddon> = {
         let store = shared.lock().unwrap();
@@ -1064,12 +1073,24 @@ fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) 
     };
     let plans = home_catalog_plans(&addons);
     let dir2 = dir.clone();
+    let shared_swr = shared.clone();
+    let weak_swr = weak.clone();
+    let dir_swr = dir.clone();
     // تدريجي: كل صف يظهر ويطلب صوره فور وصوله بترتيب خطته،
     // لا بعد أبطأ كتالوج ولا بعد TMDB.
     let mut arrived: Vec<(usize, HomeRowData)> = Vec::new();
     let mut first_row_logged = false;
     parallel_stream(plans, move |(url, title, row_id, type_)| {
-        let (body, _) = core_net::get_cached(&dir2, &url, 6 * 3600).ok()?;
+        // SWR: كاش قديم يُعرض الآن، وإن وصل تحديث مختلف
+        // تُجدول جولة رئيسية واحدة مدموجة فتراه الواجهة
+        // في الجلسة نفسها لا عند الإقلاع التالي.
+        let (dir_c, shared_c, weak_c) =
+            (dir_swr.clone(), shared_swr.clone(), weak_swr.clone());
+        let on_refresh: core_net::RefreshCallback = std::sync::Arc::new(move || {
+            schedule_home_fetch(dir_c.clone(), shared_c.clone(), weak_c.clone());
+        });
+        let (body, _) =
+            core_net::get_cached_notify(&dir2, &url, 6 * 3600, Some(on_refresh)).ok()?;
         let metas = parse_catalog_response(&body).ok()?;
         if metas.is_empty() { return None; }
         let items = metas.iter().take(24).map(|m| HomeItemData {
@@ -1083,6 +1104,10 @@ fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) 
         }).collect();
         Some(HomeRowData { id: row_id, title, items })
     }, |index, fetched| {
+        // جيل أقدم من طلب أحدث: لا تطبيق فوق الحالة الأحدث.
+        if HOME_GENERATION.load(std::sync::atomic::Ordering::SeqCst) != generation {
+            return;
+        }
         let Some(row) = fetched else { return };
         if !first_row_logged {
             first_row_logged = true;
@@ -1124,9 +1149,13 @@ fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>) 
         });
         request_images(dir.clone(), shared.clone(), weak.clone(), requests, refresh_home_and_continue);
     });
+    if HOME_GENERATION.load(std::sync::atomic::Ordering::SeqCst) != generation {
+        return;
+    }
     let mut rows: Vec<HomeRowData> =
         arrived.into_iter().map(|(_, r)| r).collect();
     perf_log(&dir, &format!("كتالوجات الرئيسية ({} صف)", rows.len()), started);
+    crate::perf::rebuild_summary();
     // صفا TMDB الرائج بمفتاح المستخدم إن وُجد (كاش قرص؛ بلا
     // مفتاح لا صفوف ولا طلبات). بعد صفوف الإضافات.
     for (row_id, label, items) in crate::services_ui::fetch_trending_rows(&dir) {
@@ -2505,9 +2534,24 @@ fn clear_livetv_ui(ui: &MainWindow, shared: &Shared) {
 
 /// ملء مدخل الإعدادات ومفاتيح موج من core-settings، والحفظ
 /// المحلي في settings.json.
-fn refresh_settings_ui(ui: &MainWindow, dir: &PathBuf) {
+/// كاش إعدادات بالذاكرة: يُحمَّل مرة على خيط خلفي عند الربط
+/// وتقرأه الواجهة بلا لمس قرص عند كل فتح صفحة/تبديل مفتاح.
+/// الكتابة تحدّثه وتحفظ على خيط خلفي (انظر save_settings).
+static SETTINGS_CACHE: Mutex<Option<core_settings::SettingsStore>> =
+    Mutex::new(None);
+
+fn settings_store(dir: &PathBuf) -> core_settings::SettingsStore {
+    if let Some(store) = SETTINGS_CACHE.lock().unwrap().clone() {
+        return store;
+    }
     let store = core_settings::SettingsStore::load_from(&dir.join("settings.json"))
         .unwrap_or_default();
+    *SETTINGS_CACHE.lock().unwrap() = Some(store.clone());
+    store
+}
+
+fn refresh_settings_ui(ui: &MainWindow, dir: &PathBuf) {
+    let store = settings_store(dir);
     let state = ui.global::<SettingsState>();
     let hub = |layer: core_settings::Layer, n: i32| -> Vec<HubEntryItem> {
         core_settings::hub_entries(layer).into_iter().map(|e| HubEntryItem {
@@ -2591,8 +2635,7 @@ fn build_setting_rows(
     def: &core_settings::PageDef,
 ) -> Vec<SettingRowItem> {
     use core_settings::{SettingKind, Value};
-    let store = core_settings::SettingsStore::load_from(&dir.join("settings.json"))
-        .unwrap_or_default();
+    let store = settings_store(dir);
     let mut rows: Vec<SettingRowItem> = Vec::new();
     let mut last_section = "";
     for row in def.rows {
@@ -3332,8 +3375,20 @@ fn backfill_continue_meta(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWi
             })
             .collect();
         let dir2 = dir.clone();
+        let (dir_swr, shared_swr, weak_swr) =
+            (dir.clone(), shared.clone(), weak.clone());
         let results = parallel_map(flat, move |(item, addon, url)| {
-            let meta = core_net::get_cached(&dir2, &url, 6 * 3600)
+            let (dir_c, shared_c, weak_c) =
+                (dir_swr.clone(), shared_swr.clone(), weak_swr.clone());
+            let on_refresh: core_net::RefreshCallback =
+                std::sync::Arc::new(move || {
+                    request_continue_images(
+                        dir_c.clone(),
+                        shared_c.clone(),
+                        weak_c.clone(),
+                    );
+                });
+            let meta = core_net::get_cached_notify(&dir2, &url, 6 * 3600, Some(on_refresh))
                 .ok()
                 .and_then(|(body, _)| parse_meta_response(&body).ok());
             (item, addon, meta)
@@ -4260,19 +4315,41 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
         });
     }
 
-    refresh_settings_ui(ui, &data_dir);
+    // هيكل تحميل حتى أول صفوف/لقطة: فراغ صامت كان يبدو عطلاً.
+    ui.global::<HomeState>().set_loading(true);
+    *PROGRESS_DIR.lock().unwrap() = Some(data_dir.clone());
+    // عمل الربط الثقيل (إعدادات 136 مفتاحاً ومكتبة وروابط
+    // صور وإثراء متابعة) على خيط خلفي لا خيط الواجهة قبل
+    // أول إطار؛ النماذج تُركَّب عند العودة للواجهة.
     {
-        let mut store = shared.lock().unwrap();
-        store.library = load_library(&data_dir);
-        load_library_posters(&data_dir, &mut store);
-        load_continue_enrich(&data_dir, &mut store);
-        for (type_, id, title) in store.library.clone() {
-            store.work_types.insert(id, (type_, title));
-        }
-        refresh_library_ui(ui, &store);
+        let dir_bg = data_dir.clone();
+        let shared_bg = shared.clone();
+        let weak_bg = ui.as_weak();
+        std::thread::spawn(move || {
+            let _ = settings_store(&dir_bg);
+            {
+                let mut store = shared_bg.lock().unwrap();
+                store.library = load_library(&dir_bg);
+                load_library_posters(&dir_bg, &mut store);
+                load_continue_enrich(&dir_bg, &mut store);
+                for (type_, id, title) in store.library.clone() {
+                    store.work_types.insert(id, (type_, title));
+                }
+            }
+            let (dir_ui, shared_ui, weak_ui) =
+                (dir_bg.clone(), shared_bg.clone(), weak_bg.clone());
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = weak_ui.upgrade() {
+                    refresh_settings_ui(&ui, &dir_ui);
+                    let store = shared_ui.lock().unwrap();
+                    refresh_library_ui(&ui, &store);
+                    refresh_continue_ui_store(&ui, &dir_ui, Some(&store));
+                }
+            });
+            request_library_images(dir_bg.clone(), shared_bg.clone(), weak_bg.clone());
+            request_continue_images(dir_bg, shared_bg, weak_bg);
+        });
     }
-    // بوسترات المكتبة من كاش القرص فوراً ثم تحديث خلفي.
-    request_library_images(data_dir.clone(), shared.clone(), ui.as_weak());
     // البث المباشر وEPG لا ينافسان الإقلاع: تأجيل 6 ثوانٍ أو
     // حتى دخول صفحته (زر التحديث/حفظ الرابط يجلب فوراً).
     {
@@ -4284,9 +4361,6 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
             load_livetv(dir_l, shared_l, weak_l);
         });
     }
-    *PROGRESS_DIR.lock().unwrap() = Some(data_dir.clone());
-    refresh_continue_ui_store(ui, &data_dir, Some(&shared.lock().unwrap()));
-    request_continue_images(data_dir.clone(), shared.clone(), ui.as_weak());
     // مكتبة وتقدم الحساب عند كل جاهزية جلسة (استعادة/دخول
     // جديد) لا مرة عند الربط تسابق الاستعادة كما كان.
     {
@@ -4633,10 +4707,12 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
             // سحب الحساب يطلقه إشعار جاهزية الجلسة بالتوازي
             // ويدمج نتيجته فور وصولها؛ جولة الرئيسية مجدولة
             // واحدة تندمج فيها طلبات المحلي والحساب.
+            if urls.is_empty() {
+                schedule_home_fetch(dir.clone(), shared.clone(), weak.clone());
+            }
             load_manifests(&dir, &shared, &weak, urls);
             perf_log(&dir, "مانيفستات الإضافات المحلية", started);
             request_addon_logos(dir.clone(), shared.clone(), weak.clone());
-            schedule_home_fetch(dir.clone(), shared.clone(), weak.clone());
         });
     }
 }
@@ -4649,15 +4725,33 @@ fn load_manifests(dir: &PathBuf, shared: &Shared, weak: &slint::Weak<MainWindow>
     let dir_arrive = dir.clone();
     let shared_arrive = shared.clone();
     let weak_arrive = weak.clone();
+    let (dir_swr, shared_swr, weak_swr) =
+        (dir.clone(), shared.clone(), weak.clone());
     parallel_stream(
         urls,
         move |url| {
             let result = (|| -> Result<Manifest, String> {
                 let endpoint = AddonEndpoint::normalize(&url)
                     .map_err(|_| "رابط إضافة غير صالح".to_owned())?;
-                let (body, _) =
-                    core_net::get_cached(&dir2, &endpoint.manifest_url(), 24 * 3600)
-                        .map_err(|_| "تعذر تحميل Manifest".to_owned())?;
+                // SWR: مانيفست قديم يعمل الآن، ووصول تحديثه
+                // يعيد تحميل خانته ويجدول رئيسية مدموجة.
+                let (dir_c, shared_c, weak_c, url_c) = (
+                    dir_swr.clone(),
+                    shared_swr.clone(),
+                    weak_swr.clone(),
+                    url.clone(),
+                );
+                let on_refresh: core_net::RefreshCallback =
+                    std::sync::Arc::new(move || {
+                        load_manifests(&dir_c, &shared_c, &weak_c, vec![url_c.clone()]);
+                    });
+                let (body, _) = core_net::get_cached_notify(
+                    &dir2,
+                    &endpoint.manifest_url(),
+                    24 * 3600,
+                    Some(on_refresh),
+                )
+                .map_err(|_| "تعذر تحميل Manifest".to_owned())?;
                 Manifest::parse(&body).map_err(|_| "تعذر تحميل Manifest".to_owned())
             })();
             match result {
@@ -4689,9 +4783,15 @@ fn load_manifests(dir: &PathBuf, shared: &Shared, weak: &slint::Weak<MainWindow>
                     refresh_addons_ui(&ui, &store);
                 }
             });
-            // وصول مانيفست قد يجعل إضافة Meta مؤهلة لعمل
-            // متابعة ناقص الإثراء: إعادة الطلب هنا لا عند
-            // الربط فقط (حارس عدد المؤهلات يمنع التكرار).
+            // وصول مانيفست يبدأ صفوف الرئيسية بما وصل حتى
+            // الآن (جولة مدموجة 300ms) لا بعد أبطأ إضافة،
+            // وقد يجعل إضافة Meta مؤهلة لعمل متابعة ناقص
+            // الإثراء فيُعاد طلبه (حارس المؤهلات يمنع التكرار).
+            schedule_home_fetch(
+                dir_arrive.clone(),
+                shared_arrive.clone(),
+                weak_arrive.clone(),
+            );
             request_continue_images(
                 dir_arrive.clone(),
                 shared_arrive.clone(),

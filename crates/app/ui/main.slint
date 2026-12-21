@@ -107,7 +107,13 @@ export component MainWindow inherits Window {
         }
     }
 
-    if !root.show-player && !root.show-splash: Phase1Shell { width: parent.width; height: parent.height; }
+    // الهيكل يُبنى أثناء الافتتاحية لا بعدها دفعة واحدة عند
+    // انتهائها؛ مخفي حتى تنتهي فلا يتغير ما يراه المستخدم.
+    Phase1Shell {
+        width: parent.width;
+        height: parent.height;
+        visible: !root.show-player && !root.show-splash;
+    }
     // زر «تجربة المشغّل» العائم حُذف: غير موجود في المرجع
     // وكان أول ما يكسر مطابقة التصميم على كل شاشة (159).
     if root.show-player: PlayerTestPage {
