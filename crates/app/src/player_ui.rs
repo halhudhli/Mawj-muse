@@ -29,6 +29,16 @@ fn apply(ui: &MainWindow, event: PlayerEvent) {
         PlayerEvent::State(s) => {
             state.set_position_text(fmt_time(s.position).into());
             state.set_duration_text(fmt_time(s.duration).into());
+            state.set_progress(if s.duration > 0.0 {
+                (s.position / s.duration).clamp(0.0, 1.0) as f32
+            } else {
+                0.0
+            });
+            state.set_remaining_text(if s.duration > s.position {
+                format!("يتبقى {}", fmt_time(s.duration - s.position)).into()
+            } else {
+                "".into()
+            });
             state.set_paused(s.paused);
             state.set_loading(s.loading);
             state.set_current_vo(s.current_vo.into());

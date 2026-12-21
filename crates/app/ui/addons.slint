@@ -225,13 +225,6 @@ export component AddonsPage inherits Rectangle {
             spacing: 14px;
             height: 64px;
             vertical-stretch: 0;
-            Text {
-                text: AddonsState.active-count + StringsPhase1.addons-active-suffix;
-                color: Theme.gold;
-                font-size: 14px;
-                font-weight: 700;
-                vertical-alignment: center;
-            }
             VerticalLayout {
                 spacing: 4px;
                 Text {
@@ -240,12 +233,6 @@ export component AddonsPage inherits Rectangle {
                     color: Theme.ink-strong;
                     font-size: 34px;
                     font-weight: 700;
-                    horizontal-alignment: right;
-                }
-                Text {
-                    text: StringsPhase1.addons-subtitle;
-                    color: Theme.faint;
-                    font-size: 13px;
                     horizontal-alignment: right;
                 }
             }

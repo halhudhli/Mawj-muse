@@ -4061,6 +4061,17 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
         });
     }
     {
+        let shared2 = shared.clone();
+        let dir2 = data_dir.clone();
+        let weak2 = ui.as_weak();
+        ui.global::<StreamsState>().on_refresh(move || {
+            let context = shared2.lock().unwrap().stream_context.clone();
+            if let Some((type_, id, title)) = context {
+                open_streams(dir2.clone(), shared2.clone(), weak2.clone(), type_, id, title);
+            }
+        });
+    }
+    {
         let weak2 = ui.as_weak();
         ui.global::<StreamsState>().on_back(move || {
             if let Some(ui) = weak2.upgrade() {

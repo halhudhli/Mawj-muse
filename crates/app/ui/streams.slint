@@ -45,6 +45,7 @@ export global StreamsState {
     // داخل المشغّل، وسلوك الرجوع أثناء التحميل.
 
     callback back();
+    callback refresh();
     callback addon-chip-selected(int);
     callback extractor-selected(int);
     callback source-opened(string);
@@ -187,6 +188,26 @@ export component StreamsPage inherits Rectangle {
             colorize: Theme.ink;
         }
         TouchArea { clicked => { StreamsState.back(); } }
+    }
+
+    // زر تحديث المصادر دائري 44 أعلى يسار اللوحة كما المرجع.
+    Rectangle {
+        x: 14px;
+        y: 8px;
+        width: 44px;
+        height: 44px;
+        border-radius: 22px;
+        background: #000000.with-alpha(0.4);
+        border-color: #ffffff.with-alpha(0.28);
+        border-width: 1px;
+        Image {
+            width: 20px; height: 20px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: @image-url("icons/refresh.svg");
+            colorize: Theme.ink;
+        }
+        TouchArea { clicked => { StreamsState.refresh(); } }
     }
 
     // لوحة القائمة: left 14/top 58/bottom 20/width 700،

@@ -513,17 +513,21 @@ export component HomePage inherits Rectangle {
             if HomeState.island-chips.length > 0: VerticalLayout {
                 spacing: 12px;
                 SectionHeader { title: StringsPhase1.home-islands; }
-                RtlRow {
+                // شرائح بعرض نصها (حشوة Chip) لا عرض ثابت؛
+                // الترتيب معكوس يدوياً لأول شريحة أقصى اليمين.
+                Flickable {
                     height: 38px;
-                    // TODO(تحقق): عرض الشريحة ثابت تقريبي؛ الأفضل
-                    // قياس النص عند Rust وتمريره مع الشريحة.
-                    row-content-width: HomeState.island-chips.length * 170px - 10px;
-                    for chip[i] in HomeState.island-chips: Chip {
-                        label: chip;
-                        width: 160px;
-                        x: parent.content-width - (i + 1) * 160px - i * 10px;
-                        selected: i == HomeState.island-chip-index;
-                        clicked => { HomeState.island-chip-selected(i); }
+                    content-width: max(self.width, chips-row.preferred-width);
+                    content-height: 38px;
+                    chips-row := HorizontalLayout {
+                        x: parent.content-width - self.preferred-width;
+                        spacing: 10px;
+                        for n in HomeState.island-chips.length: Chip {
+                            property <int> i: HomeState.island-chips.length - 1 - n;
+                            label: HomeState.island-chips[i];
+                            selected: i == HomeState.island-chip-index;
+                            clicked => { HomeState.island-chip-selected(i); }
+                        }
                     }
                 }
                 Rectangle { height: 10px; }

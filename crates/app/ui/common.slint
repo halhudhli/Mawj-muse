@@ -63,6 +63,7 @@ export struct ProfileItem {
     avatar: image,
     has-avatar: bool,
     locked: bool,
+    selected: bool,        // حلقة اختيار ذهبية حول الصورة
 }
 
 export struct AddonItem {
@@ -260,12 +261,14 @@ export component ToggleSwitch inherits Rectangle {
     width: 46px;
     height: 26px;
     border-radius: 13px;
-    background: root.on ? Theme.gold : #2A3542;
+    background: root.on
+        ? @linear-gradient(90deg, #E9CF92, #B8954F)
+        : #2A3542;
     border-width: 0px;
     opacity: root.enabled ? 1 : 0.5;
     Rectangle {
-        // المرجع: المقبض يساراً عند الإطفاء ويميناً عند التشغيل.
-        x: root.on ? parent.width - 23px : 3px;
+        // مرجع .toggle: المطفأ مقبضه يميناً والمفعّل يساراً.
+        x: root.on ? 3px : parent.width - 23px;
         y: 3px;
         width: 20px;
         height: 20px;

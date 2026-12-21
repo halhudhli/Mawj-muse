@@ -48,8 +48,9 @@ component ProfileTile inherits Rectangle {
                 border-radius: 65px;
                 clip: true;
                 background: @radial-gradient(circle, Theme.gold-light 0%, Theme.gold-deep 60%, Theme.avatar-dark 100%);
-                border-color: #FFFFFF33;
-                border-width: 1.5px;
+                // حلقة الاختيار الذهبية للملف الحالي كما المرجع.
+                border-color: root.item.selected ? Theme.gold : #FFFFFF33;
+                border-width: root.item.selected ? 3px : 1.5px;
                 if root.item.has-avatar: Image {
                     width: parent.width;
                     height: parent.height;

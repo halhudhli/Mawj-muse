@@ -295,57 +295,6 @@ export component LiveTvPage inherits Rectangle {
                     horizontal-alignment: center;
                     wrap: word-wrap;
                 }
-                // إدخال رابط M3U أو Xtream (get.php)؛ قد يحمل
-                // اسم مستخدم وكلمة مرور فيُحفظ مشفّراً ولا يُعرض.
-                // TODO(تحقق): نصوص هذا الإدخال وشكله في موج.
-                SeaTextField {
-                    height: 50px;
-                    border-radius: 16px;
-                    background: Theme.sea-raised;
-                    border-color: Theme.muted.with-alpha(0.14);
-                    text <=> LiveTvState.url-input;
-                    placeholder: "https://…/get.php?username=…&password=…";
-                    password: true;
-                    ltr: true;
-                    accepted => { LiveTvState.url-save(LiveTvState.url-input); }
-                }
-                HorizontalLayout {
-                    alignment: center;
-                    GoldButton {
-                        label: "حفظ وتحميل القائمة";
-                        width: 240px;
-                        height: 50px;
-                        border-radius: 25px;
-                        busy: LiveTvState.loading;
-                        clicked => { LiveTvState.url-save(LiveTvState.url-input); }
-                    }
-                }
-            }
-
-            if LiveTvState.has-saved-url: HorizontalLayout {
-                spacing: 10px;
-                GhostButton {
-                    label: "حذف الرابط";
-                    width: 140px;
-                    height: 40px;
-                    border-radius: 20px;
-                    clicked => { LiveTvState.url-delete(); }
-                }
-                GhostButton {
-                    label: "تغيير الرابط";
-                    width: 150px;
-                    height: 40px;
-                    border-radius: 20px;
-                    clicked => { LiveTvState.url-change(); }
-                }
-                Text {
-                    text: "رابط قائمة محفوظ: " + LiveTvState.saved-url-masked;
-                    color: Theme.muted;
-                    font-size: 14px;
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
             }
 
             if LiveTvState.has-playlist && LiveTvState.has-last: Rectangle {
