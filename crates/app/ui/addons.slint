@@ -5,6 +5,7 @@
 import { Theme } from "theme.slint";
 import { StringsPhase1 } from "strings-phase1.slint";
 import { AddonItem, SeaBackground, GoldButton, GhostButton, SeaTextField, ToggleSwitch } from "common.slint";
+import { ListView } from "std-widgets.slint";
 
 export global AddonsState {
     in property <[AddonItem]> addons;
@@ -351,14 +352,13 @@ export component AddonsPage inherits Rectangle {
             font-size: 18px;
             horizontal-alignment: center;
         }
-        Flickable {
+        // ListView افتراضية: بطاقات الإضافات المرئية فقط.
+        ListView {
             vertical-stretch: 1;
-            content-width: self.width;
-            content-height: list.preferred-height;
-            list := VerticalLayout {
-                width: root.width - 64px;
-                spacing: 16px;
-                for item[i] in AddonsState.addons: AddonCard {
+            for item[i] in AddonsState.addons: Rectangle {
+                height: (item.description != "" && item.enabled ? 260px : 190px) + 16px;
+                AddonCard {
+                    width: parent.width;
                     item: item;
                     is-first: i == 0;
                     is-last: i == AddonsState.addons.length - 1;

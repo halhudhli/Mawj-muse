@@ -243,14 +243,22 @@ component CatalogRowSection inherits VerticalLayout {
         gold-underline: HomeState.gold-underline;
         action-clicked => { HomeState.catalog-view-all(root.catalog-row.id); }
     }
-    RtlRow {
+    row := RtlRow {
         height: 232px * 1.448 + 46px;
         row-content-width: root.catalog-row.items.length * 248px - 16px;
-        for item[i] in root.catalog-row.items: PosterCard {
-            item: item;
-            card-width: 232px;
-            x: parent.content-width - (i + 1) * 232px - i * 16px;
-            clicked(id) => { HomeState.poster-opened(id); }
+        // مرئية فقط (+هامش بطاقتين): Slint لا افتراضية أفقية،
+        // فالشرط على موضع التمرير يبني نحو 7 بدل 24 لكل صف.
+        for item[i] in root.catalog-row.items: Rectangle {
+            x: row.content-width - (i + 1) * 232px - i * 16px;
+            if (
+            row.content-width - (i + 1) * 248px + 16px
+                > -row.content-x - 496px
+            && row.content-width - (i + 1) * 248px + 16px
+                < -row.content-x + row.width + 496px): PosterCard {
+                item: item;
+                card-width: 232px;
+                clicked(id) => { HomeState.poster-opened(id); }
+            }
         }
     }
 }
@@ -384,13 +392,19 @@ export component HomePage inherits Rectangle {
             if HomeState.show-continue && HomeState.continue-items.length > 0: VerticalLayout {
                 spacing: 12px;
                 SectionHeader { title: StringsPhase1.home-continue; }
-                RtlRow {
+                crow := RtlRow {
                     height: 250px;
                     row-content-width: HomeState.continue-items.length * 460px - 20px;
-                    for item[i] in HomeState.continue-items: ContinueCard {
-                        item: item;
-                        x: parent.content-width - (i + 1) * 440px - i * 20px;
-                        clicked(id) => { HomeState.continue-opened(id); }
+                    for item[i] in HomeState.continue-items: Rectangle {
+                        x: crow.content-width - (i + 1) * 440px - i * 20px;
+                        if (
+                        crow.content-width - (i + 1) * 460px + 20px
+                            > -crow.content-x - 920px
+                        && crow.content-width - (i + 1) * 460px + 20px
+                            < -crow.content-x + crow.width + 920px): ContinueCard {
+                            item: item;
+                            clicked(id) => { HomeState.continue-opened(id); }
+                        }
                     }
                 }
             }

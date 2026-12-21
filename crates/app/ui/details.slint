@@ -846,14 +846,20 @@ export component DetailsPage inherits Rectangle {
             if DetailsState.show-similar && DetailsState.similar.length > 0: VerticalLayout {
                 spacing: 12px;
                 RefHeader { text: StringsPhase23.details-similar; ref-size: 22px; }
-                RtlRow {
+                simrow := RtlRow {
                     height: 232px * 1.5 + 44px;
                     row-content-width: DetailsState.similar.length * 248px - 16px;
-                    for item[i] in DetailsState.similar: PosterCard {
-                        item: item;
-                        card-width: 232px;
-                        x: parent.content-width - (i + 1) * 232px - i * 16px;
-                        clicked(id) => { DetailsState.poster-opened(id); }
+                    for item[i] in DetailsState.similar: Rectangle {
+                        x: simrow.content-width - (i + 1) * 232px - i * 16px;
+                        if (
+                        simrow.content-width - (i + 1) * 248px + 16px
+                            > -simrow.content-x - 496px
+                        && simrow.content-width - (i + 1) * 248px + 16px
+                            < -simrow.content-x + simrow.width + 496px): PosterCard {
+                            item: item;
+                            card-width: 232px;
+                            clicked(id) => { DetailsState.poster-opened(id); }
+                        }
                     }
                 }
             }

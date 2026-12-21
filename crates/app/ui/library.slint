@@ -376,14 +376,20 @@ export component LibraryPage inherits Rectangle {
                             ? StringsPhase23.library-view-all : "";
                         action-clicked => { LibraryState.shelf-view-all(shelf.id); }
                     }
-                    RtlRow {
+                    srow := RtlRow {
                         height: 170px * 1.5 + 44px;
                         row-content-width: shelf.items.length * 186px - 16px;
-                        for item[i] in shelf.items: PosterCard {
-                            item: item;
-                            card-width: 170px;
-                            x: parent.content-width - (i + 1) * 170px - i * 16px;
-                            clicked(id) => { LibraryState.poster-opened(id); }
+                        for item[i] in shelf.items: Rectangle {
+                            x: srow.content-width - (i + 1) * 170px - i * 16px;
+                            if (
+                            srow.content-width - (i + 1) * 186px + 16px
+                                > -srow.content-x - 372px
+                            && srow.content-width - (i + 1) * 186px + 16px
+                                < -srow.content-x + srow.width + 372px): PosterCard {
+                                item: item;
+                                card-width: 170px;
+                                clicked(id) => { LibraryState.poster-opened(id); }
+                            }
                         }
                     }
                 }

@@ -9,6 +9,7 @@
 import { Theme } from "theme.slint";
 import { StringsSettings } from "strings-settings.slint";
 import { SeaBackground, SeaTextField } from "common.slint";
+import { ListView } from "std-widgets.slint";
 
 // ---------- نماذج البيانات (يملؤها Rust من core-settings) ----------
 export struct HubEntryItem {
@@ -387,23 +388,19 @@ component SettingRow inherits Rectangle {
 // قائمة صفوف صفحة. TODO(تجميع): في المرجع صفوف القسم داخل
 // بطاقة واحدة بفواصل line؛ النموذج مسطّح فكل صف بطاقة
 // radius 20 بفجوة 8 حتى يُجمَّع عند Rust.
-component RowsList inherits Flickable {
-    content-width: self.width;
-    content-height: list.preferred-height;
-    list := VerticalLayout {
-        width: root.width;
-        spacing: 8px;
+// ListView افتراضية: الصفوف المرئية فقط تُبنى مهما طالت القائمة.
+component RowsList inherits ListView {
         for item[i] in SettingsState.rows: Rectangle {
-            height: item.kind == 0
+            height: (item.kind == 0
                 ? 30px
-                : (item.description == "" ? 52px : 76px);
+                : (item.description == "" ? 52px : 76px)) + 8px;
             if item.kind == 0: SectionTitle {
                 width: parent.width;
                 title: item.title;
             }
             if item.kind != 0: Rectangle {
                 width: parent.width;
-                height: parent.height;
+                height: parent.height - 8px;
                 background: Theme.sea-raised.with-alpha(0.94);
                 border-color: Theme.muted.with-alpha(0.14);
                 border-width: 1px;
@@ -415,7 +412,6 @@ component RowsList inherits Flickable {
                 }
             }
         }
-    }
 }
 
 // صف خدمة تتبع في بطاقة ربط OAuth (3.16): padding ‏14/22،
@@ -602,19 +598,19 @@ export component SwitchesPage inherits Rectangle {
             title: StringsSettings.switches-title;
             subtitle: StringsSettings.switches-subtitle;
         }
-        Flickable {
+        // 136 مفتاحاً: ListView تبني المرئي فقط.
+        ListView {
             vertical-stretch: 1;
-            content-width: self.width;
-            content-height: list.preferred-height;
-            list := VerticalLayout {
-                width: root.width - 64px;
-                spacing: 8px;
                 for item[i] in SettingsState.switches: Rectangle {
-                    height: 76px;
-                    background: Theme.sea-raised.with-alpha(0.94);
-                    border-color: Theme.muted.with-alpha(0.14);
-                    border-width: 1px;
-                    border-radius: 20px;
+                    height: 84px;
+                    Rectangle {
+                        width: parent.width;
+                        height: 76px;
+                        background: Theme.sea-raised.with-alpha(0.94);
+                        border-color: Theme.muted.with-alpha(0.14);
+                        border-width: 1px;
+                        border-radius: 20px;
+                    }
                     VerticalLayout {
                         x: 88px;
                         width: parent.width - 110px;
@@ -645,7 +641,6 @@ export component SwitchesPage inherits Rectangle {
                         toggled => { SettingsState.switch-toggled(item.id); }
                     }
                 }
-            }
         }
     }
 }

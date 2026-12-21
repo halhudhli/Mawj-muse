@@ -333,13 +333,19 @@ export component SearchPage inherits Rectangle {
                             ? StringsPhase23.search-view-all : "";
                         action-clicked => { SearchState.row-view-all(row.id); }
                     }
-                    RtlRow {
+                    qrow := RtlRow {
                         height: 230px;
                         row-content-width: row.items.length * 176px - 16px;
-                        for item[i] in row.items: BarePoster {
-                            item: item;
-                            x: parent.content-width - (i + 1) * 160px - i * 16px;
-                            clicked(id) => { SearchState.poster-opened(id); }
+                        for item[i] in row.items: Rectangle {
+                            x: qrow.content-width - (i + 1) * 160px - i * 16px;
+                            if (
+                            qrow.content-width - (i + 1) * 176px + 16px
+                                > -qrow.content-x - 352px
+                            && qrow.content-width - (i + 1) * 176px + 16px
+                                < -qrow.content-x + qrow.width + 352px): BarePoster {
+                                item: item;
+                                clicked(id) => { SearchState.poster-opened(id); }
+                            }
                         }
                     }
                 }

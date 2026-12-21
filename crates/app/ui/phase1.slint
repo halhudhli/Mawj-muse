@@ -120,14 +120,19 @@ export component Phase1Shell inherits Rectangle {
     if Phase1Nav.screen == Phase1Screen.streams: StreamsPage {
         x: 0; y: 0; width: parent.width; height: parent.height;
     }
-    if Phase1Nav.screen == Phase1Screen.library: LibraryPage {
+    // صفحات ثقيلة حية كالرئيسية: لا هدم/بناء ولا فقدان تمرير
+    // عند كل تنقل؛ visible تخفيها وتوقف لمسها.
+    LibraryPage {
         x: 0; y: 0; width: parent.width - 76px; height: parent.height;
+        visible: Phase1Nav.screen == Phase1Screen.library;
     }
-    if Phase1Nav.screen == Phase1Screen.search: SearchPage {
+    SearchPage {
         x: 0; y: 0; width: parent.width - 76px; height: parent.height;
+        visible: Phase1Nav.screen == Phase1Screen.search;
     }
-    if Phase1Nav.screen == Phase1Screen.livetv: LiveTvPage {
+    LiveTvPage {
         x: 0; y: 0; width: parent.width - 76px; height: parent.height;
+        visible: Phase1Nav.screen == Phase1Screen.livetv;
     }
     if Phase1Nav.screen == Phase1Screen.settings && !SettingsState.subpage-open && !SettingsState.switches-open && !SettingsState.addons-open: SettingsHubPage {
         x: 0; y: 0; width: parent.width - 76px; height: parent.height;

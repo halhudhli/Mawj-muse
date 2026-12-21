@@ -2346,26 +2346,33 @@ fn refresh_library_ui(ui: &MainWindow, store: &Store) {
     state.set_title("المكتبة".into());
     state.set_empty(store.library.is_empty());
     state.set_in_library_text(store.library.len().to_string().into());
-    let mut shelves: Vec<CatalogRow> = Vec::new();
-    for (type_, label) in [("series", "مسلسلات"), ("movie", "أفلام")] {
-        let items: Vec<PosterItem> = store.library.iter()
-            .filter(|(t, _, _)| t == type_)
+    // العرض النشط فقط يُبنى: رفوف وشبكة معاً كانتا مضاعفة
+    // لكل بطاقة وكل صورة في النموذجين.
+    if state.get_grid_view() {
+        let grid: Vec<PosterItem> = store.library.iter()
             .map(|(_, id, title)| library_poster_item(store, id, title))
             .collect();
-        if !items.is_empty() {
-            shelves.push(CatalogRow {
-                id: type_.into(),
-                title: format!("{label} · {}", items.len()).into(),
-                show_view_all: false,
-                items: ModelRc::new(VecModel::from(items)),
-            });
+        state.set_grid_items(ModelRc::new(VecModel::from(grid)));
+        state.set_shelves(ModelRc::new(VecModel::from(Vec::<CatalogRow>::new())));
+    } else {
+        let mut shelves: Vec<CatalogRow> = Vec::new();
+        for (type_, label) in [("series", "مسلسلات"), ("movie", "أفلام")] {
+            let items: Vec<PosterItem> = store.library.iter()
+                .filter(|(t, _, _)| t == type_)
+                .map(|(_, id, title)| library_poster_item(store, id, title))
+                .collect();
+            if !items.is_empty() {
+                shelves.push(CatalogRow {
+                    id: type_.into(),
+                    title: format!("{label} · {}", items.len()).into(),
+                    show_view_all: false,
+                    items: ModelRc::new(VecModel::from(items)),
+                });
+            }
         }
+        state.set_shelves(ModelRc::new(VecModel::from(shelves)));
+        state.set_grid_items(ModelRc::new(VecModel::from(Vec::<PosterItem>::new())));
     }
-    let grid: Vec<PosterItem> = store.library.iter()
-        .map(|(_, id, title)| library_poster_item(store, id, title))
-        .collect();
-    state.set_grid_items(ModelRc::new(VecModel::from(grid)));
-    state.set_shelves(ModelRc::new(VecModel::from(shelves)));
 }
 
 /// طلب بوسترات عناصر المكتبة ذات الروابط المعروفة بنظام الصور
@@ -4122,6 +4129,17 @@ pub fn bind(ui: &MainWindow, data_dir: PathBuf) {
         let weak2 = ui.as_weak();
         ui.global::<LibraryState>().on_poster_opened(move |id: SharedString| {
             open_work(dir2.clone(), shared2.clone(), weak2.clone(), id.to_string());
+        });
+        // تبديل رفوف/شبكة لم يكن مربوطاً أصلاً؛ يقلب العرض
+        // ويعيد بناء النشط فقط.
+        let shared3 = shared.clone();
+        let weak3 = ui.as_weak();
+        ui.global::<LibraryState>().on_toggle_view(move || {
+            if let Some(ui) = weak3.upgrade() {
+                let state = ui.global::<LibraryState>();
+                state.set_grid_view(!state.get_grid_view());
+                refresh_library_ui(&ui, &shared3.lock().unwrap());
+            }
         });
     }
     {

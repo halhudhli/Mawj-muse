@@ -7,6 +7,7 @@ import {
     SeaBackground, Chip, GhostButton, GoldButton,
     SeaTextField
 } from "common.slint";
+import { ListView } from "std-widgets.slint";
 
 export struct ChannelItem {
     id: string,
@@ -234,13 +235,12 @@ component ChannelCard inherits Rectangle {
 export component LiveTvPage inherits Rectangle {
     SeaBackground { width: parent.width; height: parent.height; }
 
-    Flickable {
-        width: parent.width;
-        height: parent.height;
-        content-width: self.width;
-        content-height: content.preferred-height;
-        content := VerticalLayout {
+    // الترويسة ثابتة والقنوات ListView افتراضية (حتى 500):
+    // المرئية فقط تُبنى. قبلها كانت الصفحة كلها Flickable
+    // بكل البطاقات.
+    VerticalLayout {
             width: root.width;
+            height: root.height;
             padding-left: 40px;
             padding-right: 24px;
             padding-top: 50px;
@@ -471,20 +471,23 @@ export component LiveTvPage inherits Rectangle {
                 wrap: word-wrap;
             }
 
-            if LiveTvState.has-playlist: VerticalLayout {
-                spacing: 16px;
-                Text {
-                    text: StringsPhase23.live-channels;
-                    color: Theme.ink;
-                    font-size: 18px;
-                    font-weight: 700;
-                    horizontal-alignment: right;
-                }
-                for channel in LiveTvState.channels: ChannelCard {
-                    channel: channel;
+            if LiveTvState.has-playlist: Text {
+                text: StringsPhase23.live-channels;
+                color: Theme.ink;
+                font-size: 18px;
+                font-weight: 700;
+                horizontal-alignment: right;
+            }
+            if LiveTvState.has-playlist: ListView {
+                vertical-stretch: 1;
+                for channel in LiveTvState.channels: Rectangle {
+                    height: 166px;
+                    ChannelCard {
+                        width: parent.width;
+                        channel: channel;
+                    }
                 }
             }
-        }
     }
 
     // ---- دليل البرامج: نافذة من الأسفل ----
@@ -500,13 +503,9 @@ export component LiveTvPage inherits Rectangle {
             background: Theme.sea-raised;
             border-color: Theme.muted.with-alpha(0.14);
             border-width: 1px;
-            Flickable {
-                width: parent.width;
-                height: parent.height;
-                content-width: self.width;
-                content-height: epg-content.preferred-height;
-                epg-content := VerticalLayout {
+            VerticalLayout {
                     width: parent.width;
+                    height: parent.height;
                     padding: 22px;
                     spacing: 0px;
                     HorizontalLayout {
@@ -562,6 +561,8 @@ export component LiveTvPage inherits Rectangle {
                         horizontal-alignment: right;
                         wrap: word-wrap;
                     }
+                    ListView {
+                        vertical-stretch: 1;
                     for programme in LiveTvState.epg-programmes: Rectangle {
                         height: programme.is-now ? 68px : 51px;
                         border-radius: 14px;
@@ -610,7 +611,7 @@ export component LiveTvPage inherits Rectangle {
                             clicked => { LiveTvState.programme-opened(programme.id); }
                         }
                     }
-                }
+                    }
             }
         }
     }
@@ -627,13 +628,9 @@ export component LiveChannelsPanel inherits Rectangle {
     border-color: Theme.muted.with-alpha(0.14);
     border-width: 1px;
     clip: true;
-    Flickable {
-        width: parent.width;
-        height: parent.height;
-        content-width: self.width;
-        content-height: panel-content.preferred-height;
-        panel-content := VerticalLayout {
+    VerticalLayout {
             width: parent.width;
+            height: parent.height;
             padding: 16px;
             spacing: 8px;
             HorizontalLayout {
@@ -657,6 +654,8 @@ export component LiveChannelsPanel inherits Rectangle {
                     vertical-alignment: center;
                 }
             }
+            ListView {
+                vertical-stretch: 1;
             for channel in LiveTvState.channels: Rectangle {
                 property <bool> current: channel.id == LiveTvState.panel-current-id
                     && LiveTvState.panel-current-id != "";
@@ -696,6 +695,6 @@ export component LiveChannelsPanel inherits Rectangle {
                     }
                 }
             }
-        }
+            }
     }
 }

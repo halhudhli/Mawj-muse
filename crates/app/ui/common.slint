@@ -439,9 +439,11 @@ export component PosterSkeleton inherits Rectangle {
     height: root.card-width * 1.448 + 46px;
     property <float> pulse: 0.35;
     init => { pulse = 0.7; }
+    // نبض محدود لا لانهائي: الهيكل يهدأ بعد ثوانٍ فلا يمنع
+    // خمول الواجهة إن طال التحميل.
     animate pulse {
         duration: 900ms;
-        iteration-count: -1;
+        iteration-count: 6;
         direction: alternate;
         easing: ease-in-out;
     }
