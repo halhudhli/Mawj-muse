@@ -1,12 +1,13 @@
 //! صور البوسترات والخلفيات واللوجو: كاش قرص أولاً ثم تحديث خلفي.
 //!
 //! التصميم (بطاقة parity/images-cache.md):
-//! - الجلب وفك الترميز على مجمّع محدود: 4 عمال بقناة، لا خيط لكل
-//!   صورة، ولا حجب لخيط الواجهة أبداً.
-//! - مرحلتان: (1) ما في كاش القرص مهما قدم يُفكّ ويُسلَّم دفعة
-//!   واحدة للعرض الفوري؛ (2) الناقص/القديم يُجلب عبر
-//!   core_net::get_bytes_cached ويُسلَّم دفعة واحدة ثانية. المستدعي
-//!   يعيد بناء النموذج مرة لكل دفعة، لا مرة لكل صورة.
+//! - الجلب وفك الترميز على مجمّع واحد عالمي: 6 عمال وطابور
+//!   أولوية (متابعة ثم خلفية/حلقة ثم بوستر ثم لوجو)، لا مجمّع
+//!   لكل دفعة متداخلة ولا حجب لخيط الواجهة أبداً.
+//! - مرحلتان لكل صورة: كاش القرص مهما قدم يُفكّ ويُسلَّم
+//!   للعرض الفوري، والناقص/القديم يُجلب عبر
+//!   core_net::get_bytes_cached. التسليم دفعات 12 وإشارة
+//!   اكتمال فارغة، والفشل يُكاش سلبياً 5 دقائق.
 //! - `slint::Image` ليست Send: العمال ينتجون SharedPixelBuffer
 //!   فقط، والتحويل إلى Image يحدث على خيط الواجهة عند بناء النموذج.
 //! - لا تُسجَّل الروابط أبداً (قد تحمل سراً في query).
@@ -16,7 +17,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use slint::{Rgba8Pixel, SharedPixelBuffer};
@@ -25,7 +26,7 @@ pub type PixelBuffer = SharedPixelBuffer<Rgba8Pixel>;
 
 /// عمر كاش الصور قبل إعادة الجلب: البوسترات ثابتة عملياً.
 const MAX_AGE_SECS: u64 = 7 * 24 * 3600;
-const WORKERS: usize = 8;
+const WORKERS: usize = 6;
 
 /// حد كاش الصور على القرص (بطاقة images-cache): عند تجاوز
 /// 256MB يُخلى الأقدم استعمالاً (LRU بزمن تعديل الملف، ويُلمس
@@ -44,28 +45,36 @@ pub struct ImageRequest {
     pub max_bytes: u64,
     pub max_w: u32,
     pub max_h: u32,
+    /// أولوية المجمّع الواحد: 0 متابعة، 1 خلفية/حلقة،
+    /// 2 بوستر، 3 لوجو. الأصغر يُخدم أولاً.
+    pub priority: u8,
 }
 
 impl ImageRequest {
     /// بوستر بطاقة صف: حد 4MB ومقاس قريب من بطاقة التابلت ×2.
     pub fn poster(url: String) -> Self {
-        Self { url, max_bytes: 4 * 1024 * 1024, max_w: 342, max_h: 513 }
+        Self { url, max_bytes: 4 * 1024 * 1024, max_w: 342, max_h: 513, priority: 2 }
     }
 
     /// خلفية Hero/تفاصيل: أكبر حجماً ومقاساً.
     pub fn backdrop(url: String) -> Self {
-        Self { url, max_bytes: 6 * 1024 * 1024, max_w: 1280, max_h: 720 }
+        Self { url, max_bytes: 6 * 1024 * 1024, max_w: 1280, max_h: 720, priority: 1 }
     }
 
     /// بطاقة متابعة مشاهدة 440x250: فكّ على قد البطاقة ×2
     /// لا خلفية Hero كاملة 1280x720 لبطاقة صغيرة.
     pub fn continue_card(url: String) -> Self {
-        Self { url, max_bytes: 4 * 1024 * 1024, max_w: 880, max_h: 500 }
+        Self { url, max_bytes: 4 * 1024 * 1024, max_w: 880, max_h: 500, priority: 0 }
     }
 
     /// لوجو إضافة.
     pub fn logo(url: String) -> Self {
-        Self { url, max_bytes: 2 * 1024 * 1024, max_w: 256, max_h: 256 }
+        Self { url, max_bytes: 2 * 1024 * 1024, max_w: 256, max_h: 256, priority: 3 }
+    }
+
+    /// صورة حلقة في التفاصيل 370x150: فكّ على قدها ×2.
+    pub fn still(url: String) -> Self {
+        Self { url, max_bytes: 4 * 1024 * 1024, max_w: 740, max_h: 300, priority: 1 }
     }
 
     /// مفتاح كاش الذاكرة: الرابط + مقاس الفكّ، حتى لا يخدم بوستر
@@ -104,63 +113,274 @@ fn decode(bytes: &[u8], max_w: u32, max_h: u32) -> Option<PixelBuffer> {
     ))
 }
 
-/// تشغيل دفعة طلبات على المجمّع المحدود وجمع النتائج.
-/// `job` يعيد (مفتاح، صورة اختيارية، معلومة إضافية للمتصل).
-fn run_pool<T, F>(requests: Vec<ImageRequest>, job: F) -> Vec<(String, Option<PixelBuffer>, T)>
-where
-    T: Send + 'static,
-    F: Fn(&ImageRequest) -> (Option<PixelBuffer>, T) + Send + Sync + 'static,
-{
-    let mut results = Vec::new();
-    run_pool_stream(requests, job, |r| results.push(r));
-    results
+/// طوابير أولوية نقية (4 مستويات، FIFO داخل المستوى) قابلة
+/// للاختبار بلا خيوط.
+struct PriorityQueues<T> {
+    queues: [std::collections::VecDeque<T>; 4],
 }
 
-/// نفس المجمّع لكن كل نتيجة تُسلَّم فور جاهزيتها؛ أول بوستر لا
-/// ينتظر فكّ/جلب أبطأ صورة في الدفعة كلها.
-fn run_pool_stream<T, F, C>(requests: Vec<ImageRequest>, job: F, mut on_result: C)
-where
-    T: Send + 'static,
-    F: Fn(&ImageRequest) -> (Option<PixelBuffer>, T) + Send + Sync + 'static,
-    C: FnMut((String, Option<PixelBuffer>, T)),
-{
-    if requests.is_empty() {
-        return;
-    }
-    let job = Arc::new(job);
-    let (task_tx, task_rx) = mpsc::channel::<ImageRequest>();
-    let task_rx = Arc::new(Mutex::new(task_rx));
-    let (done_tx, done_rx) = mpsc::channel::<(String, Option<PixelBuffer>, T)>();
-    let mut handles = Vec::new();
-    for _ in 0..WORKERS.min(requests.len()) {
-        let task_rx = task_rx.clone();
-        let done_tx = done_tx.clone();
-        let job = job.clone();
-        handles.push(std::thread::spawn(move || loop {
-            let request = {
-                let rx = task_rx.lock().unwrap();
-                rx.recv()
-            };
-            let Ok(request) = request else { break };
-            let key = request.key();
-            let (buffer, extra) = job(&request);
-            if done_tx.send((key, buffer, extra)).is_err() {
-                break;
-            }
-        }));
-    }
-    for request in requests {
-        if task_tx.send(request).is_err() {
-            break;
+impl<T> PriorityQueues<T> {
+    fn new() -> Self {
+        Self {
+            queues: Default::default(),
         }
     }
-    drop(task_tx);
-    drop(done_tx);
-    for result in done_rx {
-        on_result(result);
+
+    fn push(&mut self, priority: u8, item: T) {
+        self.queues[(priority.min(3)) as usize].push_back(item);
     }
-    for handle in handles {
-        let _ = handle.join();
+
+    fn pop(&mut self) -> Option<T> {
+        self.queues.iter_mut().find_map(|q| q.pop_front())
+    }
+}
+
+/// كاش سلبي: صورة فشل جلبها/فكّها لا تُطلب من جديد كل دفعة
+/// إعادة بناء؛ مهلة 5 دقائق ثم يجوز إعادة المحاولة.
+static NEGATIVE: Mutex<Option<HashMap<String, std::time::Instant>>> =
+    Mutex::new(None);
+const NEGATIVE_TTL: std::time::Duration = std::time::Duration::from_secs(300);
+
+pub fn is_negative(key: &str) -> bool {
+    let mut guard = NEGATIVE.lock().unwrap();
+    let Some(map) = guard.as_mut() else { return false };
+    match map.get(key) {
+        Some(at) if at.elapsed() < NEGATIVE_TTL => true,
+        Some(_) => {
+            map.remove(key);
+            false
+        }
+        None => false,
+    }
+}
+
+fn mark_negative(key: &str) {
+    NEGATIVE
+        .lock()
+        .unwrap()
+        .get_or_insert_with(HashMap::new)
+        .insert(key.to_owned(), std::time::Instant::now());
+}
+
+fn clear_negative(key: &str) {
+    if let Some(map) = NEGATIVE.lock().unwrap().as_mut() {
+        map.remove(key);
+    }
+}
+
+/// دفعة طلبات واحدة: تجميع التسليم كل 12 صورة وإشارة
+/// اكتمال فارغة عند انتهاء كل مهامها (كاش وشبكة).
+struct ImageBatch {
+    deliver: Mutex<Box<dyn Fn(HashMap<String, PixelBuffer>) + Send>>,
+    pending: Mutex<usize>,
+    buffer: Mutex<HashMap<String, PixelBuffer>>,
+    delivered: Mutex<HashSet<String>>,
+    dir: PathBuf,
+    batch_urls: Vec<String>,
+}
+
+impl ImageBatch {
+    fn add(&self, key: String, buffer: PixelBuffer) {
+        self.delivered.lock().unwrap().insert(key.clone());
+        let flush = {
+            let mut buf = self.buffer.lock().unwrap();
+            buf.insert(key, buffer);
+            if buf.len() >= 12 {
+                Some(std::mem::take(&mut *buf))
+            } else {
+                None
+            }
+        };
+        if let Some(batch) = flush {
+            (self.deliver.lock().unwrap())(batch);
+        }
+    }
+
+    fn finish_one(&self) {
+        let done = {
+            let mut pending = self.pending.lock().unwrap();
+            *pending = pending.saturating_sub(1);
+            *pending == 0
+        };
+        if done {
+            let rest = std::mem::take(&mut *self.buffer.lock().unwrap());
+            let deliver = self.deliver.lock().unwrap();
+            if !rest.is_empty() {
+                deliver(rest);
+            }
+            // إشارة اكتمال: تحرّر مفاتيح الفشل عند المستدعي.
+            deliver(HashMap::new());
+            drop(deliver);
+            maybe_evict_disk_cache(&self.dir, &self.batch_urls);
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum ImagePhase {
+    Cache,
+    Network,
+}
+
+struct ImageTask {
+    dir: PathBuf,
+    request: ImageRequest,
+    batch: Arc<ImageBatch>,
+    phase: ImagePhase,
+}
+
+/// مجمّع صور واحد عالمي: 6 عمال وطابور أولوية واحد لكل
+/// المسارات (رئيسية/متابعة/تفاصيل/بحث/مكتبة/لوجو) بدل
+/// مجمّع 8 عمال لكل دفعة متداخلة بلا حد إجمالي ولا أولوية،
+/// فكانت بوسترات صفوف بعيدة تزاحم بطاقات متابعة مرئية.
+struct ImagePool {
+    queues: Mutex<PriorityQueues<ImageTask>>,
+    ready: std::sync::Condvar,
+}
+
+fn image_pool() -> &'static ImagePool {
+    use std::sync::OnceLock;
+    static POOL: OnceLock<ImagePool> = OnceLock::new();
+    POOL.get_or_init(|| {
+        let pool = ImagePool {
+            queues: Mutex::new(PriorityQueues::new()),
+            ready: std::sync::Condvar::new(),
+        };
+        for _ in 0..WORKERS {
+            std::thread::spawn(image_worker);
+        }
+        pool
+    })
+}
+
+fn enqueue_task(task: ImageTask) {
+    let pool = image_pool();
+    pool.queues
+        .lock()
+        .unwrap()
+        .push(task.request.priority, task);
+    pool.ready.notify_one();
+}
+
+fn image_worker() {
+    loop {
+        let task = {
+            let pool = image_pool();
+            let mut queues = pool.queues.lock().unwrap();
+            loop {
+                if let Some(task) = queues.pop() {
+                    break task;
+                }
+                queues = pool.ready.wait(queues).unwrap();
+            }
+        };
+        run_image_task(task);
+    }
+}
+
+fn run_image_task(task: ImageTask) {
+    let key = task.request.key();
+    match task.phase {
+        ImagePhase::Cache => {
+            match core_net::bytes_cache_read_age(
+                &task.dir,
+                &task.request.url,
+                task.request.max_bytes,
+            ) {
+                Some((bytes, age)) => {
+                    touch_cache_file(&task.dir, &task.request.url);
+                    let decoded = decode(&bytes, task.request.max_w, task.request.max_h);
+                    if let Some(buffer) = decoded {
+                        task.batch.add(key.clone(), buffer);
+                        if age <= MAX_AGE_SECS {
+                            task.batch.finish_one();
+                            return;
+                        }
+                    }
+                    // قديم أو فشل فكّ الكاش: تحديث شبكي خلفي؛
+                    // المعروض يبقى حتى يصل الجديد للقرص.
+                    *task.batch.pending.lock().unwrap() += 1;
+                    let batch = task.batch.clone();
+                    enqueue_task(ImageTask {
+                        phase: ImagePhase::Network,
+                        ..task
+                    });
+                    batch.finish_one();
+                }
+                None => {
+                    *task.batch.pending.lock().unwrap() += 1;
+                    let batch = task.batch.clone();
+                    enqueue_task(ImageTask {
+                        phase: ImagePhase::Network,
+                        ..task
+                    });
+                    batch.finish_one();
+                }
+            }
+        }
+        ImagePhase::Network => {
+            match core_net::get_bytes_cached(
+                &task.dir,
+                &task.request.url,
+                MAX_AGE_SECS,
+                task.request.max_bytes,
+            ) {
+                Ok((bytes, from_cache)) => {
+                    let already = task.batch.delivered.lock().unwrap().contains(&key);
+                    if from_cache && already {
+                        // فشل الجلب وعُرض القديم: لا إعادة طلب
+                        // فورية في كل إعادة بناء.
+                        mark_negative(&key);
+                    } else {
+                        match decode(&bytes, task.request.max_w, task.request.max_h) {
+                            Some(buffer) => {
+                                clear_negative(&key);
+                                task.batch.add(key.clone(), buffer);
+                            }
+                            None => mark_negative(&key),
+                        }
+                    }
+                }
+                Err(_) => mark_negative(&key),
+            }
+            task.batch.finish_one();
+        }
+    }
+}
+
+/// تحميل صور كاشاً أولاً عبر المجمّع الواحد: `deliver`
+/// تُستدعى بدفعات 12 ثم دفعة فارغة عند الاكتمال، من عمال
+/// المجمّع — على المستدعي القفز لخيط الواجهة.
+pub fn load_images<F>(dir: PathBuf, requests: Vec<ImageRequest>, deliver: F)
+where
+    F: Fn(HashMap<String, PixelBuffer>) + Send + 'static,
+{
+    let mut seen = HashSet::new();
+    let requests: Vec<ImageRequest> = requests
+        .into_iter()
+        .filter(|r| {
+            !r.url.is_empty() && seen.insert(r.key()) && !is_negative(&r.key())
+        })
+        .collect();
+    if requests.is_empty() {
+        deliver(HashMap::new());
+        return;
+    }
+    let batch = Arc::new(ImageBatch {
+        deliver: Mutex::new(Box::new(deliver)),
+        pending: Mutex::new(requests.len()),
+        buffer: Mutex::new(HashMap::new()),
+        delivered: Mutex::new(HashSet::new()),
+        dir: dir.clone(),
+        batch_urls: requests.iter().map(|r| r.url.clone()).collect(),
+    });
+    for request in requests {
+        enqueue_task(ImageTask {
+            dir: dir.clone(),
+            request,
+            batch: batch.clone(),
+            phase: ImagePhase::Cache,
+        });
     }
 }
 
@@ -318,104 +538,6 @@ fn maybe_evict_disk_cache(dir: &Path, batch_urls: &[String]) {
     );
 }
 
-/// تحميل صور كاشاً أولاً: `deliver` تُستدعى مرة بدفعة الكاش (إن
-/// وُجدت) ومرة بدفعة الشبكة (إن وُجدت)، من خيط منسّق خلفي —
-/// على المستدعي القفز لخيط الواجهة بـinvoke_from_event_loop.
-pub fn load_images<F>(dir: PathBuf, requests: Vec<ImageRequest>, deliver: F)
-where
-    F: Fn(HashMap<String, PixelBuffer>) + Send + 'static,
-{
-    // إزالة المكرر بمفتاح الذاكرة مع حفظ الترتيب (الأولوية للأول:
-    // المستدعي يضع Hero قبل البوسترات).
-    let mut seen = HashSet::new();
-    let requests: Vec<ImageRequest> = requests
-        .into_iter()
-        .filter(|r| !r.url.is_empty() && seen.insert(r.key()))
-        .collect();
-    if requests.is_empty() {
-        return;
-    }
-    std::thread::spawn(move || {
-        // روابط الدفعة لحمايتها من إخلاء LRU في نهاية الدفعة.
-        let batch_urls: Vec<String> =
-            requests.iter().map(|r| r.url.clone()).collect();
-        // مرحلة 1: كاش القرص مهما قدم، بلا شبكة.
-        let dir1 = dir.clone();
-        let mut delivered: HashSet<String> = HashSet::new();
-        let mut fresh: HashSet<String> = HashSet::new();
-        let mut batch: HashMap<String, PixelBuffer> = HashMap::new();
-        run_pool_stream(requests.clone(), move |req| {
-            match core_net::bytes_cache_read_age(&dir1, &req.url, req.max_bytes) {
-                Some((bytes, age)) => {
-                    // إصابة كاش = استعمال: لمس الملف لترتيب LRU
-                    // حتى لو كان قديماً وسيُحدَّث بالخلفية.
-                    touch_cache_file(&dir1, &req.url);
-                    (
-                        decode(&bytes, req.max_w, req.max_h),
-                        age <= MAX_AGE_SECS,
-                    )
-                }
-                None => (None, false),
-            }
-        }, |(key, buffer, is_fresh)| {
-            if is_fresh {
-                fresh.insert(key.clone());
-            }
-            if let Some(buffer) = buffer {
-                delivered.insert(key.clone());
-                batch.insert(key, buffer);
-                if batch.len() >= 12 {
-                    deliver(std::mem::take(&mut batch));
-                }
-            }
-        });
-        if !batch.is_empty() {
-            deliver(std::mem::take(&mut batch));
-        }
-        // مرحلة 2: الناقص أو القديم فقط؛ الطازج لا يُجلب ولا يُفكّ ثانية.
-        let pending: Vec<ImageRequest> = requests
-            .into_iter()
-            .filter(|r| !fresh.contains(&r.key()))
-            .collect();
-        if pending.is_empty() {
-            maybe_evict_disk_cache(&dir, &batch_urls);
-            deliver(HashMap::new());
-            return;
-        }
-        let dir2 = dir.clone();
-        let mut batch: HashMap<String, PixelBuffer> = HashMap::new();
-        run_pool_stream(pending, move |req| {
-            match core_net::get_bytes_cached(&dir2, &req.url, MAX_AGE_SECS, req.max_bytes) {
-                // من الكاش القديم بعد فشل الجلب: سبق عرضه في مرحلة 1
-                // إن فُكّ بنجاح، فلا إعادة فكّ ولا إعادة بناء نموذج.
-                Ok((bytes, from_cache)) => {
-                    if from_cache && delivered.contains(&req.key()) {
-                        (None, ())
-                    } else {
-                        (decode(&bytes, req.max_w, req.max_h), ())
-                    }
-                }
-                Err(_) => (None, ()),
-            }
-        }, |(key, buffer, ())| {
-            if let Some(buffer) = buffer {
-                batch.insert(key, buffer);
-                if batch.len() >= 12 {
-                    deliver(std::mem::take(&mut batch));
-                }
-            }
-        });
-        if !batch.is_empty() {
-            deliver(batch);
-        }
-        // إشارة اكتمال: دفعة فارغة تحرّر مفاتيح الفشل عند المستدعي.
-        deliver(HashMap::new());
-        // بعد التسليم: إخلاء LRU إن تجاوز الكاش حدّه (مخنوق
-        // بدقيقة، وملفات هذه الدفعة محمية في هذه الجولة).
-        maybe_evict_disk_cache(&dir, &batch_urls);
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -423,6 +545,22 @@ mod tests {
 
     fn entry(name: &str, size: u64, last_used: u64) -> CacheEntry {
         CacheEntry { path: PathBuf::from(name), size, last_used }
+    }
+
+    #[test]
+    fn priority_queues_serve_continue_first_fifo() {
+        let mut queues = PriorityQueues::new();
+        queues.push(2, "poster1");
+        queues.push(0, "continue1");
+        queues.push(3, "logo");
+        queues.push(0, "continue2");
+        queues.push(1, "backdrop");
+        assert_eq!(queues.pop(), Some("continue1"));
+        assert_eq!(queues.pop(), Some("continue2"));
+        assert_eq!(queues.pop(), Some("backdrop"));
+        assert_eq!(queues.pop(), Some("poster1"));
+        assert_eq!(queues.pop(), Some("logo"));
+        assert_eq!(queues.pop(), None);
     }
 
     #[test]

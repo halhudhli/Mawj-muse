@@ -784,59 +784,193 @@ fn refresh_addons_ui(ui: &MainWindow, store: &Store) {
     state.set_addons(ModelRc::new(VecModel::from(addon_items(store))));
 }
 
-/// إعادة بناء نماذج الرئيسية (Hero + صفوف) من البيانات وكاش
-/// الذاكرة؛ تُستدعى مرة لكل دفعة صور لا مرة لكل صورة. النصوص
-/// والترتيب كما كانا قبل ربط الصور؛ الصورة من الكاش أو فارغة
-/// (placeholder في الواجهة) حتى تصل دفعتها.
+// روابط الصور المطبقة فعلاً على نماذج الواجهة بمفتاح
+// (موضع+id): بها يعرف التحديث الموضعي أن صورة تغيّرت
+// ولو بقيت أبعادها نفسها. خيط الواجهة فقط.
+thread_local! {
+    static APPLIED_IMAGE_URLS: std::cell::RefCell<HashMap<String, String>> =
+        std::cell::RefCell::new(HashMap::new());
+}
+
+fn applied_url_changed(key: &str, url: Option<&str>) -> bool {
+    APPLIED_IMAGE_URLS.with(|map| {
+        map.borrow().get(key).map(|u| u.as_str()) != url
+    })
+}
+
+fn mark_applied_url(key: &str, url: Option<&str>) {
+    APPLIED_IMAGE_URLS.with(|map| {
+        let mut map = map.borrow_mut();
+        match url {
+            Some(url) => {
+                map.insert(key.to_owned(), url.to_owned());
+            }
+            None => {
+                map.remove(key);
+            }
+        }
+    });
+}
+
+fn poster_item(store: &Store, item: &HomeItemData) -> PosterItem {
+    PosterItem {
+        id: item.id.clone().into(),
+        title: item.title.clone().into(),
+        poster: item
+            .poster_url
+            .clone()
+            .map(|url| store.image(&ImageRequest::poster(url)))
+            .unwrap_or_default(),
+        rating_text: item.rating.clone().into(),
+        year_text: item.year.clone().into(),
+        rank: 0,
+    }
+}
+
+/// تحديث نماذج الرئيسية بمواضعها: بنية ثابتة (نفس الصفوف
+/// والعناصر بالترتيب) تُحدَّث بـset_row_data للمتغيّر فقط
+/// (صورة وصلت/عنوان) فلا تُهدم ~192 بطاقة عند كل دفعة
+/// صور؛ تغيّر البنية وحده يعيد بناء النموذج كاملاً.
 fn refresh_home_ui(ui: &MainWindow, store: &Store) {
     let rebuild_started = std::time::Instant::now();
     let home = ui.global::<HomeState>();
     home.set_loading(false);
-    let hero: Vec<HeroItem> = store
-        .hero
-        .iter()
-        .map(|h| HeroItem {
-            id: h.id.clone().into(),
-            title: h.title.clone().into(),
-            kicker_text: "".into(),
-            meta_text: h.meta.clone().into(),
-            overview: "".into(),
-            backdrop: h
+    home.set_show_hero(!store.hero.is_empty());
+    // Hero بمواضعه إن ثبتت بنيته.
+    let hero_model = home.get_hero_items();
+    let hero_same = hero_model.row_count() == store.hero.len()
+        && store.hero.iter().enumerate().all(|(i, h)| {
+            hero_model
+                .row_data(i)
+                .map(|old| old.id.as_str() == h.id && old.title.as_str() == h.title)
+                .unwrap_or(false)
+        });
+    if hero_same {
+        for (i, h) in store.hero.iter().enumerate() {
+            let key = format!("hero:{}", h.id);
+            let has_image = h
                 .backdrop_url
-                .clone()
-                .map(|url| store.image(&ImageRequest::backdrop(url)))
-                .unwrap_or_default(),
-        })
-        .collect();
-    home.set_show_hero(!hero.is_empty());
-    home.set_hero_items(ModelRc::new(VecModel::from(hero)));
-    let rows: Vec<CatalogRow> = store
-        .home_rows
-        .iter()
-        .map(|row| CatalogRow {
-            id: row.id.clone().into(),
-            title: row.title.clone().into(),
-            show_view_all: true,
-            items: ModelRc::new(VecModel::from(
-                row.items
-                    .iter()
-                    .map(|item| PosterItem {
-                        id: item.id.clone().into(),
-                        title: item.title.clone().into(),
-                        poster: item
-                            .poster_url
+                .as_ref()
+                .map(|url| {
+                    store
+                        .images
+                        .contains_key(&ImageRequest::backdrop(url.clone()).key())
+                })
+                .unwrap_or(false);
+            let old = hero_model.row_data(i).unwrap();
+            if applied_url_changed(&key, h.backdrop_url.as_deref())
+                || (has_image && old.backdrop.size().width == 0)
+                || old.meta_text.as_str() != h.meta
+            {
+                hero_model.set_row_data(
+                    i,
+                    HeroItem {
+                        id: h.id.clone().into(),
+                        title: h.title.clone().into(),
+                        kicker_text: "".into(),
+                        meta_text: h.meta.clone().into(),
+                        overview: "".into(),
+                        backdrop: h
+                            .backdrop_url
                             .clone()
-                            .map(|url| store.image(&ImageRequest::poster(url)))
+                            .map(|url| store.image(&ImageRequest::backdrop(url)))
                             .unwrap_or_default(),
-                        rating_text: item.rating.clone().into(),
-                        year_text: item.year.clone().into(),
-                        rank: 0,
+                    },
+                );
+                mark_applied_url(&key, h.backdrop_url.as_deref());
+            }
+        }
+    } else {
+        let hero: Vec<HeroItem> = store
+            .hero
+            .iter()
+            .map(|h| {
+                mark_applied_url(&format!("hero:{}", h.id), h.backdrop_url.as_deref());
+                HeroItem {
+                    id: h.id.clone().into(),
+                    title: h.title.clone().into(),
+                    kicker_text: "".into(),
+                    meta_text: h.meta.clone().into(),
+                    overview: "".into(),
+                    backdrop: h
+                        .backdrop_url
+                        .clone()
+                        .map(|url| store.image(&ImageRequest::backdrop(url)))
+                        .unwrap_or_default(),
+                }
+            })
+            .collect();
+        home.set_hero_items(ModelRc::new(VecModel::from(hero)));
+    }
+    // صفوف الكتالوج بمواضعها إن ثبتت بنيتها.
+    let rows_model = home.get_catalog_rows();
+    let rows_same = rows_model.row_count() == store.home_rows.len()
+        && store.home_rows.iter().enumerate().all(|(i, row)| {
+            rows_model
+                .row_data(i)
+                .map(|old| {
+                    old.id.as_str() == row.id
+                        && old.title.as_str() == row.title
+                        && old.items.row_count() == row.items.len()
+                        && row.items.iter().enumerate().all(|(j, item)| {
+                            old.items
+                                .row_data(j)
+                                .map(|old_item| old_item.id.as_str() == item.id)
+                                .unwrap_or(false)
+                        })
+                })
+                .unwrap_or(false)
+        });
+    if rows_same {
+        for (i, row) in store.home_rows.iter().enumerate() {
+            let old_row = rows_model.row_data(i).unwrap();
+            for (j, item) in row.items.iter().enumerate() {
+                let key = format!("home:{}:{}", row.id, item.id);
+                let has_image = item
+                    .poster_url
+                    .as_ref()
+                    .map(|url| {
+                        store
+                            .images
+                            .contains_key(&ImageRequest::poster(url.clone()).key())
                     })
-                    .collect::<Vec<_>>(),
-            )),
-        })
-        .collect();
-    home.set_catalog_rows(ModelRc::new(VecModel::from(rows)));
+                    .unwrap_or(false);
+                let old = old_row.items.row_data(j).unwrap();
+                if applied_url_changed(&key, item.poster_url.as_deref())
+                    || (has_image && old.poster.size().width == 0)
+                    || old.title.as_str() != item.title
+                    || old.rating_text.as_str() != item.rating
+                    || old.year_text.as_str() != item.year
+                {
+                    old_row.items.set_row_data(j, poster_item(store, item));
+                    mark_applied_url(&key, item.poster_url.as_deref());
+                }
+            }
+        }
+    } else {
+        let rows: Vec<CatalogRow> = store
+            .home_rows
+            .iter()
+            .map(|row| CatalogRow {
+                id: row.id.clone().into(),
+                title: row.title.clone().into(),
+                show_view_all: true,
+                items: ModelRc::new(VecModel::from(
+                    row.items
+                        .iter()
+                        .map(|item| {
+                            mark_applied_url(
+                                &format!("home:{}:{}", row.id, item.id),
+                                item.poster_url.as_deref(),
+                            );
+                            poster_item(store, item)
+                        })
+                        .collect::<Vec<_>>(),
+                )),
+            })
+            .collect();
+        home.set_catalog_rows(ModelRc::new(VecModel::from(rows)));
+    }
     crate::perf::rebuild("الرئيسية", rebuild_started);
 }
 
@@ -896,6 +1030,7 @@ fn request_images(
                 seen.insert(key.clone())
                     && !store.images.contains_key(&key)
                     && !store.images_inflight.contains(&key)
+                    && !crate::images::is_negative(&key)
             })
             .collect();
         for r in &filtered {
@@ -1296,6 +1431,9 @@ struct DetailsEnrich {
     channels: Vec<(String, String, Option<String>)>,
     production: Vec<(String, String, Option<String>)>,
     similar: Vec<HomeItemData>,
+    /// (id الحلقة، رابط صورتها still) من videos في meta؛
+    /// كانت thumbnail محللة وغير مستعملة وبطاقة الحلقة فارغة.
+    episode_stills: Vec<(String, String)>,
 }
 
 /// إعادة بناء صور/نماذج الإثراء من كاش الذاكرة؛ تُستدعى عند
@@ -1323,6 +1461,25 @@ fn apply_details_images(ui: &MainWindow, store: &Store) {
         if store.images.contains_key(&request.key()) {
             d.set_logo(store.image(&request));
             d.set_has_logo(true);
+        }
+    }
+    if !enrich.episode_stills.is_empty() {
+        let episodes = d.get_episodes();
+        for (episode_id, url) in &enrich.episode_stills {
+            let request = ImageRequest::still(url.clone());
+            if !store.images.contains_key(&request.key()) {
+                continue;
+            }
+            for i in 0..episodes.row_count() {
+                if let Some(mut episode) = episodes.row_data(i) {
+                    if episode.id.as_str() == episode_id
+                        && episode.still.size().width == 0
+                    {
+                        episode.still = store.image(&request);
+                        episodes.set_row_data(i, episode);
+                    }
+                }
+            }
         }
     }
     if !enrich.cast.is_empty() {
@@ -1409,6 +1566,9 @@ fn apply_details_images(ui: &MainWindow, store: &Store) {
 
 fn details_image_requests(enrich: &DetailsEnrich) -> Vec<ImageRequest> {
     let mut requests = Vec::new();
+    for (_, url) in &enrich.episode_stills {
+        requests.push(ImageRequest::still(url.clone()));
+    }
     if let Some(url) = &enrich.backdrop_url {
         requests.push(ImageRequest::backdrop(url.clone()));
     }
@@ -1647,6 +1807,9 @@ fn enrich_work(
                 if enrich.logo_url.is_none() {
                     enrich.logo_url = previous.logo_url.clone();
                 }
+                if enrich.episode_stills.is_empty() {
+                    enrich.episode_stills = previous.episode_stills.clone();
+                }
             }
         }
         store.details_enrich = Some(enrich);
@@ -1782,12 +1945,27 @@ fn open_work(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, id: St
             let backdrop = meta.preview.background.clone().or_else(|| meta.preview.poster.clone());
             let poster = meta.preview.poster.clone();
             let logo = meta.preview.logo.clone();
-            if backdrop.is_some() || poster.is_some() || logo.is_some() {
+            let episode_stills: Vec<(String, String)> = meta
+                .videos
+                .iter()
+                .filter_map(|v| {
+                    v.thumbnail
+                        .clone()
+                        .map(|url| (v.id.clone(), url))
+                })
+                .take(200)
+                .collect();
+            if backdrop.is_some()
+                || poster.is_some()
+                || logo.is_some()
+                || !episode_stills.is_empty()
+            {
                 let mut enrich = DetailsEnrich {
                     work_id: id.clone(),
                     backdrop_url: backdrop,
                     poster_url: poster,
                     logo_url: logo,
+                    episode_stills,
                     ..DetailsEnrich::default()
                 };
                 {
@@ -3653,8 +3831,31 @@ fn refresh_continue_ui_store(ui: &MainWindow, dir: &PathBuf, store: Option<&Stor
                 progress: (pos / dur) as f32, backdrop,
             }
         }).collect();
-    ui.global::<HomeState>()
-        .set_continue_items(ModelRc::new(VecModel::from(items)));
+    // بمواضعها إن ثبتت البنية: دفعة صور لا تهدم البطاقات.
+    let model = ui.global::<HomeState>().get_continue_items();
+    let same = model.row_count() == items.len()
+        && items.iter().enumerate().all(|(i, item)| {
+            model
+                .row_data(i)
+                .map(|old| old.id == item.id)
+                .unwrap_or(false)
+        });
+    if same {
+        for (i, item) in items.into_iter().enumerate() {
+            let old = model.row_data(i).unwrap();
+            if old.title != item.title
+                || old.badge_text != item.badge_text
+                || old.episode_text != item.episode_text
+                || (old.progress - item.progress).abs() > f32::EPSILON
+                || old.backdrop.size() != item.backdrop.size()
+            {
+                model.set_row_data(i, item);
+            }
+        }
+    } else {
+        ui.global::<HomeState>()
+            .set_continue_items(ModelRc::new(VecModel::from(items)));
+    }
     if any_imaged {
         crate::perf::first("أول بطاقة متابعة مصوّرة");
     }
