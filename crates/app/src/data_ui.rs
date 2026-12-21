@@ -51,7 +51,8 @@ struct HomeRowData {
 struct HeroData {
     id: String,
     title: String,
-    meta: String,
+    rating: String,
+    year: String,
     backdrop_url: Option<String>,
 }
 
@@ -860,7 +861,8 @@ fn refresh_home_ui(ui: &MainWindow, store: &Store) {
             let old = hero_model.row_data(i).unwrap();
             if applied_url_changed(&key, h.backdrop_url.as_deref())
                 || (has_image && old.backdrop.size().width == 0)
-                || old.meta_text.as_str() != h.meta
+                || old.rating_text.as_str() != h.rating
+                || old.year_text.as_str() != h.year
             {
                 hero_model.set_row_data(
                     i,
@@ -868,7 +870,9 @@ fn refresh_home_ui(ui: &MainWindow, store: &Store) {
                         id: h.id.clone().into(),
                         title: h.title.clone().into(),
                         kicker_text: "".into(),
-                        meta_text: h.meta.clone().into(),
+                        rating_text: h.rating.clone().into(),
+                        year_text: h.year.clone().into(),
+                        meta_text: "".into(),
                         overview: "".into(),
                         backdrop: h
                             .backdrop_url
@@ -890,7 +894,9 @@ fn refresh_home_ui(ui: &MainWindow, store: &Store) {
                     id: h.id.clone().into(),
                     title: h.title.clone().into(),
                     kicker_text: "".into(),
-                    meta_text: h.meta.clone().into(),
+                    rating_text: h.rating.clone().into(),
+                    year_text: h.year.clone().into(),
+                    meta_text: "".into(),
                     overview: "".into(),
                     backdrop: h
                         .backdrop_url
@@ -1108,7 +1114,7 @@ fn clean_field(t: &str) -> String { t.replace(['\t', '\n', '\r'], " ") }
 fn save_home_snapshot(dir: &PathBuf, store: &Store) {
     let mut out = String::new();
     for h in &store.hero {
-        out.push_str(&format!("H\t{}\t{}\t{}\t{}\n", clean_field(&h.id), clean_field(&h.title), clean_field(&h.meta), h.backdrop_url.as_deref().unwrap_or("")));
+        out.push_str(&format!("H\t{}\t{}\t{}\t{}\n", clean_field(&h.id), clean_field(&h.title), clean_field(&format!("{}|{}", h.rating, h.year)), h.backdrop_url.as_deref().unwrap_or("")));
     }
     for row in &store.home_rows {
         out.push_str(&format!("R\t{}\t{}\n", clean_field(&row.id), clean_field(&row.title)));
@@ -1128,10 +1134,19 @@ fn load_home_snapshot(dir: &PathBuf, shared: &Shared, weak: &slint::Weak<MainWin
     for line in text.lines() {
         let f: Vec<&str> = line.split('\t').collect();
         match f.first().copied() {
-            Some("H") if f.len() >= 5 => hero.push(HeroData {
-                id: f[1].into(), title: f[2].into(), meta: f[3].into(),
-                backdrop_url: if f[4].is_empty() { None } else { Some(f[4].into()) },
-            }),
+            Some("H") if f.len() >= 5 => {
+                let (rating, year) = match f[3].split_once('|') {
+                    Some((r, y)) => (r.to_owned(), y.to_owned()),
+                    None => match f[3].split_once(" · ") {
+                        Some((r, y)) => (r.to_owned(), y.to_owned()),
+                        None => (f[3].to_owned(), String::new()),
+                    },
+                };
+                hero.push(HeroData {
+                    id: f[1].into(), title: f[2].into(), rating, year,
+                    backdrop_url: if f[4].is_empty() { None } else { Some(f[4].into()) },
+                });
+            }
             Some("R") if f.len() >= 3 => rows.push(HomeRowData { id: f[1].into(), title: f[2].into(), items: Vec::new() }),
             Some("I") if f.len() >= 8 => {
                 if let Some(row) = rows.last_mut() {
@@ -1361,11 +1376,8 @@ fn fetch_home_rows(dir: PathBuf, shared: Shared, weak: slint::Weak<MainWindow>, 
             hero.push(HeroData {
                 id: item.id.clone(),
                 title: item.title.clone(),
-                meta: [item.rating.clone(), item.year.clone()]
-                    .into_iter()
-                    .filter(|t| !t.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(" · "),
+                rating: item.rating.clone(),
+                year: item.year.clone(),
                 backdrop_url: item.backdrop_url.clone(),
             });
         }

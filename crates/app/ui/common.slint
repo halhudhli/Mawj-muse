@@ -26,7 +26,9 @@ export struct HeroItem {
     id: string,
     title: string,
     kicker-text: string,   // مثال HTML: "كوميديا · غموض"
-    meta-text: string,     // "★ 8.4 • 2014 • كوميديا • TV-14 • مسلسلات"
+    rating-text: string,   // "8.4" بلا نجمة؛ الشارة تضيفها
+    year-text: string,     // "2014" بخط Barlow
+    meta-text: string,     // بقية سطر البيانات إن وُجدت
     overview: string,
     backdrop: image,
 }
@@ -178,7 +180,7 @@ export component GhostButton inherits Rectangle {
         text: root.label;
         color: root.selected ? Theme.gold-light : Theme.ink;
         font-size: 15px;
-        font-weight: root.selected ? 700 : 500;
+        font-weight: root.selected ? 700 : 400;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -334,6 +336,7 @@ export component SectionHeader inherits Rectangle {
         x: 140px;
         width: parent.width - 140px;
         text: root.title;
+        font-family: "thmanyah serif text Swash";
         color: Theme.ink;
         font-size: root.title-size;
         font-weight: 700;
@@ -383,7 +386,7 @@ export component PosterCard inherits Rectangle {
         text: root.item.rank;
         color: Theme.gold.with-alpha(0.35);
         font-size: 92px;
-        font-weight: 800;
+        font-weight: 700;
     }
     Rectangle {
         x: 0; y: 0;
@@ -443,6 +446,7 @@ export component PosterCard inherits Rectangle {
         y: root.card-width * 1.448 + 28px;
         width: root.card-width;
         text: root.item.year-text;
+        font-family: "Barlow";
         color: Theme.faint;
         font-size: 13px;
         horizontal-alignment: right;

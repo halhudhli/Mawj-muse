@@ -103,11 +103,22 @@ component AddonCard inherits Rectangle {
                     horizontal-alignment: right;
                     overflow: elide;
                 }
-                Text {
-                    text: StringsPhase1.addon-version + " " + root.item.version;
-                    color: Theme.faint;
-                    font-size: 13px;
-                    horizontal-alignment: right;
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 5px;
+                    Text {
+                        text: root.item.version;
+                        color: Theme.faint;
+                        font-family: "Barlow";
+                        font-size: 13px;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: StringsPhase1.addon-version;
+                        color: Theme.faint;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                    }
                 }
             }
             Rectangle {
@@ -225,6 +236,7 @@ export component AddonsPage inherits Rectangle {
                 spacing: 4px;
                 Text {
                     text: StringsPhase1.addons-title;
+                    font-family: "thmanyah serif text Swash";
                     color: Theme.ink-strong;
                     font-size: 34px;
                     font-weight: 700;

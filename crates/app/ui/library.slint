@@ -168,6 +168,7 @@ export component LibraryPage inherits Rectangle {
 
             Text {
                 text: LibraryState.title;
+                font-family: "thmanyah serif text Swash";
                 color: Theme.ink-strong;
                 font-size: 38px;
                 font-weight: 700;
@@ -351,6 +352,7 @@ export component LibraryPage inherits Rectangle {
                 Rectangle { height: 18px; }
                 Text {
                     text: StringsPhase23.library-empty-title;
+                    font-family: "thmanyah serif text Swash";
                     color: Theme.ink-strong;
                     font-size: 28px;
                     font-weight: 700;
@@ -594,7 +596,7 @@ export component LibraryPage inherits Rectangle {
                     text: StringsPhase23.library-remove-title;
                     color: Theme.ink-strong;
                     font-size: 26px;
-                    font-weight: 800;
+                    font-weight: 700;
                     horizontal-alignment: center;
                 }
                 if LibraryState.remove-title != "": Text {

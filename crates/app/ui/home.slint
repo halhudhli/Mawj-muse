@@ -106,6 +106,7 @@ component HeroSection inherits Rectangle {
         Rectangle { height: 10px; }
         Text {
             text: root.item.title;
+            font-family: "thmanyah serif text Swash";
             color: Theme.gold-light;
             // عنوان طويل لا يُقصّ: يصغر بدل elide (فيديو التجربة).
             font-size: root.item.title.character-count > 20 ? 58px
@@ -114,14 +115,51 @@ component HeroSection inherits Rectangle {
             overflow: elide;
         }
         Rectangle { height: 14px; }
-        // سطر التقييم/السنة/التصنيف 15 ink (نص واحد من Rust؛
-        // المرجع يفصله عناصر وشارة TV-14 — يحتاج حقولاً جديدة).
-        Text {
-            text: root.item.meta-text;
-            color: Theme.ink;
-            font-size: 15px;
-            horizontal-alignment: right;
-            overflow: elide;
+        // سطر البيانات مفصولاً كما المرجع: شارة تقييم بنجمة
+        // وسنة Barlow ثم بقية البيانات إن وُجدت.
+        HorizontalLayout {
+            alignment: end;
+            spacing: 10px;
+            if root.item.meta-text != "": Text {
+                text: root.item.meta-text;
+                color: Theme.ink;
+                font-size: 15px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if root.item.year-text != "": Text {
+                text: root.item.year-text;
+                color: Theme.ink;
+                font-family: "Barlow";
+                font-size: 15px;
+                vertical-alignment: center;
+            }
+            if root.item.rating-text != "": Rectangle {
+                width: hero-rating.preferred-width + 30px;
+                height: 26px;
+                border-radius: 7px;
+                background: Theme.sea.with-alpha(0.75);
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 4px;
+                    VerticalLayout {
+                        alignment: center;
+                        Image {
+                            width: 13px; height: 13px;
+                            source: @image-url("icons/star-filled.svg");
+                            colorize: Theme.rating-gold;
+                        }
+                    }
+                    hero-rating := Text {
+                        text: root.item.rating-text;
+                        color: #FFFFFF;
+                        font-family: "Barlow";
+                        font-size: 13px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                }
+            }
         }
         Rectangle { height: 14px; }
         HorizontalLayout {
